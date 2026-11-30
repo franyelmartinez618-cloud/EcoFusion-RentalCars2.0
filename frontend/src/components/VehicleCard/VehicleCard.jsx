@@ -66,7 +66,7 @@ function VehicleCard({ vehicle, compact = false, index = 0 }) {
     };
 
     return (
-        <article className={`vehicle-card reveal reveal--delay-${Math.min(index + 1, 4)} ${compact ? "vehicle-card--compact" : ""} ${flipped ? "is-flipped" : ""}`}>
+        <article data-flipped={flipped ? "true" : "false"} className={`vehicle-card reveal reveal--delay-${Math.min(index + 1, 4)} ${compact ? "vehicle-card--compact" : ""} ${flipped ? "is-flipped" : ""}`}>
             <div className="vehicle-card__inner">
                 <section className="vehicle-card__face vehicle-card__face--front" aria-hidden={flipped} inert={flipped}>
                     <div className="vehicle-card__header">
@@ -113,7 +113,7 @@ function VehicleCard({ vehicle, compact = false, index = 0 }) {
                         </div>
                         <Link to={`/book?vehicleId=${encodeURIComponent(vehicle.id)}&slug=${encodeURIComponent(slug)}`} className="vehicle-card__book">{es ? "Reservar ahora" : "Book now"} <span aria-hidden="true">→</span></Link>
                     </div>
-                    <button type="button" className="vehicle-card__details-toggle" onClick={() => setFlipped(true)} aria-expanded={flipped}>
+                    <button type="button" className="vehicle-card__details-toggle" onClick={() => setFlipped(true)} aria-expanded={flipped} aria-label={es ? `Girar tarjeta y ver detalles de ${title}` : `Flip card to view ${title} details`}>
                         {es ? "Ver detalles" : "View details"} <span aria-hidden="true">⌄</span>
                     </button>
                 </section>

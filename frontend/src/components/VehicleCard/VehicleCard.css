@@ -95,3 +95,42 @@
 @media(prefers-reduced-motion:reduce) {
     .vehicle-card__inner,.vehicle-card__media img,.vehicle-card__book { transition:none; }
 }
+
+
+/* Explicit flip state selector also covers compact home cards and touch devices. */
+.vehicle-card {
+    overflow: visible;
+    transform-style: preserve-3d;
+    -webkit-transform-style: preserve-3d;
+}
+.vehicle-card__inner {
+    transform-origin: 50% 50%;
+    transform: translate3d(0,0,0) rotateY(0deg);
+    transform-style: preserve-3d;
+    -webkit-transform-style: preserve-3d;
+    transition: transform 900ms cubic-bezier(.18,.78,.22,1) !important;
+}
+.vehicle-card.is-flipped > .vehicle-card__inner,
+.vehicle-card[data-flipped="true"] > .vehicle-card__inner {
+    transform: translate3d(0,0,0) rotateY(180deg) !important;
+}
+.vehicle-card:not(.is-flipped)[data-flipped="false"] > .vehicle-card__inner {
+    transform: translate3d(0,0,0) rotateY(0deg) !important;
+}
+.vehicle-card__face {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    backface-visibility: hidden !important;
+    -webkit-backface-visibility: hidden !important;
+}
+.vehicle-card__face--front {
+    transform: rotateY(0deg) translateZ(1px);
+}
+.vehicle-card__face--back {
+    transform: rotateY(180deg) translateZ(1px);
+}
+@media (prefers-reduced-motion: reduce) {
+    .vehicle-card__inner { transition: none !important; }
+}

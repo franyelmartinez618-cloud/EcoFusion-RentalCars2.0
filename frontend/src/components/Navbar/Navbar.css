@@ -463,3 +463,40 @@ html[data-theme="dark"] .navbar__logo-image--compact.navbar__logo-image--dark { 
 @media(max-width:1120px){.navbar__brand{width:190px;min-width:190px}.navbar__logo-image--full{width:184px;height:48px}}
 @media(max-width:860px){.navbar__brand{width:190px;min-width:0}.navbar__logo-image--full{width:184px;height:46px}}
 @media(max-width:390px){.navbar__brand{width:164px}.navbar__logo-image--full{width:158px;height:42px}}
+
+
+/* Theme-aware navigation: remove the remaining fixed dark-green text colors. */
+.navbar__nav > a,
+.navbar__guest-links > a,
+.navbar__account-name,
+.navbar__mobile-auth-links > a,
+.navbar__mobile-account,
+.navbar__control {
+    color: var(--color-nav-text) !important;
+}
+.navbar__nav > a:hover,
+.navbar__guest-links > a:hover,
+.navbar__account-name:hover,
+.navbar__mobile-auth-links > a:hover {
+    color: var(--color-nav-hover) !important;
+}
+.navbar__nav > a.is-active,
+.navbar__guest-links > a.is-active,
+.navbar__account-name.is-active {
+    color: var(--color-nav-active) !important;
+}
+.navbar__nav > a::after {
+    background: linear-gradient(90deg, var(--color-nav-hover), var(--color-accent)) !important;
+}
+.navbar__book {
+    color: var(--color-nav-book) !important;
+    border-color: color-mix(in srgb, var(--color-nav-book) 48%, var(--color-border)) !important;
+    background: linear-gradient(110deg, var(--color-nav-book-bg), color-mix(in srgb, var(--color-accent) 10%, transparent)) !important;
+}
+.navbar__control {
+    border-color: var(--color-border) !important;
+    background: var(--color-chip) !important;
+}
+.navbar__theme {
+    color: var(--color-nav-active) !important;
+}
