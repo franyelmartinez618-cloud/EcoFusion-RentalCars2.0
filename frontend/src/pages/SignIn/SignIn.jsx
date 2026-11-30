@@ -77,7 +77,9 @@ export default function SignIn() {
         setError("");
         setBusy(true);
         try {
-            finish(await loginGoogle());
+            const result = await loginGoogle();
+            if (result?.redirecting) return;
+            finish(result);
         } catch (err) {
             setError(err.message || t.account.authErrors.generic);
         } finally {
