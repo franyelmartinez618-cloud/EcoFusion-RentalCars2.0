@@ -1332,7 +1332,7 @@ class ReservationIn(BaseModel):
     pickup_location_id: Optional[int] = Field(default=None, gt=0)
     return_location_id: Optional[int] = Field(default=None, gt=0)
     notes: str = Field(default="", max_length=1000)
-    currency: Literal["USD"] = "USD'
+    currency: Literal["USD"] = "USD"
 
 
 class ProfilePatch(BaseModel):
