@@ -145,11 +145,12 @@ function getInitialData() {
 // The standalone admin portal skips customer-only requests and loads only what its screens need.
 export function AppDataProvider({ children, adminMode = false }) {
     const [data, setData] = useState(getInitialData);
-    const [serverData, setServerData] = useState({ vehicles: [], reservations: [], payments: [], customers: [], invoices: [] });
+    const [serverData, setServerData] = useState({ vehicles: [], locations: [], reservations: [], payments: [], customers: [], invoices: [] });
     const refreshServerData = async () => {
         // App-wide data loading must never call administrator-only endpoints.
         const results = await Promise.allSettled([
             apiClient.vehicles(),
+            apiClient.locations(),
             apiClient.myReservations(),
             apiClient.myPayments(),
         ]);
@@ -157,8 +158,11 @@ export function AppDataProvider({ children, adminMode = false }) {
             vehicles: results[0].status === "fulfilled" && Array.isArray(results[0].value)
                 ? results[0].value.map(normalizeRemoteVehicle)
                 : [],
-            reservations: results[1].status === "fulfilled" ? results[1].value : [],
-            payments: results[2].status === "fulfilled" ? results[2].value : [],
+            locations: results[1].status === "fulfilled" && Array.isArray(results[1].value)
+                ? results[1].value
+                : [],
+            reservations: results[2].status === "fulfilled" ? results[2].value : [],
+            payments: results[3].status === "fulfilled" ? results[3].value : [],
             customers: [],
             invoices: [],
         });
@@ -200,7 +204,7 @@ export function AppDataProvider({ children, adminMode = false }) {
         vehicles: serverData.vehicles.length ? serverData.vehicles : data.vehicles,
         reviews: data.reviews,
         content: data.content,
-        locations: data.locations,
+        locations: serverData.locations.length ? serverData.locations : data.locations,
         offers: data.offers,
         support: data.support,
         settings: data.settings,
