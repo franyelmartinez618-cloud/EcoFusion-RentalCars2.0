@@ -55,6 +55,10 @@ export const apiClient = {
   locations: () => api("/locations"),
   myReservations: () => api("/account/reservations"),
   myPayments: () => api("/account/payments"),
+  availability: (vehicleId, pickupAt, returnAt) => {
+    const query = new URLSearchParams({ vehicle_id: String(vehicleId), pickup_at: pickupAt, return_at: returnAt });
+    return api(`/availability?${query.toString()}`);
+  },
   createReservation: (payload) => api("/account/reservations", { method: "POST", body: JSON.stringify(payload) }),
   checkout: (reservationId) => api(`/account/reservations/${encodeURIComponent(reservationId)}/checkout`, { method: "POST" }),
   identityStatus: () => api("/account/identity"),
