@@ -225,3 +225,30 @@ html[data-theme="dark"] .admin-login-logo-dark { display: block; }
     max-height: 54px;
   }
 }
+
+
+/* Compact customer authentication: keep the sign-in/register panel within the first viewport when possible. */
+.page-shell--signin .page-section,.page-shell--register .page-section{min-height:calc(100svh - 78px);display:grid;align-items:center;padding:14px 0 20px}
+.page-shell--signin>footer,.page-shell--register>footer{display:none}
+.page-shell--signin .auth-modern-card,.page-shell--register .auth-modern-card{padding:clamp(18px,2.2vw,28px);border-radius:20px}
+.page-shell--signin .auth-modern-card h1,.page-shell--register .auth-modern-card h1{font-size:clamp(30px,3.6vw,42px);line-height:1.05;letter-spacing:-.04em;margin:5px 0 7px}
+.page-shell--signin .auth-modern-card>p,.page-shell--register .auth-modern-card>p{font-size:13px;line-height:1.45}
+.page-shell--signin .auth-brand,.page-shell--register .auth-brand{margin-bottom:12px}
+.page-shell--signin .auth-provider-grid,.page-shell--register .auth-provider-grid{gap:9px;margin:13px 0 10px}
+.page-shell--signin .auth-provider,.page-shell--register .auth-provider{min-height:43px;padding:8px 12px;font-size:12px}
+.page-shell--signin .auth-divider,.page-shell--register .auth-divider{margin:9px 0}
+.page-shell--signin .auth-tabs,.page-shell--register .auth-tabs{margin-bottom:10px}
+.page-shell--signin .auth-tabs button,.page-shell--register .auth-tabs button{padding:8px;font-size:12px}
+.page-shell--signin .simple-form,.page-shell--register .simple-form{gap:9px}
+.page-shell--signin .simple-form label,.page-shell--register .simple-form label{gap:4px;font-size:11px}
+.page-shell--signin .simple-form input,.page-shell--register .simple-form input,.page-shell--signin .simple-form select,.page-shell--register .simple-form select{min-height:40px;padding:8px 11px;font-size:13px}
+.page-shell--signin .simple-form button,.page-shell--register .simple-form button{min-height:42px}
+.page-shell--signin .auth-security-note,.page-shell--register .auth-security-note{margin-top:10px;padding:8px 10px;font-size:10px}
+.page-shell--signin .auth-entry-links,.page-shell--register .auth-entry-links{margin-top:10px;font-size:11px}
+.page-shell--register .registration-steps{margin-top:10px;padding:9px 12px;gap:2px}
+.page-shell--register .registration-steps strong,.page-shell--register .registration-steps span{font-size:10px}
+@media(max-width:600px){
+ .page-shell--signin .page-section,.page-shell--register .page-section{min-height:auto;padding:12px 0 24px}
+ .page-shell--signin .auth-provider-grid,.page-shell--register .auth-provider-grid{grid-template-columns:1fr 1fr}
+ .page-shell--signin .auth-modern-card,.page-shell--register .auth-modern-card{padding:17px 14px}
+}
