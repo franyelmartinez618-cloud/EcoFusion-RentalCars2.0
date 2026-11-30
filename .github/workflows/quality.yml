@@ -51,6 +51,8 @@ jobs:
           src/components/VehicleCard/VehicleCard.jsx
           src/utils/vehicleImage.js
           src/components/Navbar/Navbar.jsx
+          src/components/BookingSearch/BookingSearch.jsx
+          src/pages/Booking/Booking.jsx
           src/components/Footer/Footer.jsx
           src/pages/Admin/AdminLogin.jsx
           src/pages/About/About.jsx
