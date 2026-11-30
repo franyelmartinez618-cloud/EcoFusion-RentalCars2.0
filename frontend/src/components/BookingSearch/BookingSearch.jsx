@@ -15,16 +15,14 @@ function BookingSearch() {
     const [pickupDate, setPickupDate] = useState("");
     const [returnDate, setReturnDate] = useState("");
 
-    const locationOptions = useMemo(() => locations.length ? locations : [
-        { name: t.booking.losAngeles },
-        { name: t.booking.anaheim },
-        { name: t.booking.sanDiego },
-        { name: t.booking.sanFrancisco },
-        { name: t.booking.orangeCounty },
-    ], [locations, t]);
+    const locationOptions = useMemo(() => locations.filter((location) => location && location.id && location.name), [locations]);
 
     const submit = (event) => {
         event.preventDefault();
+        if (!locationOptions.length) {
+            showToast("No hay puntos de recogida activos configurados. Contacta al administrador.", "error");
+            return;
+        }
         if (!pickupLocation || !pickupDate || !returnDate) {
             showToast(t.homeUi.bookingInvalid, "error");
             return;
@@ -33,7 +31,16 @@ function BookingSearch() {
             showToast(t.homeUi.bookingDateError, "error");
             return;
         }
-        const search = { pickupLocation, returnLocation: sameLocation ? pickupLocation : returnLocation, pickupDate, returnDate };
+        const selectedPickup = locationOptions.find((location) => String(location.id) === String(pickupLocation));
+        const selectedReturn = locationOptions.find((location) => String(location.id) === String(sameLocation ? pickupLocation : returnLocation));
+        const search = {
+            pickupLocationId: Number(pickupLocation),
+            returnLocationId: Number(sameLocation ? pickupLocation : returnLocation),
+            pickupLocationName: selectedPickup?.name || "",
+            returnLocationName: selectedReturn?.name || "",
+            pickupDate,
+            returnDate,
+        };
         sessionStorage.setItem("ecofusion-booking-search", JSON.stringify(search));
         navigate("/vehicles");
     };
@@ -44,8 +51,8 @@ function BookingSearch() {
         </div>
 
         <form className="booking-search__form" onSubmit={submit}>
-            <label className="booking-field booking-field--location"><span>{t.booking.pickupLocation}</span><select value={pickupLocation} onChange={(e)=>setPickupLocation(e.target.value)}><option value="">{t.booking.selectLocation}</option>{locationOptions.map((location)=><option key={location.name} value={location.name}>{location.name}</option>)}</select></label>
-            <label className="booking-field booking-field--location"><span>{t.booking.returnLocation}</span><select value={sameLocation ? pickupLocation : returnLocation} disabled={sameLocation} onChange={(e)=>setReturnLocation(e.target.value)}><option value="">{t.booking.selectLocation}</option><option value={pickupLocation}>{t.booking.sameLocation}</option>{locationOptions.map((location)=><option key={location.name} value={location.name}>{location.name}</option>)}</select></label>
+            <label className="booking-field booking-field--location"><span>{t.booking.pickupLocation}</span><select value={pickupLocation} onChange={(e)=>setPickupLocation(e.target.value)}><option value="">{locationOptions.length ? t.booking.selectLocation : "No hay sedes activas configuradas"}</option>{locationOptions.map((location)=><option key={location.id} value={String(location.id)}>{[location.name, location.city, location.region, location.countryCode].filter(Boolean).join(" · ")}</option>)}</select></label>
+            <label className="booking-field booking-field--location"><span>{t.booking.returnLocation}</span><select value={sameLocation ? pickupLocation : returnLocation} disabled={sameLocation} onChange={(e)=>setReturnLocation(e.target.value)}><option value="">{t.booking.selectLocation}</option><option value={pickupLocation}>{t.booking.sameLocation}</option>{locationOptions.map((location)=><option key={location.id} value={String(location.id)}>{[location.name, location.city, location.region, location.countryCode].filter(Boolean).join(" · ")}</option>)}</select></label>
             <label className="booking-field"><span>{t.booking.pickupDate}</span><input type="date" value={pickupDate} onChange={(e)=>setPickupDate(e.target.value)} /></label>
             <label className="booking-field"><span>{t.booking.returnDate}</span><input type="date" value={returnDate} onChange={(e)=>setReturnDate(e.target.value)} /></label>
             <button className="booking-search__button" type="submit">{t.booking.search}<span>→</span></button>
