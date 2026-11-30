@@ -111,7 +111,7 @@ function VehicleCard({ vehicle, compact = false, index = 0 }) {
                             <strong>{formatPrice()}</strong>
                             <small>{t.featured?.perDay || (es ? "/ día" : "/ day")}</small>
                         </div>
-                        <Link to="/book" className="vehicle-card__book">{es ? "Reservar ahora" : "Book now"} <span aria-hidden="true">→</span></Link>
+                        <Link to={`/book?vehicleId=${encodeURIComponent(vehicle.id)}&slug=${encodeURIComponent(slug)}`} className="vehicle-card__book">{es ? "Reservar ahora" : "Book now"} <span aria-hidden="true">→</span></Link>
                     </div>
                     <button type="button" className="vehicle-card__details-toggle" onClick={() => setFlipped(true)} aria-expanded={false}>
                         {es ? "Ver detalles" : "View details"} <span aria-hidden="true">⌄</span>
