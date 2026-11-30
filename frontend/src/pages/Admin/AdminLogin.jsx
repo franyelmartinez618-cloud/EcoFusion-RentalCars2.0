@@ -99,7 +99,7 @@ export default function AdminLogin() {
                 <div className="auth-brand">
                     <img
                         className="admin-login-logo"
-                        src="/frankey-rentalscars-logo.webp"
+                        src="/frankey-official-logo.webp"
                         alt="Frankey RentalsCars"
                         width={400}
                         height={134}

@@ -60,14 +60,40 @@ function loadStored() {
 function normalizeVehicle(vehicle) {
     return {
         ...vehicle,
-        imageUrl: vehicle.imageUrl || "",
-        generalStatus: vehicle.generalStatus || "ACTIVE",
+        imageUrl: vehicle.imageUrl || vehicle.image_url || "",
+        price: Number(vehicle.price ?? vehicle.pricePerDay ?? vehicle.price_per_day ?? 0),
+        luggage: Number(vehicle.luggage ?? 2),
+        efficiency: vehicle.efficiency || "",
+        airConditioning: vehicle.airConditioning ?? true,
+        generalStatus: vehicle.generalStatus || vehicle.status || "ACTIVE",
         operationalStatus: vehicle.operationalStatus || "READY",
         location: vehicle.location || "Los Angeles",
         mileage: vehicle.mileage ?? 0,
         year: vehicle.year ?? 2026,
         stock: vehicle.stock ?? 1,
     };
+}
+
+function normalizeRemoteVehicle(vehicle) {
+    const metadata = vehicle.metadata || vehicle.metadata_json || {};
+    const slug = vehicle.slug || "";
+    const seed = seedVehicles.find((item) => item.slug === slug || item.name.toLowerCase() === String(vehicle.name || "").toLowerCase());
+    return normalizeVehicle({
+        ...seed,
+        ...vehicle,
+        slug,
+        categoryLabel: vehicle.categoryLabel || metadata.categoryLabel || seed?.categoryLabel || vehicle.category || "",
+        price: vehicle.price ?? vehicle.pricePerDay ?? vehicle.price_per_day ?? seed?.price ?? 0,
+        luggage: vehicle.luggage ?? metadata.luggage ?? seed?.luggage ?? 2,
+        efficiency: vehicle.efficiency || metadata.efficiency || seed?.efficiency || "",
+        fuel: vehicle.fuel || metadata.fuel || seed?.fuel || "Gasoline",
+        imageUrl: vehicle.imageUrl || vehicle.image_url || seed?.imageUrl || "",
+        image: seed?.image || vehicle.image || "",
+        airConditioning: vehicle.airConditioning ?? metadata.airConditioning ?? seed?.airConditioning ?? true,
+        color: vehicle.color || metadata.color || seed?.color || "",
+        year: vehicle.year ?? metadata.year ?? seed?.year ?? 2026,
+        currency: vehicle.currency || "USD",
+    });
 }
 
 function getInitialData() {
@@ -128,7 +154,9 @@ export function AppDataProvider({ children, adminMode = false }) {
             apiClient.myPayments(),
         ]);
         setServerData({
-            vehicles: results[0].status === "fulfilled" ? results[0].value : [],
+            vehicles: results[0].status === "fulfilled" && Array.isArray(results[0].value)
+                ? results[0].value.map(normalizeRemoteVehicle)
+                : [],
             reservations: results[1].status === "fulfilled" ? results[1].value : [],
             payments: results[2].status === "fulfilled" ? results[2].value : [],
             customers: [],
@@ -198,7 +226,7 @@ export function AppDataProvider({ children, adminMode = false }) {
         resetData: () => setData(getInitialData()),
         invoices: serverData.invoices,
         refreshServerData,
-    }), [data]);
+    }), [data, serverData]);
 
     return <AppDataContext.Provider value={value}>{children}</AppDataContext.Provider>;
 }

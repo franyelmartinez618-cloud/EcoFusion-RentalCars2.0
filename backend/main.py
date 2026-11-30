@@ -98,6 +98,10 @@ TRUSTED_HOSTS = [
     ).split(",")
     if x.strip()
 ]
+# The public Cloudflare Worker proxies API requests through this Render hostname.
+# Trust the fixed backend host even when TRUSTED_HOSTS is not explicitly configured.
+if "ecofusion-rentalcars2-0.onrender.com" not in TRUSTED_HOSTS:
+    TRUSTED_HOSTS.append("ecofusion-rentalcars2-0.onrender.com")
 
 SESSION_TTL = int(os.getenv("SESSION_TTL_SECONDS", "28800"))
 FIREBASE_APPCHECK_REQUIRED = os.getenv("FIREBASE_APPCHECK_REQUIRED", "false").strip().lower() in {"1", "true", "yes", "on"}

@@ -11,7 +11,7 @@ function Footer() {
                 <div className="footer__brand">
                     <Link to="/" className="footer__logo-link" aria-label="Frankey RentalsCars home">
                         <img
-                            src="/frankey-rentalscars-logo.webp"
+                            src="/frankey-official-logo.webp"
                             alt="Frankey RentalsCars"
                             className="footer__logo-image"
                             width={400}

@@ -351,3 +351,60 @@ html[data-theme="dark"] .navbar__logo-image--compact.navbar__logo-image--dark { 
   .navbar__brand { flex-basis: 108px; width: 108px; }
   .navbar__logo-image--full { max-width: 108px; max-height: 40px; }
 }
+
+
+/* Frankey wordmark: render the complete supplied logo at every breakpoint. */
+.navbar__container { min-height: 86px; }
+.navbar__brand {
+    display: flex;
+    flex: 0 0 184px;
+    align-items: center;
+    justify-content: flex-start;
+    width: 184px;
+    min-width: 0;
+    height: 70px;
+    padding: 0;
+    overflow: visible;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+.navbar__logo-image--full {
+    display: block !important;
+    width: 182px !important;
+    max-width: 100%;
+    height: auto !important;
+    max-height: 62px;
+    object-fit: contain;
+    object-position: left center;
+}
+.navbar__logo-image--compact { display: none !important; }
+@media (max-width: 1120px) and (min-width: 861px) {
+    .navbar__container { min-height: 78px; }
+    .navbar__brand { flex-basis: 158px; width: 158px; }
+    .navbar__logo-image--full { width: 156px !important; }
+}
+@media (max-width: 860px) {
+    .navbar__container { min-height: 70px; gap: 10px; }
+    .navbar__brand {
+        display: flex;
+        flex: 0 0 148px;
+        width: 148px;
+        min-width: 148px;
+        height: 58px;
+        margin: 0;
+        padding: 0;
+    }
+    .navbar__logo-image--full {
+        display: block !important;
+        width: 146px !important;
+        height: auto !important;
+        max-height: 54px;
+        object-position: left center;
+    }
+    .navbar__logo-image--compact { display: none !important; }
+}
+@media (max-width: 390px) {
+    .navbar__brand { flex-basis: 128px; width: 128px; min-width: 128px; }
+    .navbar__logo-image--full { width: 126px !important; max-height: 48px; }
+}
