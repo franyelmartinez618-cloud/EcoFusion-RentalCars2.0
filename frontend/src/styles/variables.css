@@ -4,6 +4,11 @@
     --ef-dark-primary:#45f08f;
     --ef-dark-neon-purple:#b47cff;
     --color-primary:var(--ef-light-primary);
+    --color-nav-text:#245b45;
+    --color-nav-hover:#0f9b71;
+    --color-nav-active:#07865c;
+    --color-nav-book:#087a53;
+    --color-nav-book-bg:rgba(31,169,111,.12);
     --color-accent:#087e83;
     --color-heading-start:#075b42;
     --color-heading-mid:#159a69;
