@@ -34,8 +34,8 @@ function BookingSearch() {
         const selectedPickup = locationOptions.find((location) => String(location.id) === String(pickupLocation));
         const selectedReturn = locationOptions.find((location) => String(location.id) === String(sameLocation ? pickupLocation : returnLocation));
         const search = {
-            pickupLocationId: Number(pickupLocation),
-            returnLocationId: Number(sameLocation ? pickupLocation : returnLocation),
+            pickupLocationId: pickupLocation,
+            returnLocationId: sameLocation ? pickupLocation : returnLocation,
             pickupLocationName: selectedPickup?.name || "",
             returnLocationName: selectedReturn?.name || "",
             pickupDate,
