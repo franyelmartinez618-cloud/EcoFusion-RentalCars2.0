@@ -439,14 +439,13 @@ export function AuthProvider({ children }) {
                 setFirebaseUser(null);
 
                 const credential = await signInWithPopup(auth, googleProvider);
-                let backendUser;
-                try {
-                    backendUser = await exchangeOnce(credential.user, credential.user.displayName || "", "register");
-                } catch (exchangeError) {
-                    if (exchangeError?.code !== "ACCOUNT_EXISTS") throw exchangeError;
-                    // An existing Google account selected from Register is signed in.
-                    backendUser = await exchangeOnce(credential.user, "", "login");
-                }
+                // Keep registration and sign-in distinct. An existing account is
+                // reported explicitly by the outer ACCOUNT_EXISTS handler.
+                const backendUser = await exchangeOnce(
+                    credential.user,
+                    credential.user.displayName || "",
+                    "register",
+                );
                 markTabAuthenticated();
                 setFirebaseUser(credential.user);
                 userRef.current = backendUser;

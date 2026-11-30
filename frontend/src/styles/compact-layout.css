@@ -409,3 +409,28 @@ html { scroll-padding-top: 76px; }
   .page-shell--account-setup > main > section { padding: 26px 0 34px; }
   .page-shell--account-setup .registration-progress { margin: 14px 0; }
 }
+
+/* Compact sign-in and registration: one viewport, no page-level scroll. */
+.page-shell--signin,.page-shell--register{height:100svh;min-height:100svh;display:flex;flex-direction:column;overflow:hidden}
+.page-shell--signin>.navbar,.page-shell--register>.navbar{position:relative;flex:0 0 auto}
+.page-shell--signin>main,.page-shell--register>main{display:flex;flex:1 1 auto;min-height:0;overflow:hidden}
+.page-shell--signin>main>.page-section,.page-shell--register>main>.page-section{display:grid;flex:1 1 auto;place-items:center;width:100%;min-height:0;padding:7px 0!important;overflow:hidden}
+.page-shell--signin>main>.page-section>.container,.page-shell--register>main>.page-section>.container{width:min(calc(100% - 28px),700px)!important;max-width:700px;max-height:100%;margin-block:auto}
+.page-shell--signin>footer,.page-shell--register>footer{display:none}
+.page-shell--signin .auth-modern-card,.page-shell--register .auth-modern-card{width:100%;max-height:calc(100svh - 104px);overflow-y:auto;overscroll-behavior:contain;padding:clamp(14px,2vh,22px) clamp(17px,2.2vw,26px);border-radius:18px}
+.page-shell--signin .auth-modern-card h1,.page-shell--register .auth-modern-card h1{margin:3px 0 5px;font-size:clamp(28px,3.2vw,42px);line-height:1.04}
+.page-shell--signin .auth-modern-card>p,.page-shell--register .auth-modern-card>p{font-size:12px;line-height:1.38}
+.page-shell--signin .auth-provider-grid,.page-shell--register .auth-provider-grid{gap:8px;margin:10px 0 8px}
+.page-shell--signin .auth-provider,.page-shell--register .auth-provider{min-height:39px;padding:7px 10px;font-size:11px}
+.page-shell--signin .auth-divider,.page-shell--register .auth-divider{margin:8px 0}
+.page-shell--signin .auth-tabs,.page-shell--register .auth-tabs{margin-bottom:8px}
+.page-shell--signin .auth-tabs button,.page-shell--register .auth-tabs button{padding:7px 9px;font-size:11px}
+.page-shell--signin .simple-form,.page-shell--register .simple-form{gap:7px}
+.page-shell--signin .simple-form label,.page-shell--register .simple-form label{gap:3px;font-size:10px}
+.page-shell--signin .simple-form input,.page-shell--signin .simple-form select,.page-shell--register .simple-form input,.page-shell--register .simple-form select{min-height:36px;padding:7px 10px}
+.page-shell--signin .simple-form button,.page-shell--register .simple-form button{min-height:38px}
+.page-shell--signin .auth-security-note{margin:8px 0 0;padding:8px 10px;font-size:10px}
+.page-shell--signin .auth-entry-links,.page-shell--register .auth-entry-links{margin-top:8px;font-size:11px}
+.page-shell--register .registration-steps{margin-top:8px;padding:8px 10px}
+.page-shell--register .registration-steps span{font-size:10px;line-height:1.35}
+@media(max-width:600px){.page-shell--signin .auth-provider-grid,.page-shell--register .auth-provider-grid{grid-template-columns:1fr 1fr}}
