@@ -17,10 +17,16 @@ const seedContent = {
 const seedReviews = [];
 
 const seedLocations = [
-    { id: "LOC-001", name: "Los Angeles", region: "California", status: "Active", description: "City, airport and Southern California access." },
-    { id: "LOC-002", name: "Orange County", region: "California", status: "Active", description: "Coastal trips, business travel and weekend escapes." },
-    { id: "LOC-003", name: "San Diego", region: "California", status: "Active", description: "Coastal journeys and Southern California travel." },
-    { id: "LOC-004", name: "San Francisco", region: "California", status: "Active", description: "Northern California city and scenic-road access." },
+    { id: "LOC-CA-LA", name: "Los Angeles service area", city: "Los Angeles", region: "California", countryCode: "US", status: "Active", description: "Los Angeles city service area; exact meeting point confirmed after booking." },
+    { id: "LOC-CA-OC", name: "Orange County service area", city: "Irvine", region: "California", countryCode: "US", status: "Active", description: "Irvine city service area; exact meeting point confirmed after booking." },
+    { id: "LOC-CA-SD", name: "San Diego service area", city: "San Diego", region: "California", countryCode: "US", status: "Active", description: "San Diego city service area; exact meeting point confirmed after booking." },
+    { id: "LOC-CA-SF", name: "San Francisco service area", city: "San Francisco", region: "California", countryCode: "US", status: "Active", description: "San Francisco city service area; exact meeting point confirmed after booking." },
+    { id: "LOC-CA-SJ", name: "San Jose service area", city: "San Jose", region: "California", countryCode: "US", status: "Active", description: "San Jose city service area; exact meeting point confirmed after booking." },
+    { id: "LOC-CA-SAC", name: "Sacramento service area", city: "Sacramento", region: "California", countryCode: "US", status: "Active", description: "Sacramento city service area; exact meeting point confirmed after booking." },
+    { id: "LOC-CA-LB", name: "Long Beach service area", city: "Long Beach", region: "California", countryCode: "US", status: "Active", description: "Long Beach city service area; exact meeting point confirmed after booking." },
+    { id: "LOC-CA-ANA", name: "Anaheim service area", city: "Anaheim", region: "California", countryCode: "US", status: "Active", description: "Anaheim city service area; exact meeting point confirmed after booking." },
+    { id: "LOC-CA-SB", name: "Santa Barbara service area", city: "Santa Barbara", region: "California", countryCode: "US", status: "Active", description: "Santa Barbara city service area; exact meeting point confirmed after booking." },
+    { id: "LOC-CA-PS", name: "Palm Springs service area", city: "Palm Springs", region: "California", countryCode: "US", status: "Active", description: "Palm Springs city service area; exact meeting point confirmed after booking." },
 ];
 
 const seedOffers = [
