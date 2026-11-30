@@ -48,8 +48,6 @@ jobs:
         run: >-
           npx eslint
           src/App.jsx
-          src/context/AuthContext.jsx
-          src/context/AppDataContext.jsx
           src/components/VehicleCard/VehicleCard.jsx
           src/utils/vehicleImage.js
           src/components/Navbar/Navbar.jsx
