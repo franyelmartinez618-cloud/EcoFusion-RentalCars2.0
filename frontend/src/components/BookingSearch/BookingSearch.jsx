@@ -23,7 +23,7 @@ function BookingSearch() {
             showToast("No hay puntos de recogida activos configurados. Contacta al administrador.", "error");
             return;
         }
-        if (!pickupLocation || !pickupDate || !returnDate) {
+        if (!pickupLocation || (!sameLocation && !returnLocation) || !pickupDate || !returnDate) {
             showToast(t.homeUi.bookingInvalid, "error");
             return;
         }
