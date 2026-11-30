@@ -1,54 +1,173 @@
+import { useMemo, useState } from "react";
 import PageShell from "../../components/PageShell/PageShell";
-import BookingSearch from "../../components/BookingSearch/BookingSearch";
 import { useApp } from "../../context/AppContext";
-import { Link } from "../../utils/router";
-import "../SimplePages.css";
+import { useAppData } from "../../context/AppDataContext";
+import { useAuth } from "../../context/AuthContext";
+import { useToast } from "../../context/ToastContext";
+import { apiClient } from "../../services/api";
+import { getVehicleImage } from "../../utils/vehicleImage";
+import { Link, navigate } from "../../utils/router";
+import "./Booking.css";
+
+function readSavedSearch() {
+    try {
+        return JSON.parse(sessionStorage.getItem("ecofusion-booking-search") || "null") || {};
+    } catch {
+        return {};
+    }
+}
 
 function Booking() {
-    const { translations: t } = useApp();
+    const { translations: t, language } = useApp();
+    const { vehicles, locations } = useAppData();
+    const { user } = useAuth();
+    const { showToast } = useToast();
+    const params = useMemo(() => new URLSearchParams(window.location.search), []);
+    const vehicleId = params.get("vehicleId") || "";
+    const slug = params.get("slug") || "";
+    const vehicle = vehicles.find((item) => String(item.id) === String(vehicleId) || item.slug === slug);
+    const [saved] = useState(readSavedSearch);
+    const [pickupLocationId, setPickupLocationId] = useState(String(saved.pickupLocationId || ""));
+    const [returnLocationId, setReturnLocationId] = useState(String(saved.returnLocationId || saved.pickupLocationId || ""));
+    const [pickupDate, setPickupDate] = useState(saved.pickupDate || "");
+    const [returnDate, setReturnDate] = useState(saved.returnDate || "");
+    const [busy, setBusy] = useState(false);
+    const [reservation, setReservation] = useState(null);
+    const [error, setError] = useState("");
+
+    const activeLocations = useMemo(
+        () => (locations || []).filter((location) => location?.active !== false && Number.isFinite(Number(location.id)) && Number(location.id) > 0),
+        [locations],
+    );
+    const money = (value) => new Intl.NumberFormat(language === "es" ? "es-CO" : "en-US", {
+        style: "currency", currency: "USD", maximumFractionDigits: 0,
+    }).format(Number(value || 0));
+
+    const submit = async (event) => {
+        event.preventDefault();
+        setError("");
+        setReservation(null);
+        if (!vehicle || !Number.isFinite(Number(vehicle.id))) {
+            setError(language === "es" ? "No encontramos el vehículo seleccionado. Vuelve a elegirlo en la flota." : "We couldn't find the selected vehicle. Choose it again from the fleet.");
+            return;
+        }
+        if (!pickupLocationId || !returnLocationId || !pickupDate || !returnDate) {
+            setError(language === "es" ? "Completa las sedes y las fechas para continuar." : "Choose locations and dates to continue.");
+            return;
+        }
+        if (new Date(returnDate) < new Date(pickupDate)) {
+            setError(language === "es" ? "La devolución debe ser posterior a la recogida." : "Return must be after pickup.");
+            return;
+        }
+        if (!user) {
+            sessionStorage.setItem("ecofusion-auth-return", window.location.pathname + window.location.search);
+            navigate("/sign-in");
+            return;
+        }
+        if (user.registrationRequired) {
+            navigate("/complete-account");
+            return;
+        }
+        if (!activeLocations.some((item) => String(item.id) === pickupLocationId) || !activeLocations.some((item) => String(item.id) === returnLocationId)) {
+            setError(language === "es" ? "Una de las sedes ya no está disponible. Actualiza la página y selecciona otra." : "One of the locations is no longer available. Refresh and choose another.");
+            return;
+        }
+
+        const pickupAt = `${pickupDate}T10:00:00`;
+        const returnAt = `${returnDate}T10:00:00`;
+        setBusy(true);
+        try {
+            const check = await apiClient.availability(vehicle.id, pickupAt, returnAt);
+            if (!check?.available) {
+                throw new Error(language === "es" ? "Este vehículo no está disponible para esas fechas. Elige otras fechas o un vehículo diferente." : "This vehicle is not available for those dates. Choose other dates or another vehicle.");
+            }
+            const created = await apiClient.createReservation({
+                vehicle_id: Number(vehicle.id),
+                pickup_at: pickupAt,
+                return_at: returnAt,
+                pickup_location_id: Number(pickupLocationId),
+                return_location_id: Number(returnLocationId),
+                currency: "USD",
+                notes: "",
+            });
+            setReservation(created);
+            try {
+                const payment = await apiClient.checkout(created.id);
+                if (payment?.checkoutUrl) {
+                    window.location.assign(payment.checkoutUrl);
+                    return;
+                }
+            } catch (paymentError) {
+                // Keep the reservation reference visible if the payment provider is not configured.
+                setError(language === "es"
+                    ? `La reserva ${created.id} quedó creada como pendiente, pero el pago en línea no está habilitado todavía. Contacta a Frankey para completar el pago.`
+                    : `Reservation ${created.id} was created as pending, but online payment is not enabled yet. Contact Frankey to complete payment.`);
+            }
+        } catch (requestError) {
+            setError(requestError?.message || (language === "es" ? "No pudimos completar la reserva." : "We couldn't complete the reservation."));
+        } finally {
+            setBusy(false);
+        }
+    };
 
     return (
         <PageShell>
-            <section className="page-hero">
+            <section className="booking-flow">
                 <div className="container">
-                    <span className="page-hero__eyebrow">{t.bookingSearch.eyebrow}</span>
-                    <h1>{t.booking.title}</h1>
-                    <p>{t.booking.subtitle}</p>
-                </div>
-            </section>
-
-            <section className="page-section">
-                <div className="container booking-page__grid">
-                    <div>
-                        <BookingSearch />
-                        <div className="info-card" style={{ marginTop: 20 }}>
-                            <h2>{t.howItWorks.title}</h2>
-                            <p>{t.howItWorks.description}</p>
-                        </div>
+                    <div className="booking-flow__heading">
+                        <span className="page-hero__eyebrow">{language === "es" ? "RESERVA SEGURA" : "SECURE BOOKING"}</span>
+                        <h1>{language === "es" ? "Completa tu reserva" : "Complete your booking"}</h1>
+                        <p>{language === "es" ? "Confirma el vehículo, las sedes y las fechas antes de continuar al pago." : "Confirm your vehicle, locations and dates before continuing to payment."}</p>
                     </div>
 
-                    <aside className="booking-summary">
-                        <h3>{t.booking.summaryTitle}</h3>
-                        <div className="booking-summary__line">
-                            <span>{t.booking.summaryFleet}</span>
-                            <strong>{t.booking.summaryFleetValue}</strong>
+                    {reservation ? (
+                        <section className="booking-flow__confirmation">
+                            <span className="booking-flow__success">✓ {language === "es" ? "Reserva creada" : "Reservation created"}</span>
+                            <h2>{language === "es" ? "Tu reserva está pendiente de pago" : "Your reservation is awaiting payment"}</h2>
+                            <p>{language === "es" ? "Referencia" : "Reference"}: <strong>{reservation.id}</strong></p>
+                            <p>{language === "es" ? "Total estimado" : "Estimated total"}: <strong>{money(reservation.total)}</strong></p>
+                            {error && <p className="booking-flow__notice">{error}</p>}
+                            <Link className="button button--primary" to="/account">{language === "es" ? "Ver mi cuenta" : "View my account"}</Link>
+                        </section>
+                    ) : (
+                        <div className="booking-flow__grid">
+                            <form className="booking-flow__form" onSubmit={submit}>
+                                <div className="booking-flow__section-title"><span>01</span><div><h2>{language === "es" ? "Fechas y ubicaciones" : "Dates and locations"}</h2><p>{language === "es" ? "Selecciona dónde recoges y devuelves el vehículo." : "Choose where you will pick up and return the vehicle."}</p></div></div>
+                                <label>{language === "es" ? "Lugar de recogida" : "Pickup location"}
+                                    <select value={pickupLocationId} onChange={(event) => { setPickupLocationId(event.target.value); if (returnLocationId === pickupLocationId) setReturnLocationId(event.target.value); }} required>
+                                        <option value="">{language === "es" ? "Selecciona una sede" : "Select a location"}</option>
+                                        {activeLocations.map((location) => <option key={location.id} value={String(location.id)}>{[location.name, location.city, location.region, location.countryCode].filter(Boolean).join(" · ")}</option>)}
+                                    </select>
+                                </label>
+                                <label>{language === "es" ? "Lugar de devolución" : "Return location"}
+                                    <select value={returnLocationId} onChange={(event) => setReturnLocationId(event.target.value)} required>
+                                        <option value="">{language === "es" ? "Selecciona una sede" : "Select a location"}</option>
+                                        {activeLocations.map((location) => <option key={location.id} value={String(location.id)}>{[location.name, location.city, location.region, location.countryCode].filter(Boolean).join(" · ")}</option>)}
+                                    </select>
+                                </label>
+                                <div className="booking-flow__dates">
+                                    <label>{language === "es" ? "Fecha de recogida" : "Pickup date"}<input type="date" value={pickupDate} onChange={(event) => setPickupDate(event.target.value)} required /></label>
+                                    <label>{language === "es" ? "Fecha de devolución" : "Return date"}<input type="date" min={pickupDate || undefined} value={returnDate} onChange={(event) => setReturnDate(event.target.value)} required /></label>
+                                </div>
+                                <div className="booking-flow__section-title"><span>02</span><div><h2>{language === "es" ? "Datos de la reserva" : "Booking details"}</h2><p>{language === "es" ? "La disponibilidad se verifica antes de crear la reserva." : "Availability is checked before the reservation is created."}</p></div></div>
+                                {!user && <p className="booking-flow__notice">{language === "es" ? "Tendrás que iniciar sesión para confirmar la reserva." : "You must sign in to confirm this booking."}</p>}
+                                {user?.registrationRequired && <p className="booking-flow__notice">{language === "es" ? "Completa tu perfil y verificaciones para poder reservar." : "Complete your profile and verifications before booking."}</p>}
+                                {!activeLocations.length && <p className="booking-flow__notice">{language === "es" ? "No hay sedes activas disponibles en el backend. El administrador debe configurar los puntos reales de recogida y devolución." : "No active locations are available from the backend. An administrator must configure the real pickup and return points."}</p>}
+                                {error && <p className="booking-flow__error" role="alert">{error}</p>}
+                                <button className="booking-flow__submit" type="submit" disabled={busy || !activeLocations.length}>{busy ? (language === "es" ? "Comprobando disponibilidad…" : "Checking availability…") : (language === "es" ? "Consultar disponibilidad y reservar" : "Check availability and reserve")} <span>→</span></button>
+                                <small className="booking-flow__fineprint">{language === "es" ? "La reserva requiere una cuenta activa y verificación de identidad. El pago se procesa de forma segura mediante el proveedor configurado." : "Booking requires an active account and identity verification. Payment is processed securely by the configured provider."}</small>
+                            </form>
+
+                            <aside className="booking-flow__vehicle">
+                                {vehicle ? <img src={getVehicleImage(vehicle)} alt={vehicle.name} /> : <div className="booking-flow__empty-car">FRANKEY</div>}
+                                <span>{language === "es" ? "VEHÍCULO SELECCIONADO" : "SELECTED VEHICLE"}</span>
+                                <h2>{vehicle?.name || (language === "es" ? "Ningún vehículo seleccionado" : "No vehicle selected")}</h2>
+                                {vehicle && <div className="booking-flow__specs"><span>{vehicle.seats || 5} {language === "es" ? "pasajeros" : "passengers"}</span><span>{vehicle.transmission || "—"}</span><span>{vehicle.airConditioning === false ? (language === "es" ? "Sin aire" : "No A/C") : (language === "es" ? "Aire acondicionado" : "Air conditioning")}</span></div>}
+                                {vehicle && <div className="booking-flow__price"><small>{language === "es" ? "Desde" : "From"}</small><strong>{money(vehicle.price ?? vehicle.pricePerDay)}</strong><span>{language === "es" ? "por día · antes de impuestos" : "per day · before taxes"}</span></div>}
+                                <Link to="/vehicles" className="booking-flow__change">{language === "es" ? "Cambiar vehículo" : "Change vehicle"} →</Link>
+                            </aside>
                         </div>
-                        <div className="booking-summary__line">
-                            <span>{t.booking.summaryAvailability}</span>
-                            <strong>{t.booking.summaryAvailabilityValue}</strong>
-                        </div>
-                        <div className="booking-summary__line">
-                            <span>{t.booking.summaryPayment}</span>
-                            <strong>{t.booking.summaryPaymentValue}</strong>
-                        </div>
-                        <Link
-                            className="button button--primary"
-                            style={{ width: "100%", marginTop: 20 }}
-                            to="/vehicles"
-                        >
-                            {t.booking.chooseVehicle}
-                        </Link>
-                    </aside>
+                    )}
                 </div>
             </section>
         </PageShell>
