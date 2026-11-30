@@ -3,7 +3,6 @@ import PageShell from "../../components/PageShell/PageShell";
 import { useApp } from "../../context/AppContext";
 import { useAppData } from "../../context/AppDataContext";
 import { useAuth } from "../../context/AuthContext";
-import { useToast } from "../../context/ToastContext";
 import { apiClient } from "../../services/api";
 import { getVehicleImage } from "../../utils/vehicleImage";
 import { Link, navigate } from "../../utils/router";
@@ -18,10 +17,9 @@ function readSavedSearch() {
 }
 
 function Booking() {
-    const { translations: t, language } = useApp();
+    const { language } = useApp();
     const { vehicles, locations } = useAppData();
     const { user } = useAuth();
-    const { showToast } = useToast();
     const params = useMemo(() => new URLSearchParams(window.location.search), []);
     const vehicleId = params.get("vehicleId") || "";
     const slug = params.get("slug") || "";
@@ -55,7 +53,7 @@ function Booking() {
             setError(language === "es" ? "Completa las sedes y las fechas para continuar." : "Choose locations and dates to continue.");
             return;
         }
-        if (new Date(returnDate) < new Date(pickupDate)) {
+        if (new Date(returnDate) <= new Date(pickupDate)) {
             setError(language === "es" ? "La devolución debe ser posterior a la recogida." : "Return must be after pickup.");
             return;
         }
@@ -97,7 +95,7 @@ function Booking() {
                     window.location.assign(payment.checkoutUrl);
                     return;
                 }
-            } catch (paymentError) {
+            } catch {
                 // Keep the reservation reference visible if the payment provider is not configured.
                 setError(language === "es"
                     ? `La reserva ${created.id} quedó creada como pendiente, pero el pago en línea no está habilitado todavía. Contacta a Frankey para completar el pago.`
