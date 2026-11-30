@@ -5,7 +5,8 @@ import {
     onAuthStateChanged,
     sendEmailVerification,
     signInWithEmailAndPassword,
-    signInWithPopup,
+    getRedirectResult,
+    signInWithRedirect,
     linkWithPopup,
     linkWithPhoneNumber,
     getAdditionalUserInfo,
@@ -21,6 +22,8 @@ import { useApp } from "./AppContext";
 const AuthContext = createContext(null);
 const API = import.meta.env.PROD ? "/api/v1" : (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api/v1");
 const TAB_AUTH_MARKER = "ecofusion-tab-auth";
+const GOOGLE_REDIRECT_PENDING = "ecofusion-google-redirect-pending";
+const GOOGLE_REDIRECT_MODE = "ecofusion-google-redirect-mode";
 
 class ApiRequestError extends Error {
     constructor(message, status, data = {}) {
@@ -193,6 +196,83 @@ export function AuthProvider({ children }) {
     }, []);
 
     useEffect(() => {
+        if (!firebaseConfigured || !auth) return undefined;
+
+        let mounted = true;
+        let pending = false;
+        let mode = "login";
+        try {
+            pending = sessionStorage.getItem(GOOGLE_REDIRECT_PENDING) === "1";
+            mode = sessionStorage.getItem(GOOGLE_REDIRECT_MODE) || "login";
+        } catch {}
+        if (!pending) return undefined;
+
+        googleFlowRef.current = true;
+        explicitAuthFlowRef.current = true;
+        setLoading(true);
+
+        const restoreGoogleSession = async () => {
+            try {
+                const credential = await getRedirectResult(auth);
+                const firebaseAccount = credential?.user || auth.currentUser;
+                if (!firebaseAccount) {
+                    throw new Error(latestTranslations.current.account.authErrors.generic);
+                }
+
+                let backendUser;
+                if (mode === "register") {
+                    backendUser = await exchangeOnce(
+                        firebaseAccount,
+                        firebaseAccount.displayName || "",
+                        "register",
+                    );
+                } else {
+                    try {
+                        backendUser = await exchangeOnce(firebaseAccount, "", "login");
+                    } catch (exchangeError) {
+                        if (exchangeError?.code !== "REGISTRATION_REQUIRED") throw exchangeError;
+                        backendUser = await exchangeOnce(
+                            firebaseAccount,
+                            firebaseAccount.displayName || "",
+                            "register",
+                        );
+                    }
+                }
+
+                if (!mounted) return;
+                markTabAuthenticated();
+                setFirebaseUser(firebaseAccount);
+                userRef.current = backendUser;
+                setUser(backendUser);
+                setAuthError("");
+            } catch (error) {
+                if (!mounted) return;
+                await signOut(auth).catch(() => {});
+                sessionOwnedRef.current = false;
+                setFirebaseUser(null);
+                userRef.current = null;
+                setUser(null);
+                setAuthError(
+                    error?.code === "ACCOUNT_EXISTS"
+                        ? latestTranslations.current.account.authErrors.accountExists
+                        : firebaseError(error, latestTranslations.current),
+                );
+            } finally {
+                try {
+                    sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING);
+                    sessionStorage.removeItem(GOOGLE_REDIRECT_MODE);
+                } catch {}
+                googleFlowRef.current = false;
+                explicitAuthFlowRef.current = false;
+                if (mounted) setLoading(false);
+            }
+        };
+
+        restoreGoogleSession();
+        return () => { mounted = false; };
+    }, [exchangeOnce, markTabAuthenticated]);
+
+    useEffect(() => {
         if (!firebaseConfigured || !auth) {
             // The standalone administrator session is server-owned and does not require Firebase.
             let mounted = true;
@@ -221,7 +301,11 @@ export function AuthProvider({ children }) {
 
             // Explicit login/register/phone flows own their state transition.
             // Firebase may emit intermediate auth events while those operations settle.
-            if (explicitAuthFlowRef.current || googleFlowRef.current || phoneFlowRef.current) {
+            let googleRedirectPending = false;
+            try {
+                googleRedirectPending = sessionStorage.getItem(GOOGLE_REDIRECT_PENDING) === "1";
+            } catch {}
+            if (googleRedirectPending || explicitAuthFlowRef.current || googleFlowRef.current || phoneFlowRef.current) {
                 if (nextFirebaseUser) setFirebaseUser(nextFirebaseUser);
                 setLoading(false);
                 return;
@@ -364,46 +448,19 @@ export function AuthProvider({ children }) {
                     "ecofusion-auth-return",
                     window.location.pathname + window.location.search,
                 );
-
-                const credential = await signInWithPopup(auth, googleProvider);
-                let backendUser;
-                try {
-                    backendUser = await exchangeOnce(credential.user, "", "login");
-                } catch (exchangeError) {
-                    if (exchangeError?.code !== "REGISTRATION_REQUIRED") throw exchangeError;
-                    // Create first-time Google customers without opening a second Google popup.
-                    backendUser = await exchangeOnce(credential.user, credential.user.displayName || "", "register");
-                }
-                markTabAuthenticated();
-
-                const additionalInfo = getAdditionalUserInfo(credential);
-                setFirebaseUser(credential.user);
-                userRef.current = backendUser;
-                setUser(backendUser);
-
-                return {
-                    user: backendUser,
-                    isNewUser: Boolean(additionalInfo?.isNewUser),
-                };
+                sessionStorage.setItem(GOOGLE_REDIRECT_MODE, "login");
+                sessionStorage.setItem(GOOGLE_REDIRECT_PENDING, "1");
+                await signInWithRedirect(auth, googleProvider);
+                return { redirecting: true };
             } catch (error) {
-                if (error?.code === "REGISTRATION_REQUIRED") {
-                    const email = error.data?.email || auth?.currentUser?.email || "";
-                    await signOut(auth).catch(() => {});
-                    setFirebaseUser(null);
-                    setUser(null);
-                    try {
-                        if (email) sessionStorage.setItem("ecofusion-registration-email", email);
-                    } catch {}
-                    return { registrationRequired: true, email };
-                }
-
-                await signOut(auth).catch(() => {});
-                setFirebaseUser(null);
-                setUser(null);
-                throw new Error(firebaseError(error, latestTranslations.current));
-            } finally {
+                try {
+                    sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING);
+                    sessionStorage.removeItem(GOOGLE_REDIRECT_MODE);
+                } catch {}
                 googleFlowRef.current = false;
                 explicitAuthFlowRef.current = false;
+                throw new Error(firebaseError(error, latestTranslations.current));
+            } finally {
                 googleBusyRef.current = false;
                 googleAttemptRef.current = null;
             }
@@ -411,7 +468,7 @@ export function AuthProvider({ children }) {
 
         googleAttemptRef.current = attempt;
         return attempt;
-    }, [exchangeOnce, markTabAuthenticated]);
+    }, []);
 
     const registerGoogle = useCallback(async () => {
         ensureConfigured();
@@ -423,55 +480,39 @@ export function AuthProvider({ children }) {
 
         const attempt = (async () => {
             try {
-                // Registration must start from a clean Firebase user so a
-                // previous browser session cannot contaminate a new account.
-                try {
-                    await signOut(auth);
-                } catch {}
-
+                // Start registration from a clean Firebase identity.
+                await signOut(auth).catch(() => {});
                 sessionOwnedRef.current = false;
                 try {
                     sessionStorage.removeItem(TAB_AUTH_MARKER);
                 } catch {}
-
                 userRef.current = null;
                 setUser(null);
                 setFirebaseUser(null);
 
-                const credential = await signInWithPopup(auth, googleProvider);
-                // Keep registration and sign-in distinct. An existing account is
-                // reported explicitly by the outer ACCOUNT_EXISTS handler.
-                const backendUser = await exchangeOnce(
-                    credential.user,
-                    credential.user.displayName || "",
-                    "register",
-                );
-                markTabAuthenticated();
-                setFirebaseUser(credential.user);
-                userRef.current = backendUser;
-                setUser(backendUser);
-
-                return { user: backendUser, isNewUser: true };
+                sessionStorage.setItem(GOOGLE_REDIRECT_MODE, "register");
+                sessionStorage.setItem(GOOGLE_REDIRECT_PENDING, "1");
+                await signInWithRedirect(auth, googleProvider);
+                return { redirecting: true };
             } catch (error) {
+                try {
+                    sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING);
+                    sessionStorage.removeItem(GOOGLE_REDIRECT_MODE);
+                } catch {}
                 await signOut(auth).catch(() => {});
                 setFirebaseUser(null);
                 setUser(null);
-
-                if (error?.code === "ACCOUNT_EXISTS") {
-                    throw new Error(latestTranslations.current.account.authErrors.accountExists);
-                }
-
-                throw new Error(firebaseError(error, latestTranslations.current));
-            } finally {
                 googleFlowRef.current = false;
                 explicitAuthFlowRef.current = false;
+                throw new Error(firebaseError(error, latestTranslations.current));
+            } finally {
                 registerGoogleAttemptRef.current = null;
             }
         })();
 
         registerGoogleAttemptRef.current = attempt;
         return attempt;
-    }, [exchangeOnce, markTabAuthenticated]);
+    }, []);
 
     const linkGoogle = useCallback(async () => {
         ensureConfigured();
