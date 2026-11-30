@@ -48,9 +48,9 @@
 html[data-theme="dark"]{
     --color-primary:var(--ef-dark-primary);
     --color-accent:#b47cff;
-    --color-heading-start:#8cf0bd;
-    --color-heading-mid:#6dd7ee;
-    --color-heading-end:#c59aff;
+    --color-heading-start:#7ee7ff;
+    --color-heading-mid:#b79aff;
+    --color-heading-end:#ff9acb;
     --color-primary-dark:#26bd68;
     --color-primary-light:#113b28;
     --color-neon-green:var(--ef-dark-primary);
