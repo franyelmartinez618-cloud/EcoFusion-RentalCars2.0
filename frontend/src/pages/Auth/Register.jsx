@@ -76,6 +76,7 @@ export default function Register() {
         setMessage("");
         try {
             const result = await registerGoogle();
+            if (result?.redirecting) return;
             const account = result?.user;
             if (!account || account.role !== "client") throw new Error(t.account.clientOnly);
         } catch (err) {
