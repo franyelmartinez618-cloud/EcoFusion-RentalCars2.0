@@ -956,6 +956,7 @@ def ensure_california_service_areas():
                     timezone="America/Los_Angeles",
                     active=True,
                 ))
+        session.query(Vehicle).filter(func.lower(Vehicle.location) == "malambo").update({Vehicle.location: "California, USA"}, synchronize_session=False)
         session.commit()
 
 
