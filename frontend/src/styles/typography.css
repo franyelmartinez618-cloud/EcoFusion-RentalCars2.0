@@ -168,3 +168,22 @@ html[data-theme="dark"] .vehicle-detail__copy h1,html[data-theme="dark"] .bookin
 html[data-theme="dark"] .booking-summary h3,html[data-theme="dark"] .auth-entry-card h1{
  text-shadow:0 0 26px color-mix(in srgb,var(--color-heading-end) 18%,transparent);
 }
+
+
+/* Frankey brand headings: apply the same theme-aware accent to the About title
+   and section headings, which were previously omitted from the gradient set. */
+.about-hero__copy h1,
+.about-page__mission h2,
+.about-page__statement h2,
+.about-page__section-heading h2 {
+    background: linear-gradient(108deg, var(--color-heading-start), var(--color-heading-mid) 55%, var(--color-heading-end));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}
+.about-page__value h3 {
+    color: var(--color-heading-mid);
+}
+html[data-theme="dark"] .about-page__value h3 {
+    color: var(--color-heading-start);
+}
