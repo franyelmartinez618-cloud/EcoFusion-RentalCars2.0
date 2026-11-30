@@ -74,3 +74,44 @@
 @media(max-width:680px) { .vehicle-card,.vehicle-card__inner,.vehicle-card__face { min-height:555px; } .vehicle-card__media { height:210px; } .vehicle-card__heading h3,.vehicle-card__back-heading h3 { font-size:21px; } }
 @media(max-width:390px) { .vehicle-card__face { padding:15px; } .vehicle-card__media { height:180px; min-height:180px; } .vehicle-card__book { padding-inline:10px; font-size:10px; } .vehicle-card__price strong { font-size:21px; } }
 @media(prefers-reduced-motion:reduce) { .vehicle-card__inner,.vehicle-card__media img,.vehicle-card__book { transition-duration:.01ms; } }
+
+
+/* Explicit 3D flip treatment: preserve both faces and make the rotation visible on touch screens. */
+.vehicle-card {
+    perspective: 1800px;
+    perspective-origin: 50% 45%;
+    min-height: 570px;
+}
+.vehicle-card__inner {
+    min-height: 570px;
+    transform: translateZ(0) rotateY(0deg);
+    transform-style: preserve-3d;
+    -webkit-transform-style: preserve-3d;
+    transition: transform 900ms cubic-bezier(.18,.78,.22,1);
+}
+.vehicle-card.is-flipped .vehicle-card__inner {
+    transform: translateZ(0) rotateY(180deg);
+}
+.vehicle-card__face {
+    min-height: 570px;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+}
+.vehicle-card__face--front { transform: rotateY(0deg) translateZ(1px); }
+.vehicle-card__face--back { transform: rotateY(180deg) translateZ(1px); }
+.vehicle-card__details-toggle {
+    border: 1px solid color-mix(in srgb, var(--color-primary) 38%, var(--color-border));
+    box-shadow: 0 5px 18px color-mix(in srgb, var(--color-primary) 12%, transparent);
+}
+.vehicle-card__details-toggle:focus-visible,
+.vehicle-card__book:focus-visible,
+.vehicle-card__spec-link:focus-visible {
+    outline: 3px solid var(--color-accent);
+    outline-offset: 3px;
+}
+@media (max-width: 680px) {
+    .vehicle-card, .vehicle-card__inner, .vehicle-card__face { min-height: 565px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .vehicle-card__inner { transition: none; }
+}
