@@ -422,3 +422,36 @@ html[data-theme="dark"] .navbar__logo-image--compact.navbar__logo-image--dark { 
 @media(max-width:1120px) and (min-width:861px){.navbar__brand{flex-basis:164px;width:164px}.navbar__logo-image--full{width:162px!important}}
 @media(max-width:860px){.navbar__container{min-height:68px;gap:8px}.navbar__brand{display:flex;flex:0 0 150px;width:150px;min-width:150px;height:58px;margin:0;padding:0}.navbar__logo-image--full{display:block!important;width:148px!important;height:auto!important;max-height:48px;object-position:left center}.navbar__logo-image--compact{display:none!important}.navbar__nav>a{color:#245b45}}
 @media(max-width:390px){.navbar__brand{flex-basis:128px;width:128px;min-width:128px}.navbar__logo-image--full{width:126px!important}}
+
+
+/* Keep the full vector wordmark visible at every breakpoint. The previous
+   mobile rule hid the only rendered logo and expected a compact image that
+   the component did not actually render. */
+.navbar__brand {
+    width: 190px;
+    min-width: 190px;
+    flex: 0 0 190px;
+    padding: 0;
+    background: transparent;
+}
+.navbar__logo-image--full {
+    display: block !important;
+    width: 184px;
+    height: 42px;
+    object-fit: contain;
+    object-position: left center;
+}
+.navbar__logo-image--compact { display: none !important; }
+@media (max-width: 1120px) {
+    .navbar__brand { width: 168px; min-width: 168px; flex-basis: 168px; }
+    .navbar__logo-image--full { width: 162px; height: 38px; }
+}
+@media (max-width: 860px) {
+    .navbar__container { min-height: 70px; }
+    .navbar__brand { width: 158px; min-width: 158px; flex-basis: 158px; padding: 0; }
+    .navbar__logo-image--full { display: block !important; width: 154px; height: 36px; }
+}
+@media (max-width: 420px) {
+    .navbar__brand { width: 144px; min-width: 144px; flex-basis: 144px; }
+    .navbar__logo-image--full { width: 140px; height: 34px; }
+}
