@@ -928,6 +928,40 @@ def enforce_admin_ip_rate_limit(request: Request) -> None:
 Base.metadata.create_all(engine)
 
 
+def ensure_california_service_areas():
+    """Create bookable California city service areas once, without airport-only locations."""
+    service_areas = [
+        ("CA-LA", "Los Angeles service area", "Los Angeles"),
+        ("CA-OC", "Orange County service area", "Irvine"),
+        ("CA-SD", "San Diego service area", "San Diego"),
+        ("CA-SF", "San Francisco service area", "San Francisco"),
+        ("CA-SJ", "San Jose service area", "San Jose"),
+        ("CA-SAC", "Sacramento service area", "Sacramento"),
+        ("CA-LB", "Long Beach service area", "Long Beach"),
+        ("CA-ANA", "Anaheim service area", "Anaheim"),
+        ("CA-SB", "Santa Barbara service area", "Santa Barbara"),
+        ("CA-PS", "Palm Springs service area", "Palm Springs"),
+    ]
+    with SessionLocal() as session:
+        existing = {row.code for row in session.query(Location.code).all()}
+        for code, name, city in service_areas:
+            if code not in existing:
+                session.add(Location(
+                    code=code,
+                    name=name,
+                    city=city,
+                    state_region="California",
+                    country_code="US",
+                    address="",
+                    timezone="America/Los_Angeles",
+                    active=True,
+                ))
+        session.commit()
+
+
+ensure_california_service_areas()
+
+
 # ============================================================
 # FASTAPI APP
 # ============================================================
