@@ -66,7 +66,7 @@ function VehicleCard({ vehicle, compact = false, index = 0 }) {
     };
 
     return (
-        <article className={`vehicle-card reveal reveal--delay-${Math.min(index + 1, 4)} ${compact ? "vehicle-card--compact" : ""} ${flipped ? "is-flipped" : ""}`}>
+        <article data-flipped={flipped ? "true" : "false"} className={`vehicle-card reveal reveal--delay-${Math.min(index + 1, 4)} ${compact ? "vehicle-card--compact" : ""} ${flipped ? "is-flipped" : ""}`}>
             <div className="vehicle-card__inner">
                 <section className="vehicle-card__face vehicle-card__face--front" aria-hidden={flipped} inert={flipped}>
                     <div className="vehicle-card__header">
