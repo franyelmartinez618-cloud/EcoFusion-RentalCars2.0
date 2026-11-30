@@ -52,6 +52,7 @@ export const apiClient = {
   me: () => api("/auth/me"),
   health: () => api("/health"),
   vehicles: () => api("/vehicles"),
+  locations: () => api("/locations"),
   myReservations: () => api("/account/reservations"),
   myPayments: () => api("/account/payments"),
   createReservation: (payload) => api("/account/reservations", { method: "POST", body: JSON.stringify(payload) }),
