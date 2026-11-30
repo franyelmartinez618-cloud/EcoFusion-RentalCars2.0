@@ -502,6 +502,22 @@ class Vehicle(Base):
     )
 
 
+class Location(Base):
+    __tablename__ = "locations"
+
+    id: Mapped[int] = mapped_column(DB_BIGINT, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    city: Mapped[str] = mapped_column(String(100), default="")
+    state_region: Mapped[str] = mapped_column(String(100), default="")
+    country_code: Mapped[str] = mapped_column(String(2), default="US")
+    address: Mapped[str] = mapped_column(String(250), default="")
+    phone: Mapped[str] = mapped_column(String(40), default="")
+    timezone: Mapped[str] = mapped_column(String(64), default="America/Los_Angeles")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
 class UserConsent(Base):
     __tablename__ = "user_consents"
 
@@ -594,6 +610,14 @@ class Reservation(Base):
         DB_BIGINT,
         ForeignKey("vehicles.id", ondelete="RESTRICT"),
         index=True,
+    )
+
+    pickup_location_id: Mapped[Optional[int]] = mapped_column(
+        DB_BIGINT, ForeignKey("locations.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+
+    return_location_id: Mapped[Optional[int]] = mapped_column(
+        DB_BIGINT, ForeignKey("locations.id", ondelete="SET NULL"), nullable=True, index=True
     )
 
     pickup_at: Mapped[datetime] = mapped_column(
@@ -1305,8 +1329,10 @@ class ReservationIn(BaseModel):
     vehicle_id: int = Field(gt=0)
     pickup_at: datetime
     return_at: datetime
+    pickup_location_id: Optional[int] = Field(default=None, gt=0)
+    return_location_id: Optional[int] = Field(default=None, gt=0)
     notes: str = Field(default="", max_length=1000)
-    currency: Literal["USD"] = "USD"
+    currency: Literal["USD"] = "USD'
 
 
 class ProfilePatch(BaseModel):
@@ -2108,6 +2134,29 @@ def list_vehicles(
     ]
 
 
+@app.get("/api/v1/locations")
+def list_locations(s: DBSession = Depends(db)):
+    rows = (
+        s.query(Location)
+        .filter(Location.active.is_(True))
+        .order_by(Location.country_code.asc(), Location.city.asc(), Location.name.asc())
+        .all()
+    )
+    return [
+        {
+            "id": row.id,
+            "code": row.code,
+            "name": row.name,
+            "city": row.city,
+            "region": row.state_region,
+            "countryCode": row.country_code,
+            "address": row.address,
+            "timezone": row.timezone,
+        }
+        for row in rows
+    ]
+
+
 @app.post("/api/v1/admin/vehicles")
 def create_vehicle(
     payload: VehicleIn,
@@ -2380,6 +2429,21 @@ def create_reservation(
             "Return date must be after pickup date",
         )
 
+    if payload.pickup_location_id is not None:
+        pickup_location = s.query(Location).filter(
+            Location.id == payload.pickup_location_id,
+            Location.active.is_(True),
+        ).first()
+        if not pickup_location:
+            raise HTTPException(422, "Pickup location is not available")
+    if payload.return_location_id is not None:
+        return_location = s.query(Location).filter(
+            Location.id == payload.return_location_id,
+            Location.active.is_(True),
+        ).first()
+        if not return_location:
+            raise HTTPException(422, "Return location is not available")
+
     # Lock the selected vehicle row until this booking transaction commits.
     # This serializes competing reservations for the same vehicle on MySQL/TiDB.
     vehicle = (
@@ -2446,6 +2510,8 @@ def create_reservation(
         public_id=f"RS-{uuid.uuid4().hex[:10].upper()}",
         customer_id=c.id,
         vehicle_id=vehicle.id,
+        pickup_location_id=payload.pickup_location_id,
+        return_location_id=payload.return_location_id or payload.pickup_location_id,
         pickup_at=payload.pickup_at,
         return_at=payload.return_at,
         status="PENDING",
