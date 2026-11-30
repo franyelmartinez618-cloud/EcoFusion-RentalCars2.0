@@ -65,7 +65,7 @@ jobs:
 
       - name: Verify public bundle
         working-directory: frontend
-        run: test -s dist/index.html
+        run: test -s dist/client/index.html
 
       - name: Verify Cloudflare deployment credential
         env:
