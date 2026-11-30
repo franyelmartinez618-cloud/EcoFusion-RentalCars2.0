@@ -76,8 +76,8 @@ export default function Navbar() {
                         src="/frankey-rentalscars-logo.svg?v=3"
                         alt="Frankey RentalsCars"
                         className="navbar__logo-image navbar__logo-image--full"
-                        width={400}
-                        height={134}
+                        width={900}
+                        height={180}
                         decoding="async"
                     />
                 </Link>

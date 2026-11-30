@@ -101,8 +101,8 @@ export default function AdminLogin() {
                         className="admin-login-logo"
                         src="/frankey-rentalscars-logo.svg?v=3"
                         alt="Frankey RentalsCars"
-                        width={400}
-                        height={134}
+                        width={900}
+                        height={180}
                         style={{ width: "min(100%, 200px)", height: "auto", maxHeight: "none", aspectRatio: "900 / 180", objectFit: "contain" }}
                     />
                     <div><small>Acceso privado de administración</small></div>

@@ -14,8 +14,8 @@ function Footer() {
                             src="/frankey-rentalscars-logo.svg?v=3"
                             alt="Frankey RentalsCars"
                             className="footer__logo-image"
-                            width={400}
-                            height={134}
+                            width={900}
+                            height={180}
                             style={{ width: "min(100%, 220px)", height: "auto", maxHeight: "none", aspectRatio: "900 / 180", objectFit: "contain" }}
                         />
                     </Link>
