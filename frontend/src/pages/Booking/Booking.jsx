@@ -151,7 +151,6 @@ function Booking() {
                                     <label>{language === "es" ? "Fecha de recogida" : "Pickup date"}<input type="date" value={pickupDate} onChange={(event) => setPickupDate(event.target.value)} required /></label>
                                     <label>{language === "es" ? "Fecha de devolución" : "Return date"}<input type="date" min={pickupDate || undefined} value={returnDate} onChange={(event) => setReturnDate(event.target.value)} required /></label>
                                 </div>
-                                <div className="booking-flow__section-title"><span>02</span><div><h2>{language === "es" ? "Datos de la reserva" : "Booking details"}</h2></div></div>
                                 {!user && <p className="booking-flow__notice">{language === "es" ? "Tendrás que iniciar sesión para confirmar la reserva." : "You must sign in to confirm this booking."}</p>}
                                 {user?.registrationRequired && <p className="booking-flow__notice">{language === "es" ? "Completa tu perfil y verificaciones para poder reservar." : "Complete your profile and verifications before booking."}</p>}
                                 {!activeLocations.length && <p className="booking-flow__notice">{language === "es" ? "No hay sedes activas disponibles en el backend. El administrador debe configurar los puntos reales de recogida y devolución." : "No active locations are available from the backend. An administrator must configure the real pickup and return points."}</p>}
