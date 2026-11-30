@@ -123,14 +123,19 @@ jobs:
       - name: Build public site
         working-directory: frontend
         run: npm run build
-      - name: Deploy to the existing Cloudflare Worker
-        working-directory: frontend
+      - name: Normalize Cloudflare token without displaying it
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: dc7207d12ae809aea759c3fe7bc03de2
         run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | tr -d '\r\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+          if [ -z "$token" ]; then
             echo "::error::Missing repository secret CLOUDFLARE_API_TOKEN; the existing Worker was not changed."
             exit 1
           fi
-          npx wrangler deploy --config wrangler.jsonc
+          echo "::add-mask::$token"
+          printf 'CLOUDFLARE_API_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
+      - name: Deploy to the existing Cloudflare Worker
+        working-directory: frontend
+        env:
+          CLOUDFLARE_ACCOUNT_ID: dc7207d12ae809aea759c3fe7bc03de2
+        run: npx wrangler deploy --config wrangler.jsonc
