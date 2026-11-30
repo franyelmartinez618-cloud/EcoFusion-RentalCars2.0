@@ -408,3 +408,17 @@ html[data-theme="dark"] .navbar__logo-image--compact.navbar__logo-image--dark { 
     .navbar__brand { flex-basis: 128px; width: 128px; min-width: 128px; }
     .navbar__logo-image--full { width: 126px !important; max-height: 48px; }
 }
+
+/* Frankey vector wordmark and colored navigation. */
+.navbar__container{min-height:84px}
+.navbar__brand{display:flex;flex:0 0 190px;align-items:center;justify-content:flex-start;width:190px;min-width:0;height:70px;padding:0;overflow:visible;border-radius:0;background:transparent;box-shadow:none}
+.navbar__logo-image--full{display:block!important;width:188px!important;max-width:100%;height:auto!important;max-height:56px;object-fit:contain;object-position:left center}
+.navbar__logo-image--compact{display:none!important}
+.navbar__nav>a{color:#245b45;font-weight:750;transition:color .2s ease,transform .2s ease}
+.navbar__nav>a:hover{color:#0f9b71;transform:translateY(-1px)}
+.navbar__nav>a.is-active{color:#07865c}
+.navbar__nav>a::after{height:3px;background:linear-gradient(90deg,#20ad73,#0b7895)}
+.navbar__book{border-color:rgba(22,155,98,.34);background:linear-gradient(110deg,rgba(31,169,111,.12),rgba(13,120,149,.1));color:#087a53}
+@media(max-width:1120px) and (min-width:861px){.navbar__brand{flex-basis:164px;width:164px}.navbar__logo-image--full{width:162px!important}}
+@media(max-width:860px){.navbar__container{min-height:68px;gap:8px}.navbar__brand{display:flex;flex:0 0 150px;width:150px;min-width:150px;height:58px;margin:0;padding:0}.navbar__logo-image--full{display:block!important;width:148px!important;height:auto!important;max-height:48px;object-position:left center}.navbar__logo-image--compact{display:none!important}.navbar__nav>a{color:#245b45}}
+@media(max-width:390px){.navbar__brand{flex-basis:128px;width:128px;min-width:128px}.navbar__logo-image--full{width:126px!important}}
