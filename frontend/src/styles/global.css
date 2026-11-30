@@ -41,3 +41,14 @@ input,select,textarea{color:inherit}
 .reveal--delay-1{animation-delay:40ms}.reveal--delay-2{animation-delay:80ms}.reveal--delay-3{animation-delay:120ms}.reveal--delay-4{animation-delay:160ms}
 @keyframes reveal-in{to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.reveal,.toast{animation:none;opacity:1;transform:none}}
+
+/* Frankey theme typography: headings use a distinct palette in light and dark modes. */
+:where(h1,h2,.home-hero__copy h1,.home-section-head h2,.vehicles-page__heading h1,.booking-flow__heading h1,.page-hero h1) {
+    background: linear-gradient(105deg,var(--color-heading-start),var(--color-heading-mid) 54%,var(--color-heading-end));
+    -webkit-background-clip:text;
+    background-clip:text;
+    color:transparent;
+}
+:where(h1,h2,.home-hero__copy h1,.home-section-head h2,.vehicles-page__heading h1,.booking-flow__heading h1,.page-hero h1) {
+    text-wrap:balance;
+}
