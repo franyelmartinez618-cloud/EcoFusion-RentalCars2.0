@@ -106,3 +106,38 @@ html[data-theme="dark"] .vehicles-page__heading h1,html[data-theme="dark"] .cont
 .home-hero__trust strong {
     text-shadow:0 8px 28px color-mix(in srgb,var(--color-accent) 12%,transparent);
 }
+
+
+/* Frankey RentalsCars: enforce distinct, theme-aware heading colors across public pages. */
+.home-hero__trust strong,
+.home-section-head h2,
+.home-process__intro h2,
+.page-hero h1,
+.vehicles-page__heading h1,
+.contact-hero h1,
+.vehicle-detail__copy h1,
+.booking-search__heading h2,
+.booking-summary h3 {
+    background: linear-gradient(108deg, var(--color-heading-start) 0%, var(--color-heading-mid) 54%, var(--color-heading-end) 100%) !important;
+    -webkit-background-clip: text !important;
+    background-clip: text !important;
+    color: transparent !important;
+}
+.home-hero__trust span,
+.home-hero__copy > p,
+.home-section-head p,
+.page-hero p,
+.booking-search__heading p {
+    color: var(--color-text-secondary) !important;
+}
+html[data-theme="dark"] .home-hero__trust strong,
+html[data-theme="dark"] .home-section-head h2,
+html[data-theme="dark"] .home-process__intro h2,
+html[data-theme="dark"] .page-hero h1,
+html[data-theme="dark"] .vehicles-page__heading h1,
+html[data-theme="dark"] .contact-hero h1,
+html[data-theme="dark"] .vehicle-detail__copy h1,
+html[data-theme="dark"] .booking-search__heading h2,
+html[data-theme="dark"] .booking-summary h3 {
+    text-shadow: 0 0 28px color-mix(in srgb, var(--color-accent) 16%, transparent);
+}
