@@ -366,7 +366,14 @@ export function AuthProvider({ children }) {
                 );
 
                 const credential = await signInWithPopup(auth, googleProvider);
-                const backendUser = await exchangeOnce(credential.user, "", "login");
+                let backendUser;
+                try {
+                    backendUser = await exchangeOnce(credential.user, "", "login");
+                } catch (exchangeError) {
+                    if (exchangeError?.code !== "REGISTRATION_REQUIRED") throw exchangeError;
+                    // Create first-time Google customers without opening a second Google popup.
+                    backendUser = await exchangeOnce(credential.user, credential.user.displayName || "", "register");
+                }
                 markTabAuthenticated();
 
                 const additionalInfo = getAdditionalUserInfo(credential);
@@ -432,12 +439,14 @@ export function AuthProvider({ children }) {
                 setFirebaseUser(null);
 
                 const credential = await signInWithPopup(auth, googleProvider);
-                const backendUser = await exchangeOnce(
-                    credential.user,
-                    credential.user.displayName || "",
-                    "register",
-                );
-
+                let backendUser;
+                try {
+                    backendUser = await exchangeOnce(credential.user, credential.user.displayName || "", "register");
+                } catch (exchangeError) {
+                    if (exchangeError?.code !== "ACCOUNT_EXISTS") throw exchangeError;
+                    // An existing Google account selected from Register is signed in.
+                    backendUser = await exchangeOnce(credential.user, "", "login");
+                }
                 markTabAuthenticated();
                 setFirebaseUser(credential.user);
                 userRef.current = backendUser;
