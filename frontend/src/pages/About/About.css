@@ -179,3 +179,12 @@
     .about-page__values { grid-template-columns: 1fr; }
     .about-page__value { min-height: 0; }
 }
+
+
+/* Ensure the long Spanish brand statement receives the active theme accent. */
+.about-hero__copy h1,
+.about-page__mission h2,
+.about-page__statement h2,
+.about-page__section-heading h2 {
+    color: var(--color-heading-start);
+}
