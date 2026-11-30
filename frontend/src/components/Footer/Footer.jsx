@@ -9,14 +9,14 @@ function Footer() {
         <footer className="footer">
             <div className="container footer__main">
                 <div className="footer__brand">
-                    <Link to="/" className="footer__logo-link" aria-label="FRANKEY Rent a Car home">
+                    <Link to="/" className="footer__logo-link" aria-label="Frankey RentalsCars home">
                         <img
-                            src="/frankey-official-logo.webp"
-                            alt="FRANKEY Rent a Car"
+                            src="/frankey-rentalscars-logo.webp"
+                            alt="Frankey RentalsCars"
                             className="footer__logo-image"
-                            width={320}
-                            height={160}
-                            style={{ width: "min(100%, 190px)", height: "auto", maxHeight: "none", aspectRatio: "2 / 1", objectFit: "contain" }}
+                            width={400}
+                            height={134}
+                            style={{ width: "min(100%, 220px)", height: "auto", maxHeight: "none", aspectRatio: "400 / 134", objectFit: "contain" }}
                         />
                     </Link>
                     <p>{t.footer.description}</p>

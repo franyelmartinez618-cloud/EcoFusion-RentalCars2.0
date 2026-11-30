@@ -322,3 +322,32 @@ html[data-theme="dark"] .navbar__logo-image--compact.navbar__logo-image--dark { 
     max-height: 54px;
   }
 }
+
+
+/* Frankey RentalsCars supplied wordmark: same undistorted asset at every breakpoint. */
+.navbar__container { min-height: 82px; gap: clamp(10px, 1.4vw, 18px); }
+.navbar__brand {
+  display: flex; align-items: center; justify-content: center;
+  flex: 0 1 clamp(118px, 14vw, 170px); width: clamp(118px, 14vw, 170px);
+  min-width: 0; height: auto; min-height: 0; padding: 0; overflow: visible;
+  border: 0; border-radius: 0; background: transparent; box-shadow: none;
+}
+.navbar__logo-image--full {
+  display: block !important; width: 100%; height: auto; max-width: 100%;
+  max-height: 64px; object-fit: contain; object-position: center;
+}
+.navbar__logo-image--compact { display: none !important; }
+@media (max-width: 1120px) and (min-width: 861px) {
+  .navbar__brand { flex-basis: 150px; width: 150px; }
+  .navbar__logo-image--full { max-height: 54px; }
+}
+@media (max-width: 860px) {
+  .navbar__container { min-height: 68px; gap: 10px; }
+  .navbar__brand { flex: 0 1 126px; width: 126px; min-width: 0; height: auto; }
+  .navbar__logo-image--full { display: block !important; width: 100%; max-width: 126px; max-height: 46px; }
+  .navbar__logo-image--compact { display: none !important; }
+}
+@media (max-width: 380px) {
+  .navbar__brand { flex-basis: 108px; width: 108px; }
+  .navbar__logo-image--full { max-width: 108px; max-height: 40px; }
+}

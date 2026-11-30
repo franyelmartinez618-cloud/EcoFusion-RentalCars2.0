@@ -83,3 +83,10 @@
 }
 
 .footer__logo-image { width:190px; height:108px; object-fit:contain; object-position:left center; background:#fff; filter:none; }
+
+
+/* Owner-supplied Frankey RentalsCars wordmark uses its original panoramic ratio. */
+.footer__logo-image {
+  width: min(220px, 100%); height: auto; max-height: 78px; aspect-ratio: auto;
+  object-fit: contain; object-position: left center; background: #fff; filter: none;
+}

@@ -71,13 +71,13 @@ export default function Navbar() {
     return (
         <header className={`navbar ${scrolled ? "navbar--scrolled" : ""}`}>
             <div className="container navbar__container">
-                <Link to="/" className="navbar__brand" onClick={closeMenu} aria-label="FRANKEY Rent a Car">
+                <Link to="/" className="navbar__brand" onClick={closeMenu} aria-label="Frankey RentalsCars">
                     <img
-                        src="/frankey-official-logo.webp"
-                        alt="FRANKEY Rent a Car"
+                        src="/frankey-rentalscars-logo.webp"
+                        alt="Frankey RentalsCars"
                         className="navbar__logo-image navbar__logo-image--full"
-                        width={320}
-                        height={160}
+                        width={400}
+                        height={134}
                         decoding="async"
                     />
                 </Link>

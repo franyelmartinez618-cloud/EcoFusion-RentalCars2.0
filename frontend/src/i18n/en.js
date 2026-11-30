@@ -37,7 +37,7 @@ const en = {
         bookingSearchKicker: "Rental search",
         bookingInvalid: "Select a pickup location and both dates to check availability.",
         bookingDateError: "The return date must be after the pickup date.",
-        setupEyebrow: "FRANKEY ACCOUNT",
+        setupEyebrow: "Frankey RentalsCars ACCOUNT",
         setupTitle: "Complete your account",
         setupDescription: "Before using rental features, we need to confirm your basic details and record your acceptance of the service terms.",
         setupFullName: "Full name",
@@ -63,9 +63,9 @@ const en = {
         phoneVerificationFailure: "We could not verify this phone number. Check it and try again.",
         changePhone: "Change number",
         registrationStepIdentity: "Identity",
-        registrationProfileDescription: "Confirm your name, email and phone before continuing. These details will be tied to your FRANKEY account.",
+        registrationProfileDescription: "Confirm your name, email and phone before continuing. These details will be tied to your Frankey RentalsCars account.",
         registrationConsentDescription: "Explicitly accept the conditions required to continue creating your customer profile.",
-        registrationIdentityDescription: "To enable rental features, FRANKEY may request document-based identity verification through a specialized provider.",
+        registrationIdentityDescription: "To enable rental features, Frankey RentalsCars may request document-based identity verification through a specialized provider.",
         savingProfile: "Saving…",
         savingConsent: "Saving…",
         continueRegistration: "Continue",
@@ -75,7 +75,7 @@ const en = {
         identityStatusValue: { not_started: "Not started", pending: "Under review", review: "Manual review", verified: "Verified", failed: "Not approved" },
         identitySecurityItem1: "Document reviewed by a specialized provider.",
         identitySecurityItem2: "The review is controlled by the backend.",
-        identitySecurityItem3: "FRANKEY keeps only the information needed from the result.",
+        identitySecurityItem3: "Frankey RentalsCars keeps only the information needed from the result.",
         identityStart: "Verify identity",
         identityStarting: "Preparing…",
         identityOpened: "Identity verification opened in a new window.",
@@ -98,9 +98,9 @@ const en = {
         setupPhoneError: "Add a valid phone number for your rental profile.",
         setupSuccess: "Account completed. You can continue with your reservation.",
         setupFailure: "We could not complete the account setup.",
-        legalIntro: "Transparency and protection information for using FRANKEY Rent a Car.",
+        legalIntro: "Transparency and protection information for using Frankey RentalsCars.",
         legalOperational: "Operational document. Complete the controller details and obtain professional review before using this as final compliance text.",
-        legalBack: "Back to FRANKEY",
+        legalBack: "Back to Frankey RentalsCars",
 
     },
     hero: {
@@ -273,7 +273,7 @@ const en = {
     },
 
     benefits: {
-        eyebrow: "WHY FRANKEY",
+        eyebrow: "WHY Frankey RentalsCars",
         title: "Rental made simple",
         description:
             "Everything is designed to make your rental experience easier, clearer and more comfortable.",
@@ -333,7 +333,7 @@ const en = {
         prepTitle: "Have the essentials ready",
         prepDescription: "A little preparation helps you move through the process with fewer interruptions.",
         prepAccountTitle: "Prepare your account",
-        prepAccountText: "Sign in or create an FRANKEY account. If you register, follow the prompts to complete your profile.",
+        prepAccountText: "Sign in or create an Frankey RentalsCars account. If you register, follow the prompts to complete your profile.",
         prepDetailsTitle: "Review dates and location",
         prepDetailsText: "Double-check the pickup location, pickup and return dates, and the vehicle you selected.",
         prepReviewTitle: "Check the details",
@@ -415,7 +415,7 @@ const en = {
         eyebrow: "DRIVE CALIFORNIA",
         title: "More than a rental. Your California journey.",
         description:
-            "From coastal highways to city lights, FRANKEY gives you the freedom to experience California your way.",
+            "From coastal highways to city lights, Frankey RentalsCars gives you the freedom to experience California your way.",
 
         explore: "Explore California",
         planTrip: "Plan your trip",
@@ -463,7 +463,7 @@ const en = {
         eyebrow: "FAQ",
         title: "Frequently asked questions",
         description:
-            "Find quick answers to common questions about renting with FRANKEY.",
+            "Find quick answers to common questions about renting with Frankey RentalsCars.",
 
         question1: "What documents do I need to rent a vehicle?",
         answer1:
@@ -481,7 +481,7 @@ const en = {
         answer4:
             "Your final price depends on the selected vehicle, dates, location, protection options, fees and applicable taxes.",
 
-        question5: "How do I contact FRANKEY support?",
+        question5: "How do I contact Frankey RentalsCars support?",
         answer5:
             "You can contact our support team through the available support channels shown on the website.",
     },
@@ -496,10 +496,10 @@ const en = {
     },
 
     about: {
-        eyebrow: "ABOUT FRANKEY",
+        eyebrow: "ABOUT Frankey RentalsCars",
         title: "Built around better rental experiences",
         description:
-            "FRANKEY Rent a Car brings together reliable Toyota vehicles, simple technology and a customer-focused rental experience.",
+            "Frankey RentalsCars brings together reliable Toyota vehicles, simple technology and a customer-focused rental experience.",
         missionTitle: "Our mission",
         missionDescription:
             "Make vehicle rental easier, more transparent and more enjoyable for every journey.",
@@ -513,7 +513,7 @@ const en = {
         promiseDescription: "We want you to compare options, understand the steps and manage your details in one place without getting lost in the process.",
         exploreProcess: "Explore the process",
         valuesKicker: "OUR APPROACH",
-        valuesDescription: "Practical principles that guide the FRANKEY experience.",
+        valuesDescription: "Practical principles that guide the Frankey RentalsCars experience.",
         reliabilityText: "Organized information so you can review vehicle details before moving forward.",
         simplicityText: "Clear steps to explore the fleet, create your account and begin a reservation.",
         transparencyText: "We present the information available and keep important steps visible throughout the process.",
@@ -556,8 +556,8 @@ const en = {
     },
 
     account: {
-        authEyebrow: "FRANKEY ACCOUNT",
-        registerTitle: "Welcome to FRANKEY",
+        authEyebrow: "Frankey RentalsCars ACCOUNT",
+        registerTitle: "Welcome to Frankey RentalsCars",
         registerHeroDescription: "Create your account to book vehicles, manage your details and access your reservations.",
         registrationStepsTitle: "After registration",
         registrationStepsDescription: "Verify your email when required, complete your details and accept the privacy policy and terms before booking.",
@@ -588,7 +588,7 @@ const en = {
         sendCode: "Send SMS code",
         verifyCode: "Verify code",
         alreadyAccount: "Already have an account?",
-        registrationRequiredNotice: "This identity does not have an FRANKEY account yet. Register to continue; you have not been signed in.",
+        registrationRequiredNotice: "This identity does not have an Frankey RentalsCars account yet. Register to continue; you have not been signed in.",
         emailVerificationNotice: "Account created. Check your email to verify it before signing in.",
         clientOnly: "This account is not available in the customer area.",
         authHelper: "Email accounts must be verified before sign-in. Phone authentication uses an SMS code and reCAPTCHA protection.",
@@ -603,7 +603,7 @@ const en = {
             quota: "SMS quota exceeded for this project.",
             invalidCode: "The verification code is invalid.",
             generic: "Authentication failed.",
-            accountExists: "This account is already registered with FRANKEY. Sign in to continue.",
+            accountExists: "This account is already registered with Frankey RentalsCars. Sign in to continue.",
             unauthorizedDomain: "This domain is not authorized in Firebase.",
             environment: "Google sign-in is not supported in this browser environment.",
             invalidApiKey: "The Firebase API key is invalid.",
@@ -679,7 +679,7 @@ const en = {
         transmission: "Transmission",
         capacity: "Capacity",
         efficiency: "Efficiency",
-        introEyebrow: "FRANKEY FLEET",
+        introEyebrow: "Frankey RentalsCars FLEET",
         categoriesLabel: "Vehicle categories",
         searchPlaceholder: "Search the fleet",
         filters: "Filters",
@@ -717,7 +717,7 @@ const en = {
     },
 
     signinExtra: {
-        eyebrow: "FRANKEY ACCOUNT",
+        eyebrow: "Frankey RentalsCars ACCOUNT",
         openDemo: "Open demo account",
         enterEmail: "Enter your email to continue.",
     },
@@ -725,7 +725,7 @@ const en = {
     notFound: {
         title: "Page not found",
         description: "The route you requested does not exist.",
-        back: "Back to FRANKEY",
+        back: "Back to Frankey RentalsCars",
     },
 
     accountPage: {
@@ -754,7 +754,7 @@ const en = {
         viewAccountTabs: "View account tabs",
         paymentSecurity: "PAYMENT SECURITY",
         squareHandled: "Checkout is handled by Square",
-        squareDescription: "When the backend is connected, FRANKEY will create a unique Square checkout for each reservation. Your frontend never stores card credentials.",
+        squareDescription: "When the backend is connected, Frankey RentalsCars will create a unique Square checkout for each reservation. Your frontend never stores card credentials.",
         signedInAs: "Signed in as",
         reservationsKicker: "RESERVATIONS",
         bookVehicle: "Book vehicle",
@@ -788,7 +788,7 @@ const en = {
         resume: "Continue verification",
         starting: "Starting verification…",
         verified: "Identity verified",
-        privacy: "Identity documents are processed by the verification provider; FRANKEY stores the verification status and provider reference, not raw document images.",
+        privacy: "Identity documents are processed by the verification provider; Frankey RentalsCars stores the verification status and provider reference, not raw document images.",
         statuses: { not_started: "Not started", pending: "Verification in progress", review: "Under review", verified: "Verified", failed: "Verification failed" },
     },
 
@@ -895,11 +895,11 @@ const en = {
 
         newsletterTitle: "Stay in the loop",
         newsletterDescription:
-            "Get updates, offers and travel inspiration from FRANKEY.",
+            "Get updates, offers and travel inspiration from Frankey RentalsCars.",
         newsletterPlaceholder: "Your email address",
         newsletterButton: "Subscribe",
 
-        copyright: "FRANKEY Rent a Car. All rights reserved.",
+        copyright: "Frankey RentalsCars. All rights reserved.",
 
         tagline: "Drive better. Travel further.",
     },
