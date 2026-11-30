@@ -9,7 +9,6 @@ import {
     signInWithRedirect,
     linkWithPopup,
     linkWithPhoneNumber,
-    getAdditionalUserInfo,
     signOut,
     updateProfile,
     RecaptchaVerifier,
