@@ -34,7 +34,7 @@ function Booking() {
     const [error, setError] = useState("");
 
     const activeLocations = useMemo(
-        () => (locations || []).filter((location) => location?.active !== false && Number.isFinite(Number(location.id)) && Number(location.id) > 0),
+        () => (locations || []).filter((location) => location?.active !== false && location?.id != null),
         [locations],
     );
     const money = (value) => new Intl.NumberFormat(language === "es" ? "es-CO" : "en-US", {
@@ -68,6 +68,10 @@ function Booking() {
         }
         if (!activeLocations.some((item) => String(item.id) === pickupLocationId) || !activeLocations.some((item) => String(item.id) === returnLocationId)) {
             setError(language === "es" ? "Una de las sedes ya no está disponible. Actualiza la página y selecciona otra." : "One of the locations is no longer available. Refresh and choose another.");
+            return;
+        }
+        if (!Number.isSafeInteger(Number(pickupLocationId)) || !Number.isSafeInteger(Number(returnLocationId))) {
+            setError(language === "es" ? "Las sedes de California están visibles, pero el servicio de reservas aún no ha sincronizado sus identificadores. Inténtalo de nuevo en unos minutos." : "California pickup areas are visible, but the booking service has not synchronized their IDs yet. Please try again shortly.");
             return;
         }
 
