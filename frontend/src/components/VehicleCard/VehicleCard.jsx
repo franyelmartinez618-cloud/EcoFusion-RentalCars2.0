@@ -48,6 +48,7 @@ function VehicleCard({ vehicle, compact = false, index = 0 }) {
         { key: "luggage", label: es ? "Maletas" : "Luggage", value: vehicle.luggage != null ? `${vehicle.luggage} ${es ? "maletas" : "bags"}` : "—", kind: "luggage" },
         { key: "air", label: es ? "Confort" : "Comfort", value: vehicle.airConditioning === true ? (es ? "Aire acondicionado" : "Air conditioning") : vehicle.airConditioning === false ? (es ? "Sin aire acondicionado" : "No air conditioning") : "—", kind: "air" },
         ...(vehicle.fuel ? [{ key: "fuel", label: es ? "Combustible" : "Fuel", value: vehicle.fuel, kind: "fuel" }] : []),
+        ...(Array.isArray(vehicle.features) ? vehicle.features.filter((item) => typeof item === "string" && item.trim()).map((item, featureIndex) => ({ key: `extra-${featureIndex}`, label: es ? "Equipamiento" : "Equipment", value: item.trim(), kind: "seats" })) : []),
     ];
     const formatPrice = () => {
         if (!hasPrice) return es ? "Consultar" : "Contact for price";
