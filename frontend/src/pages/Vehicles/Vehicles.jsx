@@ -51,7 +51,7 @@ function Vehicles() {
             const fuelMatch = fuel === "all" || actualFuel === fuel;
             const rawPrice = vehicle.price ?? vehicle.pricePerDay ?? vehicle.price_per_day;
             const hasPrice = rawPrice !== null && rawPrice !== undefined && rawPrice !== "" && Number.isFinite(Number(rawPrice));
-            const priceMatch = maxPrice === 300 || (hasPrice && Number(rawPrice) <= maxPrice);
+            const priceMatch = hasPrice ? Number(rawPrice) <= maxPrice : maxPrice === 300;
             const searchMatch = !query || `${vehicle.name || ""} ${vehicle.categoryLabel || ""} ${vehicle.color || ""} ${actualFuel}`.toLowerCase().includes(query);
             return categoryMatch && transmissionMatch && fuelMatch && priceMatch && searchMatch;
         });
