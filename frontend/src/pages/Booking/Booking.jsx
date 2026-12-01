@@ -29,6 +29,8 @@ function Booking() {
     const [returnLocationId, setReturnLocationId] = useState(String(saved.returnLocationId || saved.pickupLocationId || ""));
     const [pickupDate, setPickupDate] = useState(saved.pickupDate || "");
     const [returnDate, setReturnDate] = useState(saved.returnDate || "");
+    const [pickupTime, setPickupTime] = useState(saved.pickupTime || "10:00");
+    const [returnTime, setReturnTime] = useState(saved.returnTime || "10:00");
     const [busy, setBusy] = useState(false);
     const [reservation, setReservation] = useState(null);
     const [error, setError] = useState("");
@@ -37,9 +39,11 @@ function Booking() {
         () => (locations || []).filter((location) => location?.active !== false && location?.id != null),
         [locations],
     );
-    const money = (value) => new Intl.NumberFormat(language === "es" ? "es-CO" : "en-US", {
-        style: "currency", currency: "USD", maximumFractionDigits: 0,
-    }).format(Number(value || 0));
+    const money = (value) => {
+        const amount = Number(value);
+        if (value === null || value === undefined || value === "" || !Number.isFinite(amount) || amount < 0) return language === "es" ? "Consultar precio" : "Contact for price";
+        return new Intl.NumberFormat(language === "es" ? "es-CO" : "en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(amount);
+    };
 
     const submit = async (event) => {
         event.preventDefault();
@@ -49,11 +53,11 @@ function Booking() {
             setError(language === "es" ? "No encontramos el vehículo seleccionado. Vuelve a elegirlo en la flota." : "We couldn't find the selected vehicle. Choose it again from the fleet.");
             return;
         }
-        if (!pickupLocationId || !returnLocationId || !pickupDate || !returnDate) {
+        if (!pickupLocationId || !returnLocationId || !pickupDate || !returnDate || !pickupTime || !returnTime) {
             setError(language === "es" ? "Completa las sedes y las fechas para continuar." : "Choose locations and dates to continue.");
             return;
         }
-        if (new Date(returnDate) <= new Date(pickupDate)) {
+        if (`${returnDate}T${returnTime}` <= `${pickupDate}T${pickupTime}`) {
             setError(language === "es" ? "La devolución debe ser posterior a la recogida." : "Return must be after pickup.");
             return;
         }
@@ -75,8 +79,8 @@ function Booking() {
             return;
         }
 
-        const pickupAt = `${pickupDate}T10:00:00`;
-        const returnAt = `${returnDate}T10:00:00`;
+        const pickupAt = `${pickupDate}T${pickupTime}:00`;
+        const returnAt = `${returnDate}T${returnTime}:00`;
         setBusy(true);
         try {
             const check = await apiClient.availability(vehicle.id, pickupAt, returnAt);
@@ -149,7 +153,9 @@ function Booking() {
                                 </label>
                                 <div className="booking-flow__dates">
                                     <label>{language === "es" ? "Fecha de recogida" : "Pickup date"}<input type="date" value={pickupDate} onChange={(event) => setPickupDate(event.target.value)} required /></label>
+                                    <label>{language === "es" ? "Hora de recogida" : "Pickup time"}<input type="time" value={pickupTime} onChange={(event) => setPickupTime(event.target.value)} required /></label>
                                     <label>{language === "es" ? "Fecha de devolución" : "Return date"}<input type="date" min={pickupDate || undefined} value={returnDate} onChange={(event) => setReturnDate(event.target.value)} required /></label>
+                                    <label>{language === "es" ? "Hora de devolución" : "Return time"}<input type="time" value={returnTime} onChange={(event) => setReturnTime(event.target.value)} required /></label>
                                 </div>
                                 {!user && <p className="booking-flow__notice">{language === "es" ? "Tendrás que iniciar sesión para confirmar la reserva." : "You must sign in to confirm this booking."}</p>}
                                 {user?.registrationRequired && <p className="booking-flow__notice">{language === "es" ? "Completa tu perfil y verificaciones para poder reservar." : "Complete your profile and verifications before booking."}</p>}
@@ -163,8 +169,8 @@ function Booking() {
                                 {vehicle ? <img src={getVehicleImage(vehicle)} alt={vehicle.name} /> : <div className="booking-flow__empty-car">FRANKEY</div>}
                                 <span>{language === "es" ? "VEHÍCULO SELECCIONADO" : "SELECTED VEHICLE"}</span>
                                 <h2>{vehicle?.name || (language === "es" ? "Ningún vehículo seleccionado" : "No vehicle selected")}</h2>
-                                {vehicle && <div className="booking-flow__specs"><span>{vehicle.seats || 5} {language === "es" ? "pasajeros" : "passengers"}</span><span>{vehicle.transmission || "—"}</span><span>{vehicle.airConditioning === false ? (language === "es" ? "Sin aire" : "No A/C") : (language === "es" ? "Aire acondicionado" : "Air conditioning")}</span></div>}
-                                {vehicle && <div className="booking-flow__price"><small>{language === "es" ? "Desde" : "From"}</small><strong>{money(vehicle.price ?? vehicle.pricePerDay)}</strong><span>{language === "es" ? "por día · antes de impuestos" : "per day · before taxes"}</span></div>}
+                                {vehicle && <div className="booking-flow__specs"><span>{vehicle.seats !== null && vehicle.seats !== undefined && vehicle.seats !== "" ? `${vehicle.seats} ${language === "es" ? "pasajeros" : "passengers"}` : (language === "es" ? "Pasajeros no especificados" : "Passenger count not specified")}</span><span>{vehicle.transmission || (language === "es" ? "Transmisión no especificada" : "Transmission not specified")}</span><span>{vehicle.airConditioning === true ? (language === "es" ? "Aire acondicionado" : "Air conditioning") : vehicle.airConditioning === false ? (language === "es" ? "Sin aire acondicionado" : "No air conditioning") : (language === "es" ? "Confort no especificado" : "Comfort not specified")}</span></div>}
+                                {vehicle && <div className="booking-flow__price"><small>{language === "es" ? "Desde" : "From"}</small><strong>{money(vehicle.price ?? vehicle.pricePerDay ?? vehicle.price_per_day)}</strong>{(vehicle.price ?? vehicle.pricePerDay ?? vehicle.price_per_day) !== null && (vehicle.price ?? vehicle.pricePerDay ?? vehicle.price_per_day) !== undefined && (vehicle.price ?? vehicle.pricePerDay ?? vehicle.price_per_day) !== "" && <span>{language === "es" ? "por día · antes de impuestos" : "per day · before taxes"}</span>}</div>}
                                 <Link to="/vehicles" className="booking-flow__change">{language === "es" ? "Cambiar vehículo" : "Change vehicle"} →</Link>
                             </aside>
                         </div>

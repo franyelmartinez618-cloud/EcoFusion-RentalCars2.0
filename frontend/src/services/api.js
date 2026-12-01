@@ -55,6 +55,10 @@ export const apiClient = {
   locations: () => api("/locations"),
   myReservations: () => api("/account/reservations"),
   myPayments: () => api("/account/payments"),
+  availableVehicles: (pickupAt, returnAt) => {
+    const query = new URLSearchParams({ pickup_at: pickupAt, return_at: returnAt });
+    return api(`/vehicles/available?${query.toString()}`);
+  },
   availability: (vehicleId, pickupAt, returnAt) => {
     const query = new URLSearchParams({ vehicle_id: String(vehicleId), pickup_at: pickupAt, return_at: returnAt });
     return api(`/availability?${query.toString()}`);
@@ -63,8 +67,18 @@ export const apiClient = {
   checkout: (reservationId) => api(`/account/reservations/${encodeURIComponent(reservationId)}/checkout`, { method: "POST" }),
   identityStatus: () => api("/account/identity"),
   identityStart: () => api("/account/identity/start", { method: "POST", body: JSON.stringify({}) }),
-  adminVehicles: () => api("/vehicles"),
+  adminVehicles: () => api("/admin/vehicles"),
   adminReservations: () => api("/admin/reservations"),
+  submitContactInquiry: (payload) => api("/contact", { method: "POST", body: JSON.stringify(payload) }),
+  adminInquiries: () => api("/admin/inquiries"),
+  siteConfiguration: () => api("/site-config"),
+  adminSiteConfiguration: () => api("/admin/site-config"),
+  adminUpdateSiteConfiguration: (payload) => api("/admin/site-config", { method: "PATCH", body: JSON.stringify(payload) }),
+  adminMaintenance: () => api("/admin/maintenance"),
+  adminCreateMaintenance: (payload) => api("/admin/maintenance", { method: "POST", body: JSON.stringify(payload) }),
+  adminUpdateMaintenance: (id, status) => api(`/admin/maintenance/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  adminUpdateInquiryStatus: (id, status) => api(`/admin/inquiries/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  adminUpdateReservation: (id, status) => api(`/admin/reservations/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) }),
   adminPayments: () => api("/admin/payments"),
   adminCustomers: () => api("/admin/customers"),
   adminInvoices: () => api("/admin/invoices"),

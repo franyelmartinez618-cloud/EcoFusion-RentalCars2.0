@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import PageShell from "../../components/PageShell/PageShell";
 import VehicleCard from "../../components/VehicleCard/VehicleCard";
 import { useApp } from "../../context/AppContext";
 import { useAppData } from "../../context/AppDataContext";
+import { apiClient } from "../../services/api";
 import "../SimplePages.css";
 import "./Vehicles.css";
 
@@ -15,19 +16,46 @@ function Vehicles() {
     const [fuel, setFuel] = useState("all");
     const [maxPrice, setMaxPrice] = useState(300);
     const [filtersOpen, setFiltersOpen] = useState(false);
+    const [availability, setAvailability] = useState({ key: "", status: "idle", ids: null });
+    const [bookingSearch] = useState(() => {
+        try { return JSON.parse(sessionStorage.getItem("ecofusion-booking-search") || "null") || {}; }
+        catch { return {}; }
+    });
+    const pickupAt = bookingSearch.pickupDate ? `${bookingSearch.pickupDate}T${bookingSearch.pickupTime || "10:00"}:00` : "";
+    const returnAt = bookingSearch.returnDate ? `${bookingSearch.returnDate}T${bookingSearch.returnTime || "10:00"}:00` : "";
+    const hasBookingSearch = Boolean(pickupAt && returnAt);
+    const availabilityKey = `${pickupAt}|${returnAt}`;
+    const availabilityIsCurrent = availability.key === availabilityKey;
+    const availabilityStatus = !hasBookingSearch ? "idle" : availabilityIsCurrent ? availability.status : "loading";
+    const availableIds = availabilityIsCurrent ? availability.ids : null;
+
+    useEffect(() => {
+        if (!hasBookingSearch) return undefined;
+        let active = true;
+        apiClient.availableVehicles(pickupAt, returnAt).then((rows) => {
+            if (!active) return;
+            setAvailability({ key: availabilityKey, ids: new Set((Array.isArray(rows) ? rows : []).map((vehicle) => String(vehicle.id))), status: "ready" });
+        }).catch(() => {
+            if (active) setAvailability({ key: availabilityKey, ids: null, status: "error" });
+        });
+        return () => { active = false; };
+    }, [hasBookingSearch, pickupAt, returnAt, availabilityKey]);
 
     const filtered = useMemo(() => {
         const query = search.trim().toLowerCase();
         return vehicles.filter((vehicle) => {
+            if (hasBookingSearch && (availabilityStatus !== "ready" || !availableIds?.has(String(vehicle.id)))) return false;
             const categoryMatch = category === "all" || vehicle.category === category;
             const transmissionMatch = transmission === "all" || vehicle.transmission === transmission;
-            const derivedFuel = vehicle.fuel || (/hybrid/i.test(vehicle.categoryLabel || "") ? "Hybrid" : "Gasoline");
-            const fuelMatch = fuel === "all" || derivedFuel === fuel;
-            const priceMatch = Number(vehicle.price || 0) <= maxPrice;
-            const searchMatch = !query || `${vehicle.name} ${vehicle.categoryLabel} ${vehicle.color} ${vehicle.fuel || (/hybrid/i.test(vehicle.categoryLabel || "") ? "Hybrid" : "Gasoline")}`.toLowerCase().includes(query);
+            const actualFuel = vehicle.fuel || "";
+            const fuelMatch = fuel === "all" || actualFuel === fuel;
+            const rawPrice = vehicle.price ?? vehicle.pricePerDay ?? vehicle.price_per_day;
+            const hasPrice = rawPrice !== null && rawPrice !== undefined && rawPrice !== "" && Number.isFinite(Number(rawPrice));
+            const priceMatch = hasPrice ? Number(rawPrice) <= maxPrice : maxPrice === 300;
+            const searchMatch = !query || `${vehicle.name || ""} ${vehicle.categoryLabel || ""} ${vehicle.color || ""} ${actualFuel}`.toLowerCase().includes(query);
             return categoryMatch && transmissionMatch && fuelMatch && priceMatch && searchMatch;
         });
-    }, [category, search, transmission, fuel, maxPrice, vehicles]);
+    }, [category, search, transmission, fuel, maxPrice, vehicles, hasBookingSearch, availabilityStatus, availableIds]);
 
     const categories = [
         ["all", t.fleet.categories.all],
@@ -47,7 +75,7 @@ function Vehicles() {
                             <span className="page-hero__eyebrow">{language === "es" ? "DISPONIBLES PARA TU VIAJE" : "READY FOR YOUR TRIP"}</span>
                             <h1>{language === "es" ? "Vehículos disponibles" : "Available vehicles"}</h1>
                         </div>
-                        <span className="vehicles-page__count">{vehicles.length} {language === "es" ? "vehículos" : "vehicles"}</span>
+                        <span className="vehicles-page__count">{filtered.length} {language === "es" ? "vehículos" : "vehicles"}</span>
                     </header>
 
                     <div className="vehicles-toolbar">
@@ -81,11 +109,14 @@ function Vehicles() {
                         </div>
                     )}
 
+                    {hasBookingSearch && availabilityStatus === "loading" && <p role="status" className="vehicles-availability-notice">{language === "es" ? "Comprobando disponibilidad real para tus fechas y horarios…" : "Checking live availability for your dates and times…"}</p>}
+                    {hasBookingSearch && availabilityStatus === "error" && <p role="alert" className="vehicles-availability-notice">{language === "es" ? "No pudimos consultar la disponibilidad. Vuelve a intentarlo o selecciona un vehículo y lo verificaremos antes de crear la solicitud." : "Availability could not be checked. Try again or select a vehicle; we will verify it before creating the request."}</p>}
+                    {hasBookingSearch && availabilityStatus === "ready" && <p className="vehicles-availability-notice">{language === "es" ? `Disponibles para ${bookingSearch.pickupDate} ${bookingSearch.pickupTime || "10:00"} – ${bookingSearch.returnDate} ${bookingSearch.returnTime || "10:00"}` : `Available for ${bookingSearch.pickupDate} ${bookingSearch.pickupTime || "10:00"} – ${bookingSearch.returnDate} ${bookingSearch.returnTime || "10:00"}`}</p>}
                     <div className="vehicles-grid">
                         {filtered.map((vehicle, index) => <VehicleCard key={vehicle.id} vehicle={vehicle} index={index} />)}
                     </div>
 
-                    {!filtered.length && (
+                    {!filtered.length && availabilityStatus !== "loading" && availabilityStatus !== "error" && (
                         <div className="vehicles-empty">
                             <strong>{t.vehiclesPage.noMatch}</strong>
                             <button type="button" onClick={() => { setCategory("all"); setSearch(""); setTransmission("all"); setFuel("all"); setMaxPrice(300); }}>{t.vehiclesPage.clearFilters}</button>

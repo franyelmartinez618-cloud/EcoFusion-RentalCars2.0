@@ -866,6 +866,41 @@ class AuditLog(Base):
 
 
 # ============================================================
+
+class ContactInquiry(Base):
+    __tablename__ = "contact_inquiries"
+
+    id: Mapped[int] = mapped_column(DB_BIGINT, primary_key=True, autoincrement=True)
+    public_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(160))
+    email: Mapped[str] = mapped_column(String(254), default="")
+    phone: Mapped[str] = mapped_column(String(40), default="")
+    message: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(30), default="PENDING", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
+
+
+class VehicleMaintenance(Base):
+    __tablename__ = "vehicle_maintenance"
+
+    id: Mapped[int] = mapped_column(DB_BIGINT, primary_key=True, autoincrement=True)
+    vehicle_id: Mapped[int] = mapped_column(DB_BIGINT, ForeignKey("vehicles.id", ondelete="RESTRICT"), index=True)
+    start_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    end_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    reason: Mapped[str] = mapped_column(String(240), default="")
+    status: Mapped[str] = mapped_column(String(20), default="ACTIVE", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
+
+
+class SiteConfiguration(Base):
+    __tablename__ = "site_configuration"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    content_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    settings_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+
 # DEDICATED ADMIN CREDENTIAL SECURITY
 # ============================================================
 
@@ -875,6 +910,10 @@ _ADMIN_IP_MAX_ATTEMPTS = 20
 _ADMIN_IP_ATTEMPTS: dict[str, list[float]] = {}
 _ADMIN_IP_LOCK = threading.Lock()
 _ADMIN_BOOTSTRAP_LOCK = threading.Lock()
+_CONTACT_IP_WINDOW_SECONDS = 15 * 60
+_CONTACT_IP_MAX_ATTEMPTS = 8
+_CONTACT_IP_ATTEMPTS: dict[str, list[float]] = {}
+_CONTACT_IP_LOCK = threading.Lock()
 
 
 def hash_admin_secret(secret: str) -> str:
@@ -906,8 +945,24 @@ def verify_admin_secret(secret: str, encoded: str) -> bool:
 _ADMIN_DUMMY_HASH = hash_admin_secret("FRANKEY-invalid-admin-credential-dummy-value")
 
 
+def enforce_contact_ip_rate_limit(request: Request) -> None:
+    ip = (request.headers.get("CF-Connecting-IP") or (request.client.host if request.client else "unknown"))[:64]
+    current = time.monotonic()
+    with _CONTACT_IP_LOCK:
+        attempts = [stamp for stamp in _CONTACT_IP_ATTEMPTS.get(ip, []) if current - stamp < _CONTACT_IP_WINDOW_SECONDS]
+        if len(attempts) >= _CONTACT_IP_MAX_ATTEMPTS:
+            _CONTACT_IP_ATTEMPTS[ip] = attempts
+            raise HTTPException(429, "Demasiadas consultas. Inténtalo más tarde.")
+        attempts.append(current)
+        _CONTACT_IP_ATTEMPTS[ip] = attempts
+        if len(_CONTACT_IP_ATTEMPTS) > 5000:
+            for old_ip in list(_CONTACT_IP_ATTEMPTS)[:1000]:
+                if not _CONTACT_IP_ATTEMPTS[old_ip] or current - _CONTACT_IP_ATTEMPTS[old_ip][-1] >= _CONTACT_IP_WINDOW_SECONDS:
+                    _CONTACT_IP_ATTEMPTS.pop(old_ip, None)
+
+
 def enforce_admin_ip_rate_limit(request: Request) -> None:
-    ip = request.client.host if request.client else "unknown"
+    ip = (request.headers.get("CF-Connecting-IP") or (request.client.host if request.client else "unknown"))[:64]
     current = time.monotonic()
     with _ADMIN_IP_LOCK:
         attempts = [stamp for stamp in _ADMIN_IP_ATTEMPTS.get(ip, []) if current - stamp < _ADMIN_IP_WINDOW_SECONDS]
@@ -1354,6 +1409,38 @@ class AdminRecoveryPayload(BaseModel):
     new_password: str = Field(min_length=14, max_length=128)
 
 
+class ContactInquiryCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    email: str = Field(default="", max_length=254)
+    phone: str = Field(default="", max_length=40)
+    message: str = Field(min_length=10, max_length=2000)
+    website: str = Field(default="", max_length=200)
+
+
+class ContactInquiryStatusPatch(BaseModel):
+    status: Literal["PENDING", "IN_PROGRESS", "RESOLVED"]
+
+
+class MaintenanceCreate(BaseModel):
+    vehicle_id: int = Field(gt=0)
+    start_at: datetime
+    end_at: datetime
+    reason: str = Field(min_length=3, max_length=240)
+
+
+class MaintenanceStatusPatch(BaseModel):
+    status: Literal["ACTIVE", "CANCELLED"]
+
+
+class SiteConfigurationPatch(BaseModel):
+    content: Optional[dict] = None
+    settings: Optional[dict] = None
+
+
+class ReservationStatusPatch(BaseModel):
+    status: Literal["PENDING", "CONFIRMED", "REJECTED", "CANCELLED", "ACTIVE", "COMPLETED"]
+
+
 class VehicleIn(BaseModel):
     name: str = Field(
         min_length=2,
@@ -1418,6 +1505,33 @@ class IdentityStart(BaseModel):
 # ============================================================
 # HEALTH
 # ============================================================
+
+@app.post("/api/v1/contact")
+def create_contact_inquiry(payload: ContactInquiryCreate, request: Request, s: DBSession = Depends(db)):
+    enforce_contact_ip_rate_limit(request)
+    if payload.website.strip():
+        return {"ok": True}
+    email = payload.email.strip().lower()
+    phone = payload.phone.strip()
+    if not email and not phone:
+        raise HTTPException(422, "Provide an email address or phone number")
+    if email and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise HTTPException(422, "Enter a valid email address")
+    name = payload.name.strip()
+    message = payload.message.strip()
+    if len(name) < 2 or len(message) < 10:
+        raise HTTPException(422, "Name and message are required")
+    row = ContactInquiry(public_id=f"INQ-{uuid.uuid4().hex[:12].upper()}", name=name, email=email, phone=phone, message=message, status="PENDING")
+    s.add(row)
+    s.commit()
+    return {"ok": True, "id": row.public_id, "status": row.status}
+
+
+@app.get("/api/v1/site-config")
+def public_site_configuration(s: DBSession = Depends(db)):
+    row = s.get(SiteConfiguration, 1)
+    return {"content": row.content_json or {}, "settings": row.settings_json or {}} if row else {"content": {}, "settings": {}}
+
 
 @app.get("/api/v1/health")
 def health():
@@ -2272,6 +2386,33 @@ def list_locations(s: DBSession = Depends(db)):
     ]
 
 
+@app.get("/api/v1/admin/vehicles")
+def admin_list_vehicles(request: Request, s: DBSession = Depends(db)):
+    require_auth(request, s, "admin")
+    rows = s.query(Vehicle).order_by(Vehicle.id.desc()).all()
+    return [{
+        "id": v.id,
+        "publicId": v.public_id,
+        "name": v.name,
+        "slug": v.slug,
+        "category": v.category,
+        "transmission": v.transmission,
+        "fuel": v.fuel,
+        "seats": v.seats,
+        "pricePerDay": float(v.price_per_day),
+        "location": v.location,
+        "status": v.status,
+        "imageUrl": v.image_url,
+        "metadata": v.metadata_json or {},
+        "year": (v.metadata_json or {}).get("year"),
+        "color": (v.metadata_json or {}).get("color", ""),
+        "luggage": (v.metadata_json or {}).get("luggage"),
+        "description": (v.metadata_json or {}).get("description", ""),
+        "features": (v.metadata_json or {}).get("features", []),
+        "gallery": (v.metadata_json or {}).get("gallery", []),
+    } for v in rows]
+
+
 @app.post("/api/v1/admin/vehicles")
 def create_vehicle(
     payload: VehicleIn,
@@ -2600,6 +2741,15 @@ def create_reservation(
             "Vehicle is already reserved for those dates",
         )
 
+    maintenance_clash = s.query(VehicleMaintenance.id).filter(
+        VehicleMaintenance.vehicle_id == vehicle.id,
+        VehicleMaintenance.status == "ACTIVE",
+        VehicleMaintenance.start_at < payload.return_at,
+        VehicleMaintenance.end_at > payload.pickup_at,
+    ).first()
+    if maintenance_clash:
+        raise HTTPException(409, "Vehicle is in maintenance for those dates")
+
     days = max(
         1,
         (
@@ -2661,6 +2811,60 @@ def create_reservation(
     }
 
 
+@app.get("/api/v1/vehicles/available")
+def list_available_vehicles(
+    pickup_at: datetime,
+    return_at: datetime,
+    s: DBSession = Depends(db),
+):
+    if return_at <= pickup_at:
+        raise HTTPException(400, "Invalid rental interval")
+
+    unavailable_ids = {
+        row[0]
+        for row in s.query(Reservation.vehicle_id)
+        .filter(
+            Reservation.status.in_(["PENDING", "CONFIRMED", "ACTIVE"]),
+            Reservation.pickup_at < return_at,
+            Reservation.return_at > pickup_at,
+        )
+        .distinct()
+        .all()
+    }
+    unavailable_ids.update(
+        row[0]
+        for row in s.query(VehicleMaintenance.vehicle_id)
+        .filter(
+            VehicleMaintenance.status == "ACTIVE",
+            VehicleMaintenance.start_at < return_at,
+            VehicleMaintenance.end_at > pickup_at,
+        )
+        .distinct()
+        .all()
+    )
+    rows = (
+        s.query(Vehicle)
+        .filter(Vehicle.status == "ACTIVE")
+        .order_by(Vehicle.id.desc())
+        .all()
+    )
+    return [{
+        "id": v.id,
+        "publicId": v.public_id,
+        "name": v.name,
+        "slug": v.slug,
+        "category": v.category,
+        "transmission": v.transmission,
+        "fuel": v.fuel,
+        "seats": v.seats,
+        "pricePerDay": float(v.price_per_day),
+        "location": v.location,
+        "status": v.status,
+        "imageUrl": v.image_url,
+        "metadata": v.metadata_json,
+    } for v in rows if v.id not in unavailable_ids]
+
+
 @app.get("/api/v1/availability")
 def availability(
     vehicle_id: int,
@@ -2703,9 +2907,15 @@ def availability(
         )
         .first()
     )
+    maintenance_clash = s.query(VehicleMaintenance.id).filter(
+        VehicleMaintenance.vehicle_id == vehicle_id,
+        VehicleMaintenance.status == "ACTIVE",
+        VehicleMaintenance.start_at < return_at,
+        VehicleMaintenance.end_at > pickup_at,
+    ).first()
 
     return {
-        "available": clash is None,
+        "available": clash is None and maintenance_clash is None,
         "vehicleId": vehicle_id,
     }
 
@@ -3410,6 +3620,7 @@ def admin_reservations(
                 f"{c.last_name}"
             ).strip(),
             "vehicle": v.name,
+            "vehicleId": r.vehicle_id,
             "status": r.status,
             "pickupAt": r.pickup_at.isoformat(),
             "returnAt": r.return_at.isoformat(),
@@ -3421,8 +3632,244 @@ def admin_reservations(
 
 
 # ============================================================
+
+# ============================================================
+# ADMIN: RESERVATION STATUS
+# ============================================================
+
+@app.patch("/api/v1/admin/reservations/{reservation_id}")
+def update_admin_reservation_status(
+    reservation_id: str,
+    payload: ReservationStatusPatch,
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    sess, u = require_auth(request, s, "admin")
+    require_csrf(request, sess)
+
+    reservation = (
+        s.query(Reservation)
+        .filter(Reservation.public_id == reservation_id)
+        .with_for_update()
+        .first()
+    )
+    if not reservation:
+        raise HTTPException(404, "Reservation not found")
+
+    allowed_transitions = {
+        "PENDING": {"CONFIRMED", "REJECTED", "CANCELLED"},
+        "CONFIRMED": {"ACTIVE", "CANCELLED"},
+        "ACTIVE": {"COMPLETED"},
+    }
+    target = payload.status
+    if target == reservation.status:
+        return {"ok": True, "id": reservation.public_id, "status": reservation.status}
+    if target not in allowed_transitions.get(reservation.status, set()):
+        raise HTTPException(409, "Reservation status transition is not allowed")
+
+    if target in {"CONFIRMED", "ACTIVE"}:
+        vehicle = (
+            s.query(Vehicle)
+            .filter(Vehicle.id == reservation.vehicle_id)
+            .with_for_update()
+            .first()
+        )
+        if not vehicle or vehicle.status != "ACTIVE":
+            raise HTTPException(409, "Vehicle is not available for confirmation")
+        clash = (
+            s.query(Reservation)
+            .filter(
+                Reservation.vehicle_id == reservation.vehicle_id,
+                Reservation.id != reservation.id,
+                Reservation.status.in_(["PENDING", "CONFIRMED", "ACTIVE"]),
+                Reservation.pickup_at < reservation.return_at,
+                Reservation.return_at > reservation.pickup_at,
+            )
+            .first()
+        )
+        if clash:
+            raise HTTPException(409, "Vehicle has another overlapping reservation")
+
+    previous_status = reservation.status
+    reservation.status = target
+    audit(s, request, u.id, "update", "reservations", reservation.id)
+    s.commit()
+    return {"ok": True, "id": reservation.public_id, "previousStatus": previous_status, "status": reservation.status}
 # ADMIN: PAYMENTS
 # ============================================================
+
+def validate_localized_site_copy(copy):
+    copy_fields = {"heroEyebrow", "heroTitle", "heroDescription", "aboutEyebrow", "aboutTitle", "aboutDescription", "aboutMissionTitle", "aboutMissionDescription", "aboutPromiseTitle", "aboutPromiseDescription", "contactEyebrow", "contactTitle", "contactDescription", "contactSectionTitle", "contactSectionText", "contactPrimaryText", "contactAlternativeText", "contactPrivacy"}
+    if not isinstance(copy, dict) or set(copy) - {"es", "en"}:
+        raise HTTPException(422, "Invalid localized website copy")
+    validated = {}
+    for locale, values in copy.items():
+        if not isinstance(values, dict) or set(values) - copy_fields:
+            raise HTTPException(422, "Unsupported localized website text")
+        validated[locale] = {}
+        for key, value in values.items():
+            if not isinstance(value, str) or len(value.strip()) > 2000:
+                raise HTTPException(422, f"Invalid text for {locale}.{key}")
+            validated[locale][key] = value.strip()
+    return validated
+
+
+@app.get("/api/v1/admin/site-config")
+def admin_site_configuration(request: Request, s: DBSession = Depends(db)):
+    require_auth(request, s, "admin")
+    row = s.get(SiteConfiguration, 1)
+    return {"content": row.content_json or {}, "settings": row.settings_json or {}} if row else {"content": {}, "settings": {}}
+
+
+@app.patch("/api/v1/admin/site-config")
+def update_admin_site_configuration(payload: SiteConfigurationPatch, request: Request, s: DBSession = Depends(db)):
+    sess, user = require_auth(request, s, "admin")
+    require_csrf(request, sess)
+    allowed_content = {"heroImageUrl", "featuredImageUrl", "aboutImageUrl", "californiaImageUrl", "offerImageUrls", "copy"}
+    allowed_settings = {"companyName", "country", "currency", "lightPrimary", "lightNeonGreen", "darkPrimary", "darkNeonPurple", "defaultRentalPolicy"}
+    content = dict(payload.content or {})
+    settings = dict(payload.settings or {})
+    if payload.content is not None and set(content) - allowed_content:
+        raise HTTPException(422, "Unsupported public content field")
+    if payload.settings is not None and set(settings) - allowed_settings:
+        raise HTTPException(422, "Unsupported site setting")
+    if "copy" in content:
+        content["copy"] = validate_localized_site_copy(content["copy"])
+    for key in allowed_content - {"offerImageUrls", "copy"}:
+        if key in content:
+            value = str(content[key] or "").strip()
+            if len(value) > 2000 or (value and not re.fullmatch(r"https://[^\s]+", value, re.IGNORECASE)):
+                raise HTTPException(422, f"Invalid URL for {key}")
+            content[key] = value
+    if "offerImageUrls" in content:
+        urls = content["offerImageUrls"]
+        if not isinstance(urls, list) or len(urls) > 3 or any(len(str(url)) > 2000 or (url and not re.fullmatch(r"https://[^\s]+", str(url), re.IGNORECASE)) for url in urls):
+            raise HTTPException(422, "Invalid offer image URLs")
+    if "companyName" in settings and (not isinstance(settings["companyName"], str) or len(settings["companyName"].strip()) > 160):
+        raise HTTPException(422, "Invalid company name")
+    if "country" in settings and settings["country"] not in {"US", "CO"}:
+        raise HTTPException(422, "Unsupported country")
+    if "currency" in settings and settings["currency"] != "USD":
+        raise HTTPException(422, "Unsupported currency")
+    for key in {"lightPrimary", "lightNeonGreen", "darkPrimary", "darkNeonPurple"}:
+        if key in settings and not re.fullmatch(r"#[0-9a-fA-F]{6}", str(settings[key])):
+            raise HTTPException(422, f"Invalid color for {key}")
+    if "defaultRentalPolicy" in settings and (not isinstance(settings["defaultRentalPolicy"], str) or len(settings["defaultRentalPolicy"]) > 1000):
+        raise HTTPException(422, "Rental policy is too long")
+    row = s.query(SiteConfiguration).filter(SiteConfiguration.id == 1).with_for_update().first()
+    if not row:
+        row = SiteConfiguration(id=1, content_json={}, settings_json={})
+        s.add(row)
+    if payload.content is not None:
+        row.content_json = {**(row.content_json or {}), **content}
+    if payload.settings is not None:
+        row.settings_json = {**(row.settings_json or {}), **settings}
+    audit(s, request, user.id, "update", "site_configuration", 1)
+    s.commit()
+    return {"ok": True, "content": row.content_json, "settings": row.settings_json}
+
+
+@app.get("/api/v1/admin/maintenance")
+def admin_maintenance(request: Request, s: DBSession = Depends(db)):
+    require_auth(request, s, "admin")
+    rows = s.query(VehicleMaintenance).order_by(VehicleMaintenance.start_at.desc()).all()
+    return [{
+        "id": row.id,
+        "vehicleId": row.vehicle_id,
+        "vehicle": s.get(Vehicle, row.vehicle_id).name if s.get(Vehicle, row.vehicle_id) else "Vehicle",
+        "startAt": row.start_at.isoformat(),
+        "endAt": row.end_at.isoformat(),
+        "reason": row.reason,
+        "status": row.status,
+    } for row in rows]
+
+
+@app.post("/api/v1/admin/maintenance")
+def create_admin_maintenance(payload: MaintenanceCreate, request: Request, s: DBSession = Depends(db)):
+    sess, user = require_auth(request, s, "admin")
+    require_csrf(request, sess)
+    if payload.end_at <= payload.start_at:
+        raise HTTPException(422, "Maintenance end must be after its start")
+    vehicle = s.query(Vehicle).filter(Vehicle.id == payload.vehicle_id).with_for_update().first()
+    if not vehicle:
+        raise HTTPException(404, "Vehicle not found")
+    reservation = s.query(Reservation.id).filter(
+        Reservation.vehicle_id == vehicle.id,
+        Reservation.status.in_(["PENDING", "CONFIRMED", "ACTIVE"]),
+        Reservation.pickup_at < payload.end_at,
+        Reservation.return_at > payload.start_at,
+    ).first()
+    if reservation:
+        raise HTTPException(409, "Maintenance overlaps an existing reservation")
+    maintenance = s.query(VehicleMaintenance.id).filter(
+        VehicleMaintenance.vehicle_id == vehicle.id,
+        VehicleMaintenance.status == "ACTIVE",
+        VehicleMaintenance.start_at < payload.end_at,
+        VehicleMaintenance.end_at > payload.start_at,
+    ).first()
+    if maintenance:
+        raise HTTPException(409, "Maintenance overlaps another maintenance period")
+    row = VehicleMaintenance(vehicle_id=vehicle.id, start_at=payload.start_at, end_at=payload.end_at, reason=payload.reason.strip(), status="ACTIVE")
+    s.add(row)
+    s.flush()
+    audit(s, request, user.id, "create", "vehicle_maintenance", row.id)
+    s.commit()
+    return {"ok": True, "id": row.id, "status": row.status}
+
+
+@app.patch("/api/v1/admin/maintenance/{maintenance_id}")
+def update_admin_maintenance(maintenance_id: int, payload: MaintenanceStatusPatch, request: Request, s: DBSession = Depends(db)):
+    sess, user = require_auth(request, s, "admin")
+    require_csrf(request, sess)
+    row = s.query(VehicleMaintenance).filter(VehicleMaintenance.id == maintenance_id).with_for_update().first()
+    if not row:
+        raise HTTPException(404, "Maintenance record not found")
+    previous = row.status
+    if payload.status == "ACTIVE" and previous != "ACTIVE":
+        vehicle = s.query(Vehicle).filter(Vehicle.id == row.vehicle_id).with_for_update().first()
+        if not vehicle:
+            raise HTTPException(404, "Vehicle not found")
+        reservation = s.query(Reservation.id).filter(
+            Reservation.vehicle_id == row.vehicle_id,
+            Reservation.status.in_(["PENDING", "CONFIRMED", "ACTIVE"]),
+            Reservation.pickup_at < row.end_at,
+            Reservation.return_at > row.start_at,
+        ).first()
+        other_maintenance = s.query(VehicleMaintenance.id).filter(
+            VehicleMaintenance.vehicle_id == row.vehicle_id,
+            VehicleMaintenance.id != row.id,
+            VehicleMaintenance.status == "ACTIVE",
+            VehicleMaintenance.start_at < row.end_at,
+            VehicleMaintenance.end_at > row.start_at,
+        ).first()
+        if reservation or other_maintenance:
+            raise HTTPException(409, "Maintenance conflicts with a reservation or another maintenance period")
+    row.status = payload.status
+    audit(s, request, user.id, "update", "vehicle_maintenance", row.id)
+    s.commit()
+    return {"ok": True, "id": row.id, "previousStatus": previous, "status": row.status}
+
+
+@app.get("/api/v1/admin/inquiries")
+def admin_inquiries(request: Request, s: DBSession = Depends(db)):
+    require_auth(request, s, "admin")
+    rows = s.query(ContactInquiry).order_by(ContactInquiry.created_at.desc()).all()
+    return [{"id": row.public_id, "name": row.name, "email": row.email, "phone": row.phone, "message": row.message, "status": row.status, "createdAt": row.created_at.isoformat()} for row in rows]
+
+
+@app.patch("/api/v1/admin/inquiries/{inquiry_id}")
+def update_admin_inquiry_status(inquiry_id: str, payload: ContactInquiryStatusPatch, request: Request, s: DBSession = Depends(db)):
+    sess, u = require_auth(request, s, "admin")
+    require_csrf(request, sess)
+    row = s.query(ContactInquiry).filter(ContactInquiry.public_id == inquiry_id).with_for_update().first()
+    if not row:
+        raise HTTPException(404, "Inquiry not found")
+    previous_status = row.status
+    row.status = payload.status
+    audit(s, request, u.id, "update", "contact_inquiries", row.id)
+    s.commit()
+    return {"ok": True, "id": row.public_id, "previousStatus": previous_status, "status": row.status}
+
 
 @app.get("/api/v1/admin/payments")
 def admin_payments(

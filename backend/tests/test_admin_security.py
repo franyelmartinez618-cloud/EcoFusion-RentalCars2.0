@@ -1,11 +1,18 @@
 import unittest
+from fastapi import HTTPException
 from pydantic import ValidationError
 
 from main import (
     AdminLoginPayload,
     AdminRecoveryPayload,
+    ContactInquiryCreate,
+    ContactInquiryStatusPatch,
     ReservationIn,
+    MaintenanceCreate,
+    MaintenanceStatusPatch,
+    ReservationStatusPatch,
     app,
+    validate_localized_site_copy,
     hash_admin_secret,
     square_checkout_idempotency_key,
     verify_admin_secret,
@@ -57,6 +64,47 @@ class AdminCredentialSecurityTests(unittest.TestCase):
             AdminLoginPayload(username="bad username", password="A" * 20)
         with self.assertRaises(ValidationError):
             AdminLoginPayload(username="operator", password="short")
+
+    def test_contact_inquiry_validates_content_and_status(self):
+        inquiry = ContactInquiryCreate(name="Customer Name", email="customer@example.com", message="Please call me about a rental.")
+        self.assertEqual(inquiry.name, "Customer Name")
+        self.assertEqual(ContactInquiryStatusPatch(status="RESOLVED").status, "RESOLVED")
+        with self.assertRaises(ValidationError):
+            ContactInquiryCreate(name="A", message="short")
+        with self.assertRaises(ValidationError):
+            ContactInquiryStatusPatch(status="DONE")
+
+    def test_maintenance_payload_validates_schedule_and_cancellable_status(self):
+        maintenance = MaintenanceCreate(
+            vehicle_id=7,
+            start_at="2026-12-10T09:00:00",
+            end_at="2026-12-10T12:00:00",
+            reason="Scheduled service",
+        )
+        self.assertEqual(maintenance.vehicle_id, 7)
+        self.assertEqual(MaintenanceStatusPatch(status="CANCELLED").status, "CANCELLED")
+        with self.assertRaises(ValidationError):
+            MaintenanceCreate(vehicle_id=0, start_at="2026-12-10T09:00:00", end_at="2026-12-10T12:00:00", reason="ok")
+        with self.assertRaises(ValidationError):
+            MaintenanceStatusPatch(status="DONE")
+
+    def test_localized_site_copy_allows_supported_languages_and_limits_text(self):
+        validated = validate_localized_site_copy({"es": {"aboutTitle": "  Nuestra flota  "}, "en": {"contactTitle": "Contact us"}})
+        self.assertEqual(validated["es"]["aboutTitle"], "Nuestra flota")
+        self.assertEqual(validated["en"]["contactTitle"], "Contact us")
+        with self.assertRaises(HTTPException):
+            validate_localized_site_copy({"fr": {"aboutTitle": "Bonjour"}})
+        with self.assertRaises(HTTPException):
+            validate_localized_site_copy({"es": {"unapprovedField": "No"}})
+        with self.assertRaises(HTTPException):
+            validate_localized_site_copy({"en": {"heroDescription": "x" * 2001}})
+
+    def test_admin_reservation_status_accepts_supported_values_only(self):
+        for status in ("PENDING", "CONFIRMED", "REJECTED", "CANCELLED", "ACTIVE", "COMPLETED"):
+            with self.subTest(status=status):
+                self.assertEqual(ReservationStatusPatch(status=status).status, status)
+        with self.assertRaises(ValidationError):
+            ReservationStatusPatch(status="APPROVED")
 
     def test_reservation_validation_rejects_invalid_vehicle_currency_and_long_notes(self):
         base = {

@@ -26,7 +26,10 @@ function VehicleCard({ vehicle, compact = false, index = 0 }) {
     const key = slug.replace("toyota-", "");
     const translated = t.fleet?.[key] || {};
     const category = translated.category || vehicle.categoryLabel || vehicle.category || (language === "es" ? "Vehículo" : "Vehicle");
-    const price = Number(vehicle.price ?? vehicle.pricePerDay ?? 0);
+    const rawPrice = vehicle.price ?? vehicle.pricePerDay ?? vehicle.price_per_day;
+    const price = Number(rawPrice);
+    const hasPrice = rawPrice !== null && rawPrice !== undefined && rawPrice !== "" && Number.isFinite(price) && price >= 0;
+    const description = String(vehicle.description || "").trim();
     const currency = vehicle.currency || "USD";
     const image = getVehicleImage(vehicle);
     const fallback = getVehicleFallbackImage(vehicle);
@@ -40,21 +43,23 @@ function VehicleCard({ vehicle, compact = false, index = 0 }) {
 
     const es = language === "es";
     const features = [
-        { key: "seats", label: es ? "Pasajeros" : "Passengers", value: vehicle.seats ? `${vehicle.seats} ${es ? "personas" : "people"}` : "—", kind: "seats" },
+        { key: "seats", label: es ? "Pasajeros" : "Passengers", value: vehicle.seats !== null && vehicle.seats !== undefined && vehicle.seats !== "" ? `${vehicle.seats} ${es ? "personas" : "people"}` : "—", kind: "seats" },
         { key: "transmission", label: es ? "Transmisión" : "Transmission", value: /automatic/i.test(vehicle.transmission || "") ? (es ? "Automática" : "Automatic") : (vehicle.transmission || "—"), kind: "transmission" },
         { key: "luggage", label: es ? "Maletas" : "Luggage", value: vehicle.luggage != null ? `${vehicle.luggage} ${es ? "maletas" : "bags"}` : "—", kind: "luggage" },
-        { key: "air", label: es ? "Confort" : "Comfort", value: vehicle.airConditioning ? (es ? "Aire acondicionado" : "Air conditioning") : (es ? "Estándar" : "Standard"), kind: "air" },
+        { key: "air", label: es ? "Confort" : "Comfort", value: vehicle.airConditioning === true ? (es ? "Aire acondicionado" : "Air conditioning") : vehicle.airConditioning === false ? (es ? "Sin aire acondicionado" : "No air conditioning") : "—", kind: "air" },
         ...(vehicle.fuel ? [{ key: "fuel", label: es ? "Combustible" : "Fuel", value: vehicle.fuel, kind: "fuel" }] : []),
+        ...(Array.isArray(vehicle.features) ? vehicle.features.filter((item) => typeof item === "string" && item.trim()).map((item, featureIndex) => ({ key: `extra-${featureIndex}`, label: es ? "Equipamiento" : "Equipment", value: item.trim(), kind: "seats" })) : []),
     ];
     const formatPrice = () => {
+        if (!hasPrice) return es ? "Consultar" : "Contact for price";
         try {
             return new Intl.NumberFormat(es ? "es-CO" : "en-US", {
                 style: "currency",
                 currency,
                 maximumFractionDigits: 0,
-            }).format(Number.isFinite(price) ? price : 0);
+            }).format(price);
         } catch {
-            return `$${Math.round(Number.isFinite(price) ? price : 0)}`;
+            return `${Math.round(price)}`;
         }
     };
     const toggleFavorite = () => {
@@ -73,7 +78,7 @@ function VehicleCard({ vehicle, compact = false, index = 0 }) {
                         <div className="vehicle-card__heading">
                             <span className="vehicle-card__eyebrow">{category}</span>
                             <h3>{translated.name || title}</h3>
-                            <p>{translated.description || t.vehiclesPage.descriptionFallback}</p>
+                            {description ? <p>{description}</p> : null}
                         </div>
                         <button type="button" className={`vehicle-card__favorite ${favorite ? "is-active" : ""}`} onClick={toggleFavorite} aria-pressed={favorite} aria-label={favorite ? (es ? "Quitar de favoritos" : "Remove from favorites") : (es ? "Añadir a favoritos" : "Add to favorites")}>
                             {favorite ? "♥" : "♡"}
@@ -107,9 +112,9 @@ function VehicleCard({ vehicle, compact = false, index = 0 }) {
 
                     <div className="vehicle-card__footer">
                         <div className="vehicle-card__price">
-                            <span>{es ? "Desde" : "From"}</span>
+                            <span>{hasPrice ? (es ? "Desde" : "From") : (es ? "Precio" : "Price")}</span>
                             <strong>{formatPrice()}</strong>
-                            <small>{t.featured?.perDay || (es ? "/ día" : "/ day")}</small>
+                            {hasPrice ? <small>{t.featured?.perDay || (es ? "/ día" : "/ day")}</small> : null}
                         </div>
                         <Link to={`/book?vehicleId=${encodeURIComponent(vehicle.id)}&slug=${encodeURIComponent(slug)}`} className="vehicle-card__book">{es ? "Reservar ahora" : "Book now"} <span aria-hidden="true">→</span></Link>
                     </div>
@@ -122,7 +127,7 @@ function VehicleCard({ vehicle, compact = false, index = 0 }) {
                     <div className="vehicle-card__back-heading">
                         <span className="vehicle-card__eyebrow">{es ? "DETALLES DEL VEHÍCULO" : "VEHICLE DETAILS"}</span>
                         <h3>{translated.name || title}</h3>
-                        <p>{translated.description || t.vehiclesPage.descriptionFallback}</p>
+                        {description ? <p>{description}</p> : null}
                     </div>
                     <div className="vehicle-card__feature-list">
                         {features.map((feature) => (
@@ -135,9 +140,9 @@ function VehicleCard({ vehicle, compact = false, index = 0 }) {
                     </div>
                     <div className="vehicle-card__back-footer">
                         <div className="vehicle-card__price">
-                            <span>{es ? "Desde" : "From"}</span>
+                            <span>{hasPrice ? (es ? "Desde" : "From") : (es ? "Precio" : "Price")}</span>
                             <strong>{formatPrice()}</strong>
-                            <small>{t.featured?.perDay || (es ? "/ día" : "/ day")}</small>
+                            {hasPrice ? <small>{t.featured?.perDay || (es ? "/ día" : "/ day")}</small> : null}
                         </div>
                         <Link to={`/book?vehicleId=${encodeURIComponent(vehicle.id)}&slug=${encodeURIComponent(slug)}`} className="vehicle-card__book">{es ? "Reservar ahora" : "Book now"} <span aria-hidden="true">→</span></Link>
                     </div>

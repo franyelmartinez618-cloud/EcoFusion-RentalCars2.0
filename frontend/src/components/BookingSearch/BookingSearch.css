@@ -90,7 +90,7 @@
 
 .booking-search__form{
     display:grid;
-    grid-template-columns:minmax(210px,1.35fr) minmax(210px,1.35fr) minmax(155px,1fr) minmax(155px,1fr) minmax(170px,auto);
+    grid-template-columns:minmax(190px,1.3fr) minmax(190px,1.3fr) repeat(4,minmax(120px,.8fr)) minmax(160px,auto);
     gap:12px;
     align-items:end;
 }

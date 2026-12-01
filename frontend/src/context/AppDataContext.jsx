@@ -101,24 +101,24 @@ function normalizeVehicle(vehicle) {
 
 function normalizeRemoteVehicle(vehicle) {
     const metadata = vehicle.metadata || vehicle.metadata_json || {};
-    const slug = vehicle.slug || "";
-    const seed = seedVehicles.find((item) => item.slug === slug || item.name.toLowerCase() === String(vehicle.name || "").toLowerCase());
-    return normalizeVehicle({
-        ...seed,
+    return {
         ...vehicle,
-        slug,
-        categoryLabel: vehicle.categoryLabel || metadata.categoryLabel || seed?.categoryLabel || vehicle.category || "",
-        price: vehicle.price ?? vehicle.pricePerDay ?? vehicle.price_per_day ?? seed?.price ?? 0,
-        luggage: vehicle.luggage ?? metadata.luggage ?? seed?.luggage ?? 2,
-        efficiency: vehicle.efficiency || metadata.efficiency || seed?.efficiency || "",
-        fuel: vehicle.fuel || metadata.fuel || seed?.fuel || "Gasoline",
-        imageUrl: vehicle.imageUrl || vehicle.image_url || seed?.imageUrl || "",
-        image: seed?.image || vehicle.image || "",
-        airConditioning: vehicle.airConditioning ?? metadata.airConditioning ?? seed?.airConditioning ?? true,
-        color: vehicle.color || metadata.color || seed?.color || "",
-        year: vehicle.year ?? metadata.year ?? seed?.year ?? 2026,
+        slug: vehicle.slug || "",
+        categoryLabel: vehicle.categoryLabel || metadata.categoryLabel || vehicle.category || "",
+        price: vehicle.price ?? vehicle.pricePerDay ?? vehicle.price_per_day ?? null,
+        luggage: vehicle.luggage ?? metadata.luggage ?? null,
+        description: vehicle.description ?? metadata.description ?? "",
+        features: vehicle.features ?? metadata.features ?? [],
+        gallery: vehicle.gallery ?? metadata.gallery ?? [],
+        efficiency: vehicle.efficiency ?? metadata.efficiency ?? "",
+        fuel: vehicle.fuel ?? metadata.fuel ?? "",
+        imageUrl: vehicle.imageUrl ?? vehicle.image_url ?? "",
+        image: vehicle.image || "",
+        airConditioning: vehicle.airConditioning ?? metadata.airConditioning ?? null,
+        color: vehicle.color ?? metadata.color ?? "",
+        year: vehicle.year ?? metadata.year ?? null,
         currency: vehicle.currency || "USD",
-    });
+    };
 }
 
 function getInitialData() {
@@ -178,6 +178,7 @@ export function AppDataProvider({ children, adminMode = false }) {
             apiClient.locations(),
             apiClient.myReservations(),
             apiClient.myPayments(),
+            apiClient.siteConfiguration(),
         ]);
         setServerData({
             vehicles: results[0].status === "fulfilled" && Array.isArray(results[0].value)
@@ -191,6 +192,14 @@ export function AppDataProvider({ children, adminMode = false }) {
             customers: [],
             invoices: [],
         });
+        if (results[4].status === "fulfilled") {
+            const configuration = results[4].value || {};
+            setData((current) => ({
+                ...current,
+                content: { ...current.content, ...(configuration.content || {}) },
+                settings: { ...current.settings, ...(configuration.settings || {}) },
+            }));
+        }
     };
     useEffect(() => {
         if (adminMode) return undefined;
@@ -226,17 +235,17 @@ export function AppDataProvider({ children, adminMode = false }) {
 
     const value = useMemo(() => ({
         data,
-        vehicles: serverData.vehicles.length ? serverData.vehicles : data.vehicles,
+        vehicles: adminMode ? data.vehicles : serverData.vehicles,
         reviews: data.reviews,
         content: data.content,
-        locations: serverData.locations.length ? serverData.locations : data.locations,
+        locations: adminMode ? data.locations : serverData.locations,
         offers: data.offers,
         support: data.support,
         settings: data.settings,
-        reservations: serverData.reservations.length ? serverData.reservations : data.reservations,
-        payments: serverData.payments.length ? serverData.payments : data.payments,
+        reservations: adminMode ? data.reservations : serverData.reservations,
+        payments: adminMode ? data.payments : serverData.payments,
         account: data.account,
-        customers: serverData.customers.length ? serverData.customers : data.customers,
+        customers: adminMode ? data.customers : serverData.customers,
         maintenance: data.maintenance,
         gps: data.gps,
         addRecord,

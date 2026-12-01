@@ -22,7 +22,7 @@ Admin login attempts are throttled, repeated credential failures trigger tempora
 
 The API contains typed endpoints for vehicles, customer reservations, availability, payments, invoices, Square Checkout, Persona identity verification and signed webhooks. SQLAlchemy uses bound parameters for database operations.
 
-`EcoFusion-production-setup.sql` is the single authoritative production database file. It creates the 27-table MySQL schema used by EcoFusion and includes the California starter fleet. The FastAPI runtime currently maps the core runtime tables it actively queries; the remaining tables are reserved for the rental lifecycle, fleet inspections, billing and audit domains.
+`EcoFusion-production-setup.sql` is the single authoritative production database file. It creates the 30-table MySQL schema used by EcoFusion and includes the California starter fleet. The FastAPI runtime currently maps the core runtime tables it actively queries; the remaining tables are reserved for the rental lifecycle, fleet inspections, billing and audit domains.
 
 ## Payments
 
