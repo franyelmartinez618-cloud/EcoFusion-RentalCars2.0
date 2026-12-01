@@ -149,6 +149,7 @@ jobs:
             exit 1
           fi
           echo "::add-mask::$token"
+          export CLOUDFLARE_API_TOKEN="$token"
           printf 'CLOUDFLARE_API_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
           npx wrangler whoami
       - name: Deploy to the existing Cloudflare Worker
@@ -203,6 +204,7 @@ jobs:
             exit 1
           fi
           echo "::add-mask::$token"
+          export CLOUDFLARE_API_TOKEN="$token"
           printf 'CLOUDFLARE_API_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
           npx wrangler whoami
       - name: Deploy to the existing administrator Worker
