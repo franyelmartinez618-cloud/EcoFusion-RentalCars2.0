@@ -3709,7 +3709,7 @@ def admin_site_configuration(request: Request, s: DBSession = Depends(db)):
 def update_admin_site_configuration(payload: SiteConfigurationPatch, request: Request, s: DBSession = Depends(db)):
     sess, user = require_auth(request, s, "admin")
     require_csrf(request, sess)
-    allowed_content = {"heroImageUrl", "featuredImageUrl", "aboutImageUrl", "californiaImageUrl", "offerImageUrls"}
+    allowed_content = {"heroImageUrl", "featuredImageUrl", "aboutImageUrl", "californiaImageUrl", "offerImageUrls", "copy"}
     allowed_settings = {"companyName", "country", "currency", "lightPrimary", "lightNeonGreen", "darkPrimary", "darkNeonPurple", "defaultRentalPolicy"}
     content = dict(payload.content or {})
     settings = dict(payload.settings or {})
@@ -3717,7 +3717,19 @@ def update_admin_site_configuration(payload: SiteConfigurationPatch, request: Re
         raise HTTPException(422, "Unsupported public content field")
     if payload.settings is not None and set(settings) - allowed_settings:
         raise HTTPException(422, "Unsupported site setting")
-    for key in allowed_content - {"offerImageUrls"}:
+    if "copy" in content:
+        copy = content["copy"]
+        copy_fields = {"heroEyebrow", "heroTitle", "heroDescription", "aboutEyebrow", "aboutTitle", "aboutDescription", "aboutMissionTitle", "aboutMissionDescription", "aboutPromiseTitle", "aboutPromiseDescription"}
+        if not isinstance(copy, dict) or set(copy) - {"es", "en"}:
+            raise HTTPException(422, "Invalid localized website copy")
+        for locale, values in copy.items():
+            if not isinstance(values, dict) or set(values) - copy_fields:
+                raise HTTPException(422, "Unsupported localized website text")
+            for key, value in values.items():
+                if not isinstance(value, str) or len(value.strip()) > 2000:
+                    raise HTTPException(422, f"Invalid text for {locale}.{key}")
+                values[key] = value.strip()
+    for key in allowed_content - {"offerImageUrls", "copy"}:
         if key in content:
             value = str(content[key] or "").strip()
             if len(value) > 2000 or (value and not re.fullmatch(r"https://[^\s]+", value, re.IGNORECASE)):
