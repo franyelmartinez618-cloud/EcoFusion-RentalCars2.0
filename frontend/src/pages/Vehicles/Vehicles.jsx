@@ -21,10 +21,12 @@ function Vehicles() {
         return vehicles.filter((vehicle) => {
             const categoryMatch = category === "all" || vehicle.category === category;
             const transmissionMatch = transmission === "all" || vehicle.transmission === transmission;
-            const derivedFuel = vehicle.fuel || (/hybrid/i.test(vehicle.categoryLabel || "") ? "Hybrid" : "Gasoline");
-            const fuelMatch = fuel === "all" || derivedFuel === fuel;
-            const priceMatch = Number(vehicle.price || 0) <= maxPrice;
-            const searchMatch = !query || `${vehicle.name} ${vehicle.categoryLabel} ${vehicle.color} ${vehicle.fuel || (/hybrid/i.test(vehicle.categoryLabel || "") ? "Hybrid" : "Gasoline")}`.toLowerCase().includes(query);
+            const actualFuel = vehicle.fuel || "";
+            const fuelMatch = fuel === "all" || actualFuel === fuel;
+            const rawPrice = vehicle.price ?? vehicle.pricePerDay ?? vehicle.price_per_day;
+            const hasPrice = rawPrice !== null && rawPrice !== undefined && rawPrice !== "" && Number.isFinite(Number(rawPrice));
+            const priceMatch = maxPrice === 300 || (hasPrice && Number(rawPrice) <= maxPrice);
+            const searchMatch = !query || `${vehicle.name || ""} ${vehicle.categoryLabel || ""} ${vehicle.color || ""} ${actualFuel}`.toLowerCase().includes(query);
             return categoryMatch && transmissionMatch && fuelMatch && priceMatch && searchMatch;
         });
     }, [category, search, transmission, fuel, maxPrice, vehicles]);
