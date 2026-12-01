@@ -140,6 +140,7 @@ jobs:
           if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
             value = value.slice(1, -1).trim();
           }
+          value = value.replace(/[\s\uFEFF\u200B]+/g, '');
           process.stdout.write(value);
           NODE
           )"
@@ -193,6 +194,7 @@ jobs:
           if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
             value = value.slice(1, -1).trim();
           }
+          value = value.replace(/[\s\uFEFF\u200B]+/g, '');
           process.stdout.write(value);
           NODE
           )"
