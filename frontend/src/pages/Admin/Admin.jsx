@@ -72,9 +72,16 @@ function DatabaseBrowser({ t, dbRecords, setDbEntityRecords, flash }) {
 function Overview({ t, remote, serverReady, onModule, language }) {
     if (!serverReady) return <section className="admin-panel"><div className="admin-panel__header"><div><span className="admin-kicker">{t.admin.modules.overview}</span><h2>{t.admin.serverConnected || "Backend unavailable"}</h2><p>{t.admin.localMode || "Live dashboard data could not be loaded."}</p></div></div></section>;
     const pendingReservations = remote.reservations.filter((row) => row.status === "PENDING").length;
-    const confirmedIds = new Set(remote.reservations.filter((row) => ["CONFIRMED", "ACTIVE"].includes(row.status)).map((row) => String(row.vehicleId ?? row.vehicle_id ?? "")));
-    const unavailableIds = new Set(remote.reservations.filter((row) => ["PENDING", "CONFIRMED", "ACTIVE"].includes(row.status)).map((row) => String(row.vehicleId ?? row.vehicle_id ?? "")));
-    const maintenanceIds = new Set(remote.maintenance.filter((row) => row.status === "ACTIVE").map((row) => String(row.vehicleId ?? "")));
+    const now = Date.now();
+    const overlapsNow = (start, end) => {
+        const from = Date.parse(start || "");
+        const until = Date.parse(end || "");
+        return Number.isFinite(from) && Number.isFinite(until) && from <= now && until > now;
+    };
+    const currentReservations = remote.reservations.filter((row) => ["PENDING", "CONFIRMED", "ACTIVE"].includes(row.status) && overlapsNow(row.pickupAt || row.pickup_at, row.returnAt || row.return_at));
+    const confirmedIds = new Set(currentReservations.filter((row) => ["CONFIRMED", "ACTIVE"].includes(row.status)).map((row) => String(row.vehicleId ?? row.vehicle_id ?? "")));
+    const unavailableIds = new Set(currentReservations.map((row) => String(row.vehicleId ?? row.vehicle_id ?? "")));
+    const maintenanceIds = new Set(remote.maintenance.filter((row) => row.status === "ACTIVE" && overlapsNow(row.startAt, row.endAt)).map((row) => String(row.vehicleId ?? "")));
     const activeVehicles = remote.vehicles.filter((row) => row.status === "ACTIVE");
     const available = activeVehicles.filter((row) => !unavailableIds.has(String(row.id)) && !maintenanceIds.has(String(row.id))).length;
     const pendingInquiries = remote.inquiries.filter((row) => row.status === "PENDING").length;
