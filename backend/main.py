@@ -2756,6 +2756,49 @@ def create_reservation(
     }
 
 
+@app.get("/api/v1/vehicles/available")
+def list_available_vehicles(
+    pickup_at: datetime,
+    return_at: datetime,
+    s: DBSession = Depends(db),
+):
+    if return_at <= pickup_at:
+        raise HTTPException(400, "Invalid rental interval")
+
+    unavailable_ids = {
+        row[0]
+        for row in s.query(Reservation.vehicle_id)
+        .filter(
+            Reservation.status.in_(["PENDING", "CONFIRMED", "ACTIVE"]),
+            Reservation.pickup_at < return_at,
+            Reservation.return_at > pickup_at,
+        )
+        .distinct()
+        .all()
+    }
+    rows = (
+        s.query(Vehicle)
+        .filter(Vehicle.status == "ACTIVE")
+        .order_by(Vehicle.id.desc())
+        .all()
+    )
+    return [{
+        "id": v.id,
+        "publicId": v.public_id,
+        "name": v.name,
+        "slug": v.slug,
+        "category": v.category,
+        "transmission": v.transmission,
+        "fuel": v.fuel,
+        "seats": v.seats,
+        "pricePerDay": float(v.price_per_day),
+        "location": v.location,
+        "status": v.status,
+        "imageUrl": v.image_url,
+        "metadata": v.metadata_json,
+    } for v in rows if v.id not in unavailable_ids]
+
+
 @app.get("/api/v1/availability")
 def availability(
     vehicle_id: int,
