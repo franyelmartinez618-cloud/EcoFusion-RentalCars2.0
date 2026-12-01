@@ -1,4 +1,5 @@
 import unittest
+from fastapi import HTTPException
 from pydantic import ValidationError
 
 from main import (
@@ -91,11 +92,11 @@ class AdminCredentialSecurityTests(unittest.TestCase):
         validated = validate_localized_site_copy({"es": {"aboutTitle": "  Nuestra flota  "}, "en": {"contactTitle": "Contact us"}})
         self.assertEqual(validated["es"]["aboutTitle"], "Nuestra flota")
         self.assertEqual(validated["en"]["contactTitle"], "Contact us")
-        with self.assertRaises(Exception):
+        with self.assertRaises(HTTPException):
             validate_localized_site_copy({"fr": {"aboutTitle": "Bonjour"}})
-        with self.assertRaises(Exception):
+        with self.assertRaises(HTTPException):
             validate_localized_site_copy({"es": {"unapprovedField": "No"}})
-        with self.assertRaises(Exception):
+        with self.assertRaises(HTTPException):
             validate_localized_site_copy({"en": {"heroDescription": "x" * 2001}})
 
     def test_admin_reservation_status_accepts_supported_values_only(self):
