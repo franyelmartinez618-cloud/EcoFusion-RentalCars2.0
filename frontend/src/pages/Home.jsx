@@ -1,32 +1,11 @@
 import Navbar from "../components/Navbar/Navbar";
 import Footer from "../components/Footer/Footer";
 import BookingSearch from "../components/BookingSearch/BookingSearch";
+import VehicleCard from "../components/VehicleCard/VehicleCard";
 import { useApp } from "../context/AppContext";
 import { useAppData } from "../context/AppDataContext";
 import { Link } from "../utils/router";
-import { getVehicleImage } from "../utils/vehicleImage";
 import "./Home/Home.css";
-
-function FeaturedTile({ vehicle, large = false, language = "en" }) {
-    const image = getVehicleImage(vehicle);
-    const rawPrice = vehicle.price ?? vehicle.pricePerDay ?? vehicle.price_per_day;
-    const price = Number(rawPrice);
-    const hasPrice = rawPrice !== null && rawPrice !== undefined && rawPrice !== "" && Number.isFinite(price) && price >= 0;
-    return (
-        <article className={`home-fleet-tile ${large ? "home-fleet-tile--large" : ""}`}>
-            <Link to={`/vehicles/${vehicle.slug}`} className="home-fleet-tile__link">
-                <img src={image} alt={vehicle.name} onError={(event) => { if (event.currentTarget.src !== "/hero-prius-temporary.jpg") event.currentTarget.src = "/hero-prius-temporary.jpg"; }} />
-                <div className="home-fleet-tile__veil" />
-                <div className="home-fleet-tile__content">
-                    <span>{vehicle.categoryLabel || vehicle.category}</span>
-                    <h3>{vehicle.name}</h3>
-                    <div>{hasPrice ? <><strong>${price.toFixed(0)}</strong><small>/day</small></> : <strong>{language === "es" ? "Consultar" : "Contact for price"}</strong>}</div>
-                </div>
-                <span className="home-fleet-tile__arrow">↗</span>
-            </Link>
-        </article>
-    );
-}
 
 function Home() {
     const { translations:t, language } = useApp();
@@ -74,7 +53,7 @@ function Home() {
                         <Link to="/vehicles" className="home-text-link">{t.homeUi.homeViewAll} <span>→</span></Link>
                     </div>
                     <div className="home-fleet-grid">
-                        {featured.map((vehicle, index) => <FeaturedTile key={vehicle.id} vehicle={vehicle} language={language} large={index === 0} />)}
+                        {featured.map((vehicle, index) => <VehicleCard key={vehicle.id} vehicle={vehicle} index={index} />)}
                     </div>
                 </div>
             </section>
