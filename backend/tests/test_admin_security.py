@@ -5,6 +5,7 @@ from main import (
     AdminLoginPayload,
     AdminRecoveryPayload,
     ReservationIn,
+    ReservationStatusPatch,
     app,
     hash_admin_secret,
     square_checkout_idempotency_key,
@@ -57,6 +58,13 @@ class AdminCredentialSecurityTests(unittest.TestCase):
             AdminLoginPayload(username="bad username", password="A" * 20)
         with self.assertRaises(ValidationError):
             AdminLoginPayload(username="operator", password="short")
+
+    def test_admin_reservation_status_accepts_supported_values_only(self):
+        for status in ("PENDING", "CONFIRMED", "REJECTED", "CANCELLED", "ACTIVE", "COMPLETED"):
+            with self.subTest(status=status):
+                self.assertEqual(ReservationStatusPatch(status=status).status, status)
+        with self.assertRaises(ValidationError):
+            ReservationStatusPatch(status="APPROVED")
 
     def test_reservation_validation_rejects_invalid_vehicle_currency_and_long_notes(self):
         base = {
