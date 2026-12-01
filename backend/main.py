@@ -3617,6 +3617,7 @@ def admin_reservations(
                 f"{c.last_name}"
             ).strip(),
             "vehicle": v.name,
+            "vehicleId": r.vehicle_id,
             "status": r.status,
             "pickupAt": r.pickup_at.isoformat(),
             "returnAt": r.return_at.isoformat(),
