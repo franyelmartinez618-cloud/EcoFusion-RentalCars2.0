@@ -33,6 +33,8 @@ function Footer() {
                 <div className="footer__column">
                     <h3>{t.footer.support}</h3>
                     <Link to="/contact">{t.footer.contact}</Link>
+                    <a href="tel:+16694990584">{language === "es" ? "Llamar: 669-499-0584" : "Call: 669-499-0584"}</a>
+                    <a href={`https://wa.me/16694990584?text=${encodeURIComponent(language === "es" ? "Hola, necesito ayuda con Frankey RentalsCars." : "Hello, I need help with Frankey RentalsCars.")}`} target="_blank" rel="noopener noreferrer">{language === "es" ? "Escribir por WhatsApp" : "Message on WhatsApp"}</a>
                     <Link to="/contact">{t.footer.faq}</Link>
                     <Link to="/book">{t.footer.reservations}</Link>
                     <Link to="/privacy">{t.footer.privacyPolicy}</Link>
