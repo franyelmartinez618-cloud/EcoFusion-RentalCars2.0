@@ -1,5 +1,5 @@
 -- EcoFusion RentalCars - production schema v3
--- 27 functional tables. MySQL 8 / Railway MySQL.
+-- 28 functional tables. MySQL 8 / Railway MySQL.
 -- Clean database for EcoFusion RentalCars (California, USA).
 
 SET NAMES utf8mb4;
