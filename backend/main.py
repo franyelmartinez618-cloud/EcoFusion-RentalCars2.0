@@ -2407,6 +2407,9 @@ def admin_list_vehicles(request: Request, s: DBSession = Depends(db)):
         "year": (v.metadata_json or {}).get("year"),
         "color": (v.metadata_json or {}).get("color", ""),
         "luggage": (v.metadata_json or {}).get("luggage"),
+        "description": (v.metadata_json or {}).get("description", ""),
+        "features": (v.metadata_json or {}).get("features", []),
+        "gallery": (v.metadata_json or {}).get("gallery", []),
     } for v in rows]
 
 
