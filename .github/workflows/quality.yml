@@ -106,7 +106,7 @@ jobs:
   deploy-public:
     name: Deploy existing public Worker
     needs: [frontend, backend]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: false # Legacy deployment disabled; this job targeted the old Cloudflare account.
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -144,3 +144,73 @@ jobs:
         env:
           CLOUDFLARE_ACCOUNT_ID: dc7207d12ae809aea759c3fe7bc03de2
         run: npx wrangler deploy --config wrangler.jsonc
+
+  deploy-frankey:
+    name: Deploy Frankey to a new claimable Cloudflare account
+    needs: [frontend, backend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Build production site
+        working-directory: frontend
+        run: npm run build
+      - name: Deploy and protect the account claim link
+        id: deploy
+        working-directory: frontend
+        shell: bash
+        run: |
+          set +e
+          npx wrangler deploy --config wrangler.jsonc --temporary > /tmp/frankey-wrangler.log 2>&1
+          deploy_status=$?
+          set -e
+
+          claim_url="$(grep -oE 'https://dash\\.cloudflare\\.com/claim-preview\\?claimToken=[^[:space:]]+' /tmp/frankey-wrangler.log | tail -n 1 || true)"
+          worker_url="$(grep -oE 'https://[^[:space:]]+\\.workers\\.dev' /tmp/frankey-wrangler.log | tail -n 1 || true)"
+
+          if [ -n "$claim_url" ]; then
+            echo "::add-mask::$claim_url"
+            cat > /tmp/frankey-claim-public.pem <<'PUBLIC_KEY'
+          -----BEGIN PUBLIC KEY-----
+          MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsjsf7wOyFtk1qfCFRy+T
+          WanbqmqF7ueDUx/FREWCwlvS13x00qjwfIifbRdzG3QUpIGnlIgYRrJR3el/cpny
+          g8rQBQa5WVd4d0BQmQ7sahy013l3JIggzx5znjwH2rdf9tu24Gn9sUgXwK0Hh8EW
+          glETuXN5c7KhHTufXzvbwFzeZNjdjOUeVCJwT+0b/n0BuRPhDpJjXFjTUO35Lg6c
+          iYWUnqtyhxyeyCOxxTzp6BQuWBVZY7+0h91EabIVO8LSHbp1PxexrI7a7lZagWR1
+          JJxm2yhm4mPw3FTP9koBSqiQ0BnvwM4Ga3CSJU1U98ZRMQ5tQpEOS5ZtTTiJFWn4
+          JwIDAQAB
+          -----END PUBLIC KEY-----
+          PUBLIC_KEY
+            printf '%s' "$claim_url" > /tmp/frankey-claim.txt
+            openssl pkeyutl -encrypt -pubin -inkey /tmp/frankey-claim-public.pem \\
+              -in /tmp/frankey-claim.txt -out /tmp/frankey-claim.enc \\
+              -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256
+            claim_cipher="$(base64 -w0 /tmp/frankey-claim.enc)"
+            echo "CLAIM_CIPHERTEXT_BASE64:$claim_cipher"
+          fi
+
+          if [ -n "$worker_url" ]; then
+            echo "PUBLIC_WORKER_URL:$worker_url"
+            echo "Worker preview: $worker_url" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          sed -E 's#https://dash\\.cloudflare\\.com/claim-preview\\?claimToken=[^[:space:]]+#CLAIM_URL_REDACTED#g' /tmp/frankey-wrangler.log
+          if [ "$deploy_status" -ne 0 ]; then
+            exit "$deploy_status"
+          fi
+          if [ -z "$claim_url" ] || [ -z "$worker_url" ]; then
+            echo "::error::Wrangler completed without returning both the claim link and public Worker URL."
+            exit 1
+          fi
