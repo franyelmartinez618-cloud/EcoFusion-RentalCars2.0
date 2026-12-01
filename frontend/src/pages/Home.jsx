@@ -7,8 +7,11 @@ import { Link } from "../utils/router";
 import { getVehicleImage } from "../utils/vehicleImage";
 import "./Home/Home.css";
 
-function FeaturedTile({ vehicle, large = false }) {
+function FeaturedTile({ vehicle, large = false, language = "en" }) {
     const image = getVehicleImage(vehicle);
+    const rawPrice = vehicle.price ?? vehicle.pricePerDay ?? vehicle.price_per_day;
+    const price = Number(rawPrice);
+    const hasPrice = rawPrice !== null && rawPrice !== undefined && rawPrice !== "" && Number.isFinite(price) && price >= 0;
     return (
         <article className={`home-fleet-tile ${large ? "home-fleet-tile--large" : ""}`}>
             <Link to={`/vehicles/${vehicle.slug}`} className="home-fleet-tile__link">
@@ -17,7 +20,7 @@ function FeaturedTile({ vehicle, large = false }) {
                 <div className="home-fleet-tile__content">
                     <span>{vehicle.categoryLabel || vehicle.category}</span>
                     <h3>{vehicle.name}</h3>
-                    <div><strong>${Number(vehicle.price || 0).toFixed(0)}</strong><small>/day</small></div>
+                    <div>{hasPrice ? <><strong>${price.toFixed(0)}</strong><small>/day</small></> : <strong>{language === "es" ? "Consultar" : "Contact for price"}</strong>}</div>
                 </div>
                 <span className="home-fleet-tile__arrow">↗</span>
             </Link>
@@ -26,10 +29,13 @@ function FeaturedTile({ vehicle, large = false }) {
 }
 
 function Home() {
-    const { translations:t } = useApp();
+    const { translations:t, language } = useApp();
     const { vehicles } = useAppData();
     const featured = vehicles.slice(0, 3);
     const heroVehicle = featured[0];
+    const heroRawPrice = heroVehicle?.price ?? heroVehicle?.pricePerDay ?? heroVehicle?.price_per_day;
+    const heroPrice = Number(heroRawPrice);
+    const hasHeroPrice = heroRawPrice !== null && heroRawPrice !== undefined && heroRawPrice !== "" && Number.isFinite(heroPrice) && heroPrice >= 0;
 
     return <div className="home-page">
         <Navbar />
@@ -56,7 +62,7 @@ function Home() {
                     <div className="home-hero__visual">
                         <img src="/hero-prius-temporary.jpg" alt="Toyota Prius rental" className="home-hero__image" />
                         <div className="home-hero__image-glow" />
-                        {heroVehicle && <div className="home-hero__price"><span>{t.homeUi.featuredFleet}</span><strong>{heroVehicle.name}</strong><small>${Number(heroVehicle.price || 0).toFixed(0)} {t.homeUi.perDay}</small></div>}
+                        {heroVehicle && <div className="home-hero__price"><span>{t.homeUi.featuredFleet}</span><strong>{heroVehicle.name}</strong><small>{hasHeroPrice ? `${heroPrice.toFixed(0)} ${t.homeUi.perDay}` : (language === "es" ? "Consultar" : "Contact for price")}</small></div>}
                     </div>
                 </div>
             </section>
@@ -68,7 +74,7 @@ function Home() {
                         <Link to="/vehicles" className="home-text-link">{t.homeUi.homeViewAll} <span>→</span></Link>
                     </div>
                     <div className="home-fleet-grid">
-                        {featured.map((vehicle, index) => <FeaturedTile key={vehicle.id} vehicle={vehicle} large={index === 0} />)}
+                        {featured.map((vehicle, index) => <FeaturedTile key={vehicle.id} vehicle={vehicle} language={language} large={index === 0} />)}
                     </div>
                 </div>
             </section>
