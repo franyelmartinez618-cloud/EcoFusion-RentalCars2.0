@@ -3698,6 +3698,22 @@ def update_admin_reservation_status(
 # ADMIN: PAYMENTS
 # ============================================================
 
+def validate_localized_site_copy(copy):
+    copy_fields = {"heroEyebrow", "heroTitle", "heroDescription", "aboutEyebrow", "aboutTitle", "aboutDescription", "aboutMissionTitle", "aboutMissionDescription", "aboutPromiseTitle", "aboutPromiseDescription", "contactEyebrow", "contactTitle", "contactDescription", "contactSectionTitle", "contactSectionText", "contactPrimaryText", "contactAlternativeText", "contactPrivacy"}
+    if not isinstance(copy, dict) or set(copy) - {"es", "en"}:
+        raise HTTPException(422, "Invalid localized website copy")
+    validated = {}
+    for locale, values in copy.items():
+        if not isinstance(values, dict) or set(values) - copy_fields:
+            raise HTTPException(422, "Unsupported localized website text")
+        validated[locale] = {}
+        for key, value in values.items():
+            if not isinstance(value, str) or len(value.strip()) > 2000:
+                raise HTTPException(422, f"Invalid text for {locale}.{key}")
+            validated[locale][key] = value.strip()
+    return validated
+
+
 @app.get("/api/v1/admin/site-config")
 def admin_site_configuration(request: Request, s: DBSession = Depends(db)):
     require_auth(request, s, "admin")
@@ -3718,17 +3734,7 @@ def update_admin_site_configuration(payload: SiteConfigurationPatch, request: Re
     if payload.settings is not None and set(settings) - allowed_settings:
         raise HTTPException(422, "Unsupported site setting")
     if "copy" in content:
-        copy = content["copy"]
-        copy_fields = {"heroEyebrow", "heroTitle", "heroDescription", "aboutEyebrow", "aboutTitle", "aboutDescription", "aboutMissionTitle", "aboutMissionDescription", "aboutPromiseTitle", "aboutPromiseDescription"}
-        if not isinstance(copy, dict) or set(copy) - {"es", "en"}:
-            raise HTTPException(422, "Invalid localized website copy")
-        for locale, values in copy.items():
-            if not isinstance(values, dict) or set(values) - copy_fields:
-                raise HTTPException(422, "Unsupported localized website text")
-            for key, value in values.items():
-                if not isinstance(value, str) or len(value.strip()) > 2000:
-                    raise HTTPException(422, f"Invalid text for {locale}.{key}")
-                values[key] = value.strip()
+        content["copy"] = validate_localized_site_copy(content["copy"])
     for key in allowed_content - {"offerImageUrls", "copy"}:
         if key in content:
             value = str(content[key] or "").strip()
