@@ -6,7 +6,7 @@ import { databaseGroups, databaseEntities } from "../../utils/dbSchema";
 import { apiClient } from "../../services/api";
 import "./Admin.css";
 
-const PUBLIC_SITE_URL = "https://ecofusion-rentalcars2-0.ecofusionrentalcars.workers.dev/";
+const PUBLIC_SITE_URL = "https://frankey-rentalscars.frankeyrcs.workers.dev/";
 
 const moduleDefs = [
     ["overview", "◫"], ["vehicles", "▣"], ["reservations", "□"], ["payments", "$"],

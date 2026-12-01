@@ -5,7 +5,7 @@ import { api } from "../../services/api";
 import { navigate } from "../../utils/router";
 import "../SimplePages.css";
 
-const PUBLIC_SITE_URL = "https://ecofusion-rentalcars2-0.ecofusionrentalcars.workers.dev/";
+const PUBLIC_SITE_URL = "https://frankey-rentalscars.frankeyrcs.workers.dev/";
 
 // Use the panel route on the independent host, while preserving the legacy private route.
 function adminPanelPath() {

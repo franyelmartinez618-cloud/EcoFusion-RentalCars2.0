@@ -38,7 +38,7 @@ function Footer() {
                     <Link to="/privacy">{t.footer.privacyPolicy}</Link>
                     <Link to="/terms">{t.footer.termsAndConditions}</Link>
                     <Link to="/cookies">Cookies</Link>
-                    <a href="https://ecofusion-rentals-admin.ecofusionrentalcars.workers.dev/" target="_blank" rel="noopener noreferrer">{language === "es" ? "Acceso del equipo" : "Team access"}</a>
+                    <a href="https://frankey-rentals-admin.frankeyrcs.workers.dev/" target="_blank" rel="noopener noreferrer">{language === "es" ? "Acceso del equipo" : "Team access"}</a>
                 </div>
             </div>
 

@@ -47,7 +47,6 @@ function Home() {
                         <p>{t.hero.description}</p>
                         <div className="home-hero__actions">
                             <Link className="button button--primary" to="/vehicles">{t.hero.primaryAction}<span>→</span></Link>
-                            <Link className="button button--ghost" to="/how-it-works">{t.hero.secondaryAction}</Link>
                         </div>
                         <div className="home-hero__trust">
                             <strong>{t.homeUi.homeTrustTitle}</strong>
@@ -76,7 +75,7 @@ function Home() {
 
             <section className="home-section home-section--muted">
                 <div className="container home-process">
-                    <div className="home-process__intro"><span className="home-kicker">{t.homeUi.homeHow}</span><h2>{t.homeUi.homeHowTitle}</h2><p>{t.homeUi.homeHowText}</p><Link to="/how-it-works" className="home-text-link">{t.homeUi.homeSeeProcess} <span>→</span></Link></div>
+                    <div className="home-process__intro"><span className="home-kicker">{t.homeUi.homeHow}</span><h2>{t.homeUi.homeHowTitle}</h2><p>{t.homeUi.homeHowText}</p></div>
                     <div className="home-process__cards">
                         <article><div className="home-process__icon">⌁</div><h3>{t.homeUi.homeChooseDates}</h3><p>{t.homeUi.homeChooseDatesText}</p></article>
                         <article><div className="home-process__icon">◉</div><h3>{t.homeUi.homePickVehicle}</h3><p>{t.homeUi.homePickVehicleText}</p></article>

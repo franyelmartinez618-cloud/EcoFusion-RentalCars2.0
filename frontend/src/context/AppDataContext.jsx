@@ -16,6 +16,16 @@ const seedContent = {
 
 const seedReviews = [];
 
+const californiaCounties = [
+    "Alameda", "Alpine", "Amador", "Butte", "Calaveras", "Colusa", "Contra Costa", "Del Norte",
+    "El Dorado", "Fresno", "Glenn", "Humboldt", "Imperial", "Inyo", "Kern", "Kings", "Lake", "Lassen",
+    "Los Angeles", "Madera", "Marin", "Mariposa", "Mendocino", "Merced", "Modoc", "Mono", "Monterey",
+    "Napa", "Nevada", "Orange", "Placer", "Plumas", "Riverside", "Sacramento", "San Benito",
+    "San Bernardino", "San Diego", "San Francisco", "San Joaquin", "San Luis Obispo", "San Mateo",
+    "Santa Barbara", "Santa Clara", "Santa Cruz", "Shasta", "Sierra", "Siskiyou", "Solano", "Sonoma",
+    "Stanislaus", "Sutter", "Tehama", "Trinity", "Tulare", "Tuolumne", "Ventura", "Yolo", "Yuba",
+];
+
 const seedLocations = [
     { id: "LOC-CA-LA", name: "Los Angeles service area", city: "Los Angeles", region: "California", countryCode: "US", status: "Active", description: "Los Angeles city service area; exact meeting point confirmed after booking." },
     { id: "LOC-CA-OC", name: "Orange County service area", city: "Irvine", region: "California", countryCode: "US", status: "Active", description: "Irvine city service area; exact meeting point confirmed after booking." },
@@ -27,6 +37,15 @@ const seedLocations = [
     { id: "LOC-CA-ANA", name: "Anaheim service area", city: "Anaheim", region: "California", countryCode: "US", status: "Active", description: "Anaheim city service area; exact meeting point confirmed after booking." },
     { id: "LOC-CA-SB", name: "Santa Barbara service area", city: "Santa Barbara", region: "California", countryCode: "US", status: "Active", description: "Santa Barbara city service area; exact meeting point confirmed after booking." },
     { id: "LOC-CA-PS", name: "Palm Springs service area", city: "Palm Springs", region: "California", countryCode: "US", status: "Active", description: "Palm Springs city service area; exact meeting point confirmed after booking." },
+    ...californiaCounties.map((county) => ({
+        id: `LOC-CA-COUNTY-${county.toUpperCase().replace(/\s+/g, "-")}`,
+        name: `${county} County service area`,
+        city: `${county} County`,
+        region: "California",
+        countryCode: "US",
+        status: "Active",
+        description: `${county} County service area; exact meeting point confirmed after booking.`,
+    })),
 ];
 
 const seedOffers = [

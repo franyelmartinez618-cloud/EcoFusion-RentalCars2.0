@@ -112,6 +112,7 @@ TERMS_VERSION = os.getenv("TERMS_VERSION", "2026-09-16").strip() or "2026-09-16"
 MAX_BODY_BYTES = 1024 * 1024
 
 ADMIN_SESSION_TTL = max(900, min(SESSION_TTL, int(os.getenv("ADMIN_SESSION_TTL_SECONDS", "3600"))))
+ADMIN_BOOTSTRAP_TOKEN = os.getenv("ADMIN_BOOTSTRAP_TOKEN", "").strip()
 
 
 # ============================================================
@@ -873,6 +874,7 @@ _ADMIN_IP_WINDOW_SECONDS = 15 * 60
 _ADMIN_IP_MAX_ATTEMPTS = 20
 _ADMIN_IP_ATTEMPTS: dict[str, list[float]] = {}
 _ADMIN_IP_LOCK = threading.Lock()
+_ADMIN_BOOTSTRAP_LOCK = threading.Lock()
 
 
 def hash_admin_secret(secret: str) -> str:
@@ -929,7 +931,7 @@ Base.metadata.create_all(engine)
 
 
 def ensure_california_service_areas():
-    """Create bookable California city service areas once, without airport-only locations."""
+    """Create bookable California city and county service areas once."""
     service_areas = [
         ("CA-LA", "Los Angeles service area", "Los Angeles"),
         ("CA-OC", "Orange County service area", "Irvine"),
@@ -942,67 +944,20 @@ def ensure_california_service_areas():
         ("CA-SB", "Santa Barbara service area", "Santa Barbara"),
         ("CA-PS", "Palm Springs service area", "Palm Springs"),
     ]
-    # Every California county is available as a searchable service area.
-    # The exact pickup point is confirmed after booking.
+    # Cover every California county as well as the initial city service areas.
+    # Each county option represents a service area; the exact pickup point is
+    # confirmed after booking, matching the current public booking flow.
     california_counties = [
-        "Alameda",
-        "Alpine",
-        "Amador",
-        "Butte",
-        "Calaveras",
-        "Colusa",
-        "Contra Costa",
-        "Del Norte",
-        "El Dorado",
-        "Fresno",
-        "Glenn",
-        "Humboldt",
-        "Imperial",
-        "Inyo",
-        "Kern",
-        "Kings",
-        "Lake",
-        "Lassen",
-        "Los Angeles",
-        "Madera",
-        "Marin",
-        "Mariposa",
-        "Mendocino",
-        "Merced",
-        "Modoc",
-        "Mono",
-        "Monterey",
-        "Napa",
-        "Nevada",
-        "Orange",
-        "Placer",
-        "Plumas",
-        "Riverside",
-        "Sacramento",
-        "San Benito",
-        "San Bernardino",
-        "San Diego",
-        "San Francisco",
-        "San Joaquin",
-        "San Luis Obispo",
-        "San Mateo",
-        "Santa Barbara",
-        "Santa Clara",
-        "Santa Cruz",
-        "Shasta",
-        "Sierra",
-        "Siskiyou",
-        "Solano",
-        "Sonoma",
-        "Stanislaus",
-        "Sutter",
-        "Tehama",
-        "Trinity",
-        "Tulare",
-        "Tuolumne",
-        "Ventura",
-        "Yolo",
-        "Yuba",
+        "Alameda", "Alpine", "Amador", "Butte", "Calaveras", "Colusa",
+        "Contra Costa", "Del Norte", "El Dorado", "Fresno", "Glenn",
+        "Humboldt", "Imperial", "Inyo", "Kern", "Kings", "Lake", "Lassen",
+        "Los Angeles", "Madera", "Marin", "Mariposa", "Mendocino", "Merced",
+        "Modoc", "Mono", "Monterey", "Napa", "Nevada", "Orange", "Placer",
+        "Plumas", "Riverside", "Sacramento", "San Benito", "San Bernardino",
+        "San Diego", "San Francisco", "San Joaquin", "San Luis Obispo",
+        "San Mateo", "Santa Barbara", "Santa Clara", "Santa Cruz", "Shasta",
+        "Sierra", "Siskiyou", "Solano", "Sonoma", "Stanislaus", "Sutter",
+        "Tehama", "Trinity", "Tulare", "Tuolumne", "Ventura", "Yolo", "Yuba",
     ]
     for county in california_counties:
         slug = "-".join(county.upper().split())
@@ -1381,6 +1336,11 @@ class AdminLoginPayload(BaseModel):
         max_length=80,
         pattern=r"^[A-Za-z0-9._-]{3,80}$",
     )
+    password: str = Field(min_length=14, max_length=128)
+
+
+class AdminBootstrapPayload(BaseModel):
+    username: str = Field(min_length=3, max_length=80, pattern=r"^[A-Za-z0-9._-]{3,80}$")
     password: str = Field(min_length=14, max_length=128)
 
 
@@ -2031,6 +1991,60 @@ def profile(
 # ============================================================
 # ADMIN
 # ============================================================
+
+@app.post("/api/v1/admin/auth/bootstrap")
+def admin_auth_bootstrap(
+    payload: AdminBootstrapPayload,
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    """One-time, token-protected admin creation for plans without a shell."""
+    if not ADMIN_BOOTSTRAP_TOKEN:
+        raise HTTPException(404, "Not found")
+    supplied_token = request.headers.get("X-Admin-Bootstrap-Token", "")
+    if not hmac.compare_digest(supplied_token, ADMIN_BOOTSTRAP_TOKEN):
+        enforce_admin_ip_rate_limit(request)
+        raise HTTPException(404, "Not found")
+
+    with _ADMIN_BOOTSTRAP_LOCK:
+        if s.query(AdminCredential).first():
+            raise HTTPException(409, "An administrator is already configured.")
+        username = payload.username.strip().casefold()
+        if s.query(AdminCredential).filter_by(username=username).first():
+            raise HTTPException(409, "That administrator username is already in use.")
+
+        clock = now()
+        user = User(
+            firebase_uid=f"local-admin:{username}",
+            name=username,
+            email="",
+            phone="",
+            phone_verified=False,
+            role="admin",
+            provider="local_password",
+            active=True,
+            identity_status="not_started",
+            identity_provider="",
+            created_at=clock,
+            last_login_at=clock,
+        )
+        s.add(user)
+        s.flush()
+        recovery_code = secrets.token_urlsafe(32)
+        credential = AdminCredential(
+            user_id=user.id,
+            username=username,
+            password_hash=hash_admin_secret(payload.password),
+            recovery_code_hash=hash_admin_secret(recovery_code),
+            failed_attempts=0,
+            recovery_failed_attempts=0,
+            created_at=clock,
+            password_changed_at=clock,
+        )
+        s.add(credential)
+        s.commit()
+        return {"ok": True, "username": username, "recoveryCode": recovery_code}
+
 
 @app.post("/api/v1/admin/auth/login")
 def admin_auth_login(

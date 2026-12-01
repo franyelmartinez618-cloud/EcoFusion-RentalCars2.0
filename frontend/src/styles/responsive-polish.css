@@ -1,9 +1,12 @@
 /* Final responsive safeguards for the existing page-specific layouts. */
 img { max-width: 100%; }
 .container, .admin-main, .admin-content, .admin-panel { min-width: 0; }
-.vehicle-card { min-width: 0; height: 100%; display: flex; flex-direction: column; }
+.vehicle-card { min-width: 0; height: 570px; display: block; }
 .vehicle-card__media { aspect-ratio: 16 / 10; overflow: hidden; }
-.vehicle-card__media img { width: 100%; height: 100%; object-fit: contain; object-position: center; }
+/* Replaced images keep their intrinsic min-content height inside the flex card
+   unless the minimum is explicitly reset. That made the lower part of each
+   car spill out of the media frame on narrower viewports. */
+.vehicle-card__media img { box-sizing: border-box; min-width: 0; min-height: 0; width: 100%; height: 100%; object-fit: contain; object-position: center; }
 .vehicle-card__content { flex: 1; display: flex; flex-direction: column; }
 .vehicle-card__bottom { margin-top: auto; }
 .vehicle-card__specs { grid-template-columns: repeat(3, minmax(0, 1fr)); }

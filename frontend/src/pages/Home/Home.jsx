@@ -8,7 +8,7 @@ import { Link } from "../../utils/router";
 import "./Home.css";
 
 function Home() {
-    const { translations: t, language } = useApp();
+    const { translations: t } = useApp();
     const { vehicles } = useAppData();
     const featured = vehicles.slice(0, 3);
 
@@ -28,7 +28,6 @@ function Home() {
                             <p>{t.hero.description}</p>
                             <div className="home-hero__actions">
                                 <Link className="button button--primary" to="/vehicles">{t.hero.primaryAction}<span>→</span></Link>
-                                <Link className="button button--ghost" to="/how-it-works">{t.hero.secondaryAction}</Link>
                             </div>
                             <div className="home-hero__trust">
                                 <strong>{t.homeUi.homeTrustTitle}</strong>
@@ -61,14 +60,12 @@ function Home() {
                             <span className="home-kicker">{t.homeUi.homeHow}</span>
                             <h2>{t.homeUi.homeHowTitle}</h2>
                             <p>{t.homeUi.homeHowText}</p>
-                            <Link to="/how-it-works" className="home-text-link">{t.homeUi.homeSeeProcess} <span>→</span></Link>
                         </div>
                         <div className="home-process__cards">
-                            {[t.howItWorks.step1, t.howItWorks.step2, t.howItWorks.step3].map((step) => (
-                                <article key={step.number}>
+                            {[t.homeProcess.step1, t.homeProcess.step2, t.homeProcess.step3].map((step, index) => (
+                                <article key={step.title}>
                                     <div className="home-process__card-top">
-                                        <span className="home-process__number">{step.number}</span>
-                                        <span className="home-process__label">{language === "es" ? "PASO" : "STEP"} {step.number}</span>
+                                        <span className="home-process__icon" aria-hidden="true">{["⌖", "◈", "✓"][index]}</span>
                                     </div>
                                     <h3>{step.title}</h3>
                                     <p>{step.description}</p>

@@ -4,7 +4,6 @@ const es = {
         register: "Registrarse",
         home: "Inicio",
         vehicles: "Vehículos",
-        howItWorks: "Cómo funciona",
         about: "Nosotros",
         contact: "Contacto",
         signIn: "Iniciar sesión",
@@ -303,12 +302,7 @@ const es = {
         },
     },
 
-    howItWorks: {
-        eyebrow: "CÓMO FUNCIONA",
-        title: "Tu viaje comienza en tres simples pasos",
-        description:
-            "Desde elegir tu vehículo hasta devolverlo, mantenemos todo el proceso sencillo.",
-
+    homeProcess: {
         step1: {
             number: "01",
             title: "Elige tu vehículo",
@@ -329,16 +323,6 @@ const es = {
             description:
                 "Recoge tu vehículo, disfruta el viaje y devuélvelo fácilmente.",
         },
-        prepKicker: "ANTES DE RESERVAR",
-        prepTitle: "Ten a mano lo importante",
-        prepDescription: "Unos minutos de preparación ayudan a que puedas avanzar por el proceso con menos interrupciones.",
-        prepAccountTitle: "Prepara tu cuenta",
-        prepAccountText: "Inicia sesión o crea tu cuenta de Frankey RentalsCars. Si te registras, sigue los pasos para completar tu perfil.",
-        prepDetailsTitle: "Revisa fechas y ubicación",
-        prepDetailsText: "Comprueba el lugar de recogida, las fechas de inicio y devolución y el vehículo seleccionado.",
-        prepReviewTitle: "Comprueba los detalles",
-        prepReviewText: "Antes de confirmar, revisa la información de la reserva y cualquier requisito que aparezca en pantalla.",
-
     },
 
     locations: {
@@ -507,22 +491,9 @@ const es = {
         missionTitle: "Nuestra misión",
         missionDescription:
             "Hacer que el alquiler de vehículos sea más sencillo, transparente y agradable para cada viaje.",
-        valuesTitle: "Lo que valoramos",
-        reliability: "Confiabilidad",
-        simplicity: "Sencillez",
-        transparency: "Transparencia",
-        customerCare: "Atención al cliente",
         missionKicker: "NUESTRA MISIÓN",
         promiseTitle: "Una experiencia clara desde el principio",
         promiseDescription: "Queremos que puedas comparar opciones, entender los pasos y gestionar tus datos desde un mismo lugar, sin perderte en el proceso.",
-        exploreProcess: "Conoce el proceso",
-        valuesKicker: "NUESTRO ENFOQUE",
-        valuesDescription: "Principios prácticos que guían la experiencia de Frankey RentalsCars.",
-        reliabilityText: "Información ordenada para que puedas revisar los detalles del vehículo antes de continuar.",
-        simplicityText: "Pasos claros para explorar la flota, crear tu cuenta y comenzar una reserva.",
-        transparencyText: "Mostramos la información disponible y evitamos ocultar los pasos importantes del proceso.",
-        customerCareText: "Canales de ayuda organizados para orientar consultas sobre vehículos, reservas y cuentas.",
-
     },
 
     contact: {

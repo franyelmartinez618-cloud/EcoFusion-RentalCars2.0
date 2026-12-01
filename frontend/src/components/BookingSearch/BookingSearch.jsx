@@ -5,6 +5,104 @@ import { navigate } from "../../utils/router";
 import { useToast } from "../../context/ToastContext";
 import "./BookingSearch.css";
 
+function normalizeSearch(value) {
+    return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+}
+
+function formatLocation(location) {
+    return [location.name, location.city, location.region, location.countryCode].filter(Boolean).join(" · ");
+}
+
+function LocationCombobox({ id, label, locations, value, onChange, disabled, placeholder }) {
+    const [query, setQuery] = useState("");
+    const [open, setOpen] = useState(false);
+    const [activeIndex, setActiveIndex] = useState(0);
+    const selected = locations.find((location) => String(location.id) === String(value));
+    const filtered = useMemo(() => {
+        const needle = normalizeSearch(query);
+        if (!needle) return locations.slice(0, 8);
+        return locations.filter((location) => normalizeSearch(formatLocation(location)).includes(needle)).slice(0, 8);
+    }, [locations, query]);
+
+    const inputValue = open || !selected ? query : formatLocation(selected);
+
+    const choose = (location) => {
+        onChange(String(location.id));
+        setQuery(formatLocation(location));
+        setOpen(false);
+        setActiveIndex(0);
+    };
+
+    const handleKeyDown = (event) => {
+        if (event.key === "ArrowDown") {
+            event.preventDefault();
+            setOpen(true);
+            setActiveIndex((index) => Math.min(index + 1, Math.max(filtered.length - 1, 0)));
+        } else if (event.key === "ArrowUp") {
+            event.preventDefault();
+            setOpen(true);
+            setActiveIndex((index) => Math.max(index - 1, 0));
+        } else if (event.key === "Enter" && open && filtered[activeIndex]) {
+            event.preventDefault();
+            choose(filtered[activeIndex]);
+        } else if (event.key === "Escape") {
+            setOpen(false);
+            setQuery(selected ? formatLocation(selected) : "");
+        }
+    };
+
+    return <div className="booking-location">
+        <label htmlFor={id}>{label}</label>
+        <div className="booking-location__control">
+            <input
+                id={id}
+                type="search"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={open && !disabled}
+                aria-controls={`${id}-options`}
+                aria-activedescendant={open && filtered[activeIndex] ? `${id}-option-${filtered[activeIndex].id}` : undefined}
+                aria-label={label}
+                autoComplete="off"
+                disabled={disabled}
+                placeholder={placeholder}
+                value={inputValue}
+                onFocus={() => {
+                    if (!disabled) {
+                        setQuery("");
+                        setOpen(true);
+                    }
+                }}
+                onBlur={(event) => {
+                    if (!event.currentTarget.parentElement.contains(event.relatedTarget)) {
+                        setOpen(false);
+                        setQuery(selected ? formatLocation(selected) : "");
+                    }
+                }}
+                onChange={(event) => {
+                    setQuery(event.target.value);
+                    setActiveIndex(0);
+                    setOpen(true);
+                    if (selected && normalizeSearch(formatLocation(selected)) !== normalizeSearch(event.target.value)) onChange("");
+                }}
+                onKeyDown={handleKeyDown}
+            />
+            {open && !disabled && <div className="booking-location__options" id={`${id}-options`} role="listbox" aria-label={label}>
+                {filtered.length ? filtered.map((location, index) => <button
+                    id={`${id}-option-${location.id}`}
+                    type="button"
+                    role="option"
+                    aria-selected={String(location.id) === String(value)}
+                    className={index === activeIndex ? "is-active" : ""}
+                    key={location.id}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => choose(location)}
+                >{formatLocation(location)}</button>) : <p role="status">Sin ubicaciones que coincidan</p>}
+            </div>}
+        </div>
+    </div>;
+}
+
 function BookingSearch() {
     const { translations:t } = useApp();
     const { locations = [] } = useAppData();
@@ -51,8 +149,8 @@ function BookingSearch() {
         </div>
 
         <form className="booking-search__form" onSubmit={submit}>
-            <label className="booking-field booking-field--location"><span>{t.booking.pickupLocation}</span><select value={pickupLocation} onChange={(e)=>setPickupLocation(e.target.value)}><option value="">{locationOptions.length ? t.booking.selectLocation : "No hay sedes activas configuradas"}</option>{locationOptions.map((location)=><option key={location.id} value={String(location.id)}>{[location.name, location.city, location.region, location.countryCode].filter(Boolean).join(" · ")}</option>)}</select></label>
-            <label className="booking-field booking-field--location"><span>{t.booking.returnLocation}</span><select value={sameLocation ? pickupLocation : returnLocation} disabled={sameLocation} onChange={(e)=>setReturnLocation(e.target.value)}><option value="">{t.booking.selectLocation}</option><option value={pickupLocation}>{t.booking.sameLocation}</option>{locationOptions.map((location)=><option key={location.id} value={String(location.id)}>{[location.name, location.city, location.region, location.countryCode].filter(Boolean).join(" · ")}</option>)}</select></label>
+            <LocationCombobox id="pickup-location" label={t.booking.pickupLocation} locations={locationOptions} value={pickupLocation} onChange={setPickupLocation} placeholder={locationOptions.length ? t.booking.selectLocation : "No hay sedes activas configuradas"} />
+            <LocationCombobox id="return-location" label={t.booking.returnLocation} locations={locationOptions} value={sameLocation ? pickupLocation : returnLocation} onChange={setReturnLocation} disabled={sameLocation} placeholder={t.booking.selectLocation} />
             <label className="booking-field"><span>{t.booking.pickupDate}</span><input type="date" value={pickupDate} onChange={(e)=>setPickupDate(e.target.value)} /></label>
             <label className="booking-field"><span>{t.booking.returnDate}</span><input type="date" value={returnDate} onChange={(e)=>setReturnDate(e.target.value)} /></label>
             <button className="booking-search__button" type="submit">{t.booking.search}<span>→</span></button>

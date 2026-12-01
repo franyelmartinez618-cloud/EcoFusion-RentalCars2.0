@@ -63,7 +63,6 @@ export default function Navbar() {
     const links = [
         ["/", t.nav.home],
         ["/vehicles", t.nav.vehicles],
-        ["/how-it-works", t.nav.howItWorks],
         ["/about", t.nav.about],
         ["/contact", t.nav.contact],
     ];

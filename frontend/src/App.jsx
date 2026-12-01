@@ -1,7 +1,6 @@
 import Home from "./pages/Home/Home";
 import Vehicles from "./pages/Vehicles/Vehicles";
 import VehicleDetails from "./pages/VehicleDetails/VehicleDetails";
-import HowItWorks from "./pages/HowItWorks/HowItWorks";
 import About from "./pages/About/About";
 import Contact from "./pages/Contact/Contact";
 import SignIn from "./pages/SignIn/SignIn";
@@ -23,7 +22,7 @@ import "./styles/compact-layout.css";
 import "./styles/typography.css";
 import "./styles/responsive-polish.css";
 
-const ADMIN_PORTAL_URL = "https://ecofusion-rentals-admin.ecofusionrentalcars.workers.dev/";
+const ADMIN_PORTAL_URL = "https://frankey-rentals-admin.frankeyrcs.workers.dev/";
 
 
 class AppErrorBoundary extends Component {
@@ -79,7 +78,6 @@ function RouterView() {
     if (path === "/") return <Home />;
     if (path === "/vehicles") return <Vehicles />;
     if (/^\/vehicles\/[^/]+$/.test(path)) return <VehicleDetails path={path} />;
-    if (path === "/how-it-works") return <HowItWorks />;
     if (path === "/about") return <About />;
     if (path === "/contact") return <Contact />;
     if (path === "/sign-in") return <SignIn />;

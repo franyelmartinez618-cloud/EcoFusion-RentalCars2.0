@@ -1,5 +1,5 @@
 import { initializeApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider, setPersistence, browserSessionPersistence } from "firebase/auth";
+import { initializeAuth, GoogleAuthProvider, browserLocalPersistence, browserPopupRedirectResolver } from "firebase/auth";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
 
 const required = [
@@ -27,9 +27,12 @@ if (firebaseConfigured) {
         messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
         appId: import.meta.env.VITE_FIREBASE_APP_ID,
     });
-    auth = getAuth(app);
-    // Keep authentication for the current tab only; closing the tab clears the Firebase identity so incomplete onboarding cannot linger.
-    setPersistence(auth, browserSessionPersistence).catch(() => {});
+    // Keep the Firebase identity between browser restarts. The backend still
+    // validates every request and stores its session in an HTTP-only cookie.
+    auth = initializeAuth(app, {
+        persistence: browserLocalPersistence,
+        popupRedirectResolver: browserPopupRedirectResolver,
+    });
     googleProvider = new GoogleAuthProvider();
     googleProvider.setCustomParameters({ prompt: "select_account" });
     const recaptchaSiteKey = import.meta.env.VITE_FIREBASE_RECAPTCHA_SITE_KEY?.trim();

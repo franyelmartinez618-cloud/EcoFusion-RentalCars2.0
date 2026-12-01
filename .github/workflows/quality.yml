@@ -52,18 +52,18 @@ jobs:
           src/utils/vehicleImage.js
           src/components/Navbar/Navbar.jsx
           src/components/BookingSearch/BookingSearch.jsx
+          src/pages/Home/Home.jsx
           src/pages/Booking/Booking.jsx
           src/components/Footer/Footer.jsx
           src/pages/Admin/AdminLogin.jsx
           src/pages/About/About.jsx
           src/pages/Contact/Contact.jsx
-          src/pages/Home/Home.jsx
-          src/pages/HowItWorks/HowItWorks.jsx
           src/pages/Legal/LegalPage.jsx
           src/pages/Vehicles/Vehicles.jsx
           src/pages/VehicleDetails/VehicleDetails.jsx
           src/admin-entry.jsx
           src/services/api.js
+          src/services/firebase.js
           src/services/identity.js
       - name: Build production bundle
         working-directory: frontend
@@ -106,7 +106,7 @@ jobs:
   deploy-public:
     name: Deploy existing public Worker
     needs: [frontend, backend]
-    if: false # Legacy deployment disabled; this job targeted the old Cloudflare account.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -142,8 +142,50 @@ jobs:
       - name: Deploy to the existing Cloudflare Worker
         working-directory: frontend
         env:
-          CLOUDFLARE_ACCOUNT_ID: dc7207d12ae809aea759c3fe7bc03de2
+          CLOUDFLARE_ACCOUNT_ID: e0c236672e07a8fa21c59434853d466c
         run: npx wrangler deploy --config wrangler.jsonc
+
+  deploy-admin:
+    name: Deploy existing administrator Worker
+    needs: [frontend, backend]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Build administrator app
+        working-directory: frontend
+        run: npm run build:admin
+      - name: Normalize Cloudflare token without displaying it
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | tr -d '\r\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+          case "${token,,}" in bearer\ *) token="${token#* }" ;; esac
+          case "$token" in
+            \"*\") token="${token:1:${#token}-2}" ;;
+            \'*\') token="${token:1:${#token}-2}" ;;
+          esac
+          if [ -z "$token" ]; then
+            echo "::error::Missing repository secret CLOUDFLARE_API_TOKEN; the existing administrator Worker was not changed."
+            exit 1
+          fi
+          echo "::add-mask::$token"
+          printf 'CLOUDFLARE_API_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
+      - name: Deploy to the existing administrator Worker
+        working-directory: frontend
+        env:
+          CLOUDFLARE_ACCOUNT_ID: e0c236672e07a8fa21c59434853d466c
+        run: npx wrangler deploy --config wrangler.admin.jsonc
 
   deploy-frankey:
     name: One-time Frankey Cloudflare account bootstrap
