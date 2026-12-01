@@ -941,6 +941,7 @@ def ensure_california_service_areas():
         ("CA-ANA", "Anaheim service area", "Anaheim"),
         ("CA-SB", "Santa Barbara service area", "Santa Barbara"),
         ("CA-PS", "Palm Springs service area", "Palm Springs"),
+    ]
     # Every California county is available as a searchable service area.
     # The exact pickup point is confirmed after booking.
     california_counties = [
@@ -1007,7 +1008,6 @@ def ensure_california_service_areas():
         slug = "-".join(county.upper().split())
         label = f"{county} County"
         service_areas.append((f"CA-COUNTY-{slug}", f"{label} service area", label))
-    ]
     with SessionLocal() as session:
         existing = {row.code for row in session.query(Location.code).all()}
         for code, name, city in service_areas:
