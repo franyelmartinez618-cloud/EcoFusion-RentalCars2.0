@@ -23,9 +23,16 @@ jobs:
           check_page() {
             local path="$1"
             local code
-            code="$(curl --retry 3 --retry-delay 2 --retry-all-errors -sS -o "$tmp/body" -w '%{http_code}' "$base$path")"
+            code="$(curl --retry 3 --retry-delay 2 --retry-all-errors -sS -D "$tmp/headers" -o "$tmp/body" -w '%{http_code}' "$base$path")"
             echo "$path -> HTTP $code"
-            test "$code" = "200"
+            if [ "$code" != "200" ]; then
+              echo "Response headers:"
+              grep -iE '^(server|cf-ray|content-type|location|retry-after):' "$tmp/headers" || true
+              echo "Response body (first 600 bytes):"
+              head -c 600 "$tmp/body" || true
+              echo
+              return 1
+            fi
           }
           check_page "/"
           check_page "/sign-in"
