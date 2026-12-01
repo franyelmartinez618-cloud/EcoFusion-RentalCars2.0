@@ -2,12 +2,14 @@ import { useState } from "react";
 import PageShell from "../../components/PageShell/PageShell";
 import { apiClient } from "../../services/api";
 import { useApp } from "../../context/AppContext";
+import { useAppData } from "../../context/AppDataContext";
 import "../SimplePages.css";
 import "./Contact.css";
 
 // Give visitors working call and WhatsApp routes instead of a form that only copied text.
 function Contact() {
     const { translations: t, language } = useApp();
+    const { content } = useAppData();
     const [form, setForm] = useState({ name: "", email: "", phone: "", message: "", website: "" });
     const [formState, setFormState] = useState("idle");
     const [sending, setSending] = useState(false);
@@ -38,6 +40,16 @@ function Contact() {
         whatsapp: "Message on WhatsApp",
         privacy: "For your security, do not send passwords, sign-in codes or full card details over WhatsApp.",
     };
+
+    const savedCopy = content.copy?.[language] || {};
+    copy.eyebrow = savedCopy.contactEyebrow || copy.eyebrow;
+    copy.title = savedCopy.contactTitle || copy.title;
+    copy.description = savedCopy.contactDescription || copy.description;
+    copy.sectionTitle = savedCopy.contactSectionTitle || copy.sectionTitle;
+    copy.sectionText = savedCopy.contactSectionText || copy.sectionText;
+    copy.primaryText = savedCopy.contactPrimaryText || copy.primaryText;
+    copy.alternativeText = savedCopy.contactAlternativeText || copy.alternativeText;
+    copy.privacy = savedCopy.contactPrivacy || copy.privacy;
 
     // Both published numbers offer direct dialing and a pre-filled WhatsApp conversation.
     const channels = [
