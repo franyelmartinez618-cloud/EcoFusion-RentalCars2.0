@@ -1,4 +1,6 @@
+import { useState } from "react";
 import PageShell from "../../components/PageShell/PageShell";
+import { apiClient } from "../../services/api";
 import { useApp } from "../../context/AppContext";
 import "../SimplePages.css";
 import "./Contact.css";
@@ -6,6 +8,9 @@ import "./Contact.css";
 // Give visitors working call and WhatsApp routes instead of a form that only copied text.
 function Contact() {
     const { translations: t, language } = useApp();
+    const [form, setForm] = useState({ name: "", email: "", phone: "", message: "", website: "" });
+    const [formState, setFormState] = useState("idle");
+    const [sending, setSending] = useState(false);
     const copy = language === "es" ? {
         eyebrow: "CONTACTO DIRECTO",
         title: "Habla con Frankey RentalsCars",
@@ -87,6 +92,30 @@ function Contact() {
                         <span aria-hidden="true">ⓘ</span>
                         {copy.privacy}
                     </p>
+
+                    <form className="contact-inquiry-form" onSubmit={async (event) => {
+                        event.preventDefault();
+                        setSending(true);
+                        setFormState("idle");
+                        try {
+                            await apiClient.submitContactInquiry(form);
+                            setForm({ name: "", email: "", phone: "", message: "", website: "" });
+                            setFormState("sent");
+                        } catch (error) {
+                            setFormState(error.status === 429 ? "limited" : "error");
+                        } finally {
+                            setSending(false);
+                        }
+                    }}>
+                        <h2>{language === "es" ? "Envíanos una consulta" : "Send us a question"}</h2>
+                        <label>{language === "es" ? "Nombre" : "Name"}<input required minLength={2} maxLength={160} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+                        <label>{language === "es" ? "Correo electrónico" : "Email"}<input type="email" maxLength={254} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
+                        <label>{language === "es" ? "Teléfono (opcional)" : "Phone (optional)"}<input type="tel" maxLength={40} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></label>
+                        <label>{language === "es" ? "Mensaje" : "Message"}<textarea required minLength={10} maxLength={2000} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} /></label>
+                        <label className="contact-inquiry-form__website" aria-hidden="true">Website<input tabIndex={-1} autoComplete="off" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} /></label>
+                        <button type="submit" disabled={sending}>{sending ? (language === "es" ? "Enviando…" : "Sending…") : (language === "es" ? "Enviar consulta" : "Send inquiry")}</button>
+                        {formState !== "idle" && <p role="status">{formState === "sent" ? (language === "es" ? "Recibimos tu consulta. Te contactaremos pronto." : "Your inquiry was received. We will be in touch soon.") : formState === "limited" ? (language === "es" ? "Espera un momento antes de volver a intentarlo." : "Please wait before trying again.") : (language === "es" ? "No pudimos enviar la consulta. Inténtalo de nuevo." : "We could not send your inquiry. Please try again.")}</p>}
+                    </form>
                 </div>
             </section>
         </PageShell>
