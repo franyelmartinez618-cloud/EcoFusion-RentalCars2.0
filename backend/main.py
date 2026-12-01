@@ -1354,6 +1354,10 @@ class AdminRecoveryPayload(BaseModel):
     new_password: str = Field(min_length=14, max_length=128)
 
 
+class ReservationStatusPatch(BaseModel):
+    status: Literal["PENDING", "CONFIRMED", "REJECTED", "CANCELLED", "ACTIVE", "COMPLETED"]
+
+
 class VehicleIn(BaseModel):
     name: str = Field(
         min_length=2,
@@ -3421,6 +3425,69 @@ def admin_reservations(
 
 
 # ============================================================
+
+# ============================================================
+# ADMIN: RESERVATION STATUS
+# ============================================================
+
+@app.patch("/api/v1/admin/reservations/{reservation_id}")
+def update_admin_reservation_status(
+    reservation_id: str,
+    payload: ReservationStatusPatch,
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    sess, u = require_auth(request, s, "admin")
+    require_csrf(request, sess)
+
+    reservation = (
+        s.query(Reservation)
+        .filter(Reservation.public_id == reservation_id)
+        .with_for_update()
+        .first()
+    )
+    if not reservation:
+        raise HTTPException(404, "Reservation not found")
+
+    allowed_transitions = {
+        "PENDING": {"CONFIRMED", "REJECTED", "CANCELLED"},
+        "CONFIRMED": {"ACTIVE", "CANCELLED"},
+        "ACTIVE": {"COMPLETED"},
+    }
+    target = payload.status
+    if target == reservation.status:
+        return {"ok": True, "id": reservation.public_id, "status": reservation.status}
+    if target not in allowed_transitions.get(reservation.status, set()):
+        raise HTTPException(409, "Reservation status transition is not allowed")
+
+    if target in {"CONFIRMED", "ACTIVE"}:
+        vehicle = (
+            s.query(Vehicle)
+            .filter(Vehicle.id == reservation.vehicle_id)
+            .with_for_update()
+            .first()
+        )
+        if not vehicle or vehicle.status != "ACTIVE":
+            raise HTTPException(409, "Vehicle is not available for confirmation")
+        clash = (
+            s.query(Reservation)
+            .filter(
+                Reservation.vehicle_id == reservation.vehicle_id,
+                Reservation.id != reservation.id,
+                Reservation.status.in_(["PENDING", "CONFIRMED", "ACTIVE"]),
+                Reservation.pickup_at < reservation.return_at,
+                Reservation.return_at > reservation.pickup_at,
+            )
+            .first()
+        )
+        if clash:
+            raise HTTPException(409, "Vehicle has another overlapping reservation")
+
+    previous_status = reservation.status
+    reservation.status = target
+    audit(s, request, u.id, "update", "reservations", reservation.id)
+    s.commit()
+    return {"ok": True, "id": reservation.public_id, "previousStatus": previous_status, "status": reservation.status}
 # ADMIN: PAYMENTS
 # ============================================================
 
