@@ -1,5 +1,5 @@
 -- EcoFusion RentalCars - production schema v3
--- 29 functional tables. MySQL 8 / Railway MySQL.
+-- 30 functional tables. MySQL 8 / Railway MySQL.
 -- Clean database for EcoFusion RentalCars (California, USA).
 
 SET NAMES utf8mb4;
@@ -477,6 +477,14 @@ CREATE TABLE IF NOT EXISTS vehicle_maintenance (
   PRIMARY KEY (id),
   KEY idx_vehicle_maintenance_vehicle_status_dates (vehicle_id, status, start_at, end_at),
   CONSTRAINT fk_vehicle_maintenance_vehicle FOREIGN KEY (vehicle_id) REFERENCES vehicles(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS site_configuration (
+  id INT UNSIGNED NOT NULL,
+  content_json JSON NOT NULL,
+  settings_json JSON NOT NULL,
+  updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS audit_logs (
