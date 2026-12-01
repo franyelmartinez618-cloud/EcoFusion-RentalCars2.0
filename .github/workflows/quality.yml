@@ -177,8 +177,8 @@ jobs:
           deploy_status=$?
           set -e
 
-          claim_url="$(grep -oE 'https://dash\\.cloudflare\\.com/claim-preview\\?claimToken=[^[:space:]]+' /tmp/frankey-wrangler.log | tail -n 1 || true)"
-          worker_url="$(grep -oE 'https://[^[:space:]]+\\.workers\\.dev' /tmp/frankey-wrangler.log | tail -n 1 || true)"
+          claim_url="$(grep -oE 'https://dash\.cloudflare\.com/claim-preview\\?claimToken=[^[:space:]]+' /tmp/frankey-wrangler.log | tail -n 1 || true)"
+          worker_url="$(grep -oE 'https://[^[:space:]]+\.workers\.dev' /tmp/frankey-wrangler.log | tail -n 1 || true)"
 
           if [ -n "$claim_url" ]; then
             echo "::add-mask::$claim_url"
@@ -194,9 +194,7 @@ jobs:
           -----END PUBLIC KEY-----
           PUBLIC_KEY
             printf '%s' "$claim_url" > /tmp/frankey-claim.txt
-            openssl pkeyutl -encrypt -pubin -inkey /tmp/frankey-claim-public.pem \\
-              -in /tmp/frankey-claim.txt -out /tmp/frankey-claim.enc \\
-              -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256
+            openssl pkeyutl -encrypt -pubin -inkey /tmp/frankey-claim-public.pem -in /tmp/frankey-claim.txt -out /tmp/frankey-claim.enc -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256
             claim_cipher="$(base64 -w0 /tmp/frankey-claim.enc)"
             echo "CLAIM_CIPHERTEXT_BASE64:$claim_cipher"
           fi
@@ -206,7 +204,7 @@ jobs:
             echo "Worker preview: $worker_url" >> "$GITHUB_STEP_SUMMARY"
           fi
 
-          sed -E 's#https://dash\\.cloudflare\\.com/claim-preview\\?claimToken=[^[:space:]]+#CLAIM_URL_REDACTED#g' /tmp/frankey-wrangler.log
+          sed -E 's#https://dash\.cloudflare\.com/claim-preview\\?claimToken=[^[:space:]]+#CLAIM_URL_REDACTED#g' /tmp/frankey-wrangler.log
           if [ "$deploy_status" -ne 0 ]; then
             exit "$deploy_status"
           fi
