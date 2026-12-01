@@ -11,6 +11,7 @@ from main import (
     MaintenanceStatusPatch,
     ReservationStatusPatch,
     app,
+    validate_localized_site_copy,
     hash_admin_secret,
     square_checkout_idempotency_key,
     verify_admin_secret,
@@ -85,6 +86,17 @@ class AdminCredentialSecurityTests(unittest.TestCase):
             MaintenanceCreate(vehicle_id=0, start_at="2026-12-10T09:00:00", end_at="2026-12-10T12:00:00", reason="ok")
         with self.assertRaises(ValidationError):
             MaintenanceStatusPatch(status="DONE")
+
+    def test_localized_site_copy_allows_supported_languages_and_limits_text(self):
+        validated = validate_localized_site_copy({"es": {"aboutTitle": "  Nuestra flota  "}, "en": {"contactTitle": "Contact us"}})
+        self.assertEqual(validated["es"]["aboutTitle"], "Nuestra flota")
+        self.assertEqual(validated["en"]["contactTitle"], "Contact us")
+        with self.assertRaises(Exception):
+            validate_localized_site_copy({"fr": {"aboutTitle": "Bonjour"}})
+        with self.assertRaises(Exception):
+            validate_localized_site_copy({"es": {"unapprovedField": "No"}})
+        with self.assertRaises(Exception):
+            validate_localized_site_copy({"en": {"heroDescription": "x" * 2001}})
 
     def test_admin_reservation_status_accepts_supported_values_only(self):
         for status in ("PENDING", "CONFIRMED", "REJECTED", "CANCELLED", "ACTIVE", "COMPLETED"):
