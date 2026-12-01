@@ -7,6 +7,8 @@ from main import (
     ContactInquiryCreate,
     ContactInquiryStatusPatch,
     ReservationIn,
+    MaintenanceCreate,
+    MaintenanceStatusPatch,
     ReservationStatusPatch,
     app,
     hash_admin_secret,
@@ -69,6 +71,20 @@ class AdminCredentialSecurityTests(unittest.TestCase):
             ContactInquiryCreate(name="A", message="short")
         with self.assertRaises(ValidationError):
             ContactInquiryStatusPatch(status="DONE")
+
+    def test_maintenance_payload_validates_schedule_and_cancellable_status(self):
+        maintenance = MaintenanceCreate(
+            vehicle_id=7,
+            start_at="2026-12-10T09:00:00",
+            end_at="2026-12-10T12:00:00",
+            reason="Scheduled service",
+        )
+        self.assertEqual(maintenance.vehicle_id, 7)
+        self.assertEqual(MaintenanceStatusPatch(status="CANCELLED").status, "CANCELLED")
+        with self.assertRaises(ValidationError):
+            MaintenanceCreate(vehicle_id=0, start_at="2026-12-10T09:00:00", end_at="2026-12-10T12:00:00", reason="ok")
+        with self.assertRaises(ValidationError):
+            MaintenanceStatusPatch(status="DONE")
 
     def test_admin_reservation_status_accepts_supported_values_only(self):
         for status in ("PENDING", "CONFIRMED", "REJECTED", "CANCELLED", "ACTIVE", "COMPLETED"):
