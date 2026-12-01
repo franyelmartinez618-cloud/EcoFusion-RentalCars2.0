@@ -2339,6 +2339,30 @@ def list_locations(s: DBSession = Depends(db)):
     ]
 
 
+@app.get("/api/v1/admin/vehicles")
+def admin_list_vehicles(request: Request, s: DBSession = Depends(db)):
+    require_auth(request, s, "admin")
+    rows = s.query(Vehicle).order_by(Vehicle.id.desc()).all()
+    return [{
+        "id": v.id,
+        "publicId": v.public_id,
+        "name": v.name,
+        "slug": v.slug,
+        "category": v.category,
+        "transmission": v.transmission,
+        "fuel": v.fuel,
+        "seats": v.seats,
+        "pricePerDay": float(v.price_per_day),
+        "location": v.location,
+        "status": v.status,
+        "imageUrl": v.image_url,
+        "metadata": v.metadata_json or {},
+        "year": (v.metadata_json or {}).get("year"),
+        "color": (v.metadata_json or {}).get("color", ""),
+        "luggage": (v.metadata_json or {}).get("luggage"),
+    } for v in rows]
+
+
 @app.post("/api/v1/admin/vehicles")
 def create_vehicle(
     payload: VehicleIn,
