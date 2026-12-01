@@ -100,6 +100,14 @@ function ContentManager({ t, app, flash, language }) {
         ["aboutMissionDescription", language === "es" ? "Descripción de misión" : "Mission description", true],
         ["aboutPromiseTitle", language === "es" ? "Título de propuesta" : "Promise title", false],
         ["aboutPromiseDescription", language === "es" ? "Descripción de propuesta" : "Promise description", true],
+        ["contactEyebrow", language === "es" ? "Etiqueta de contacto" : "Contact eyebrow", false],
+        ["contactTitle", language === "es" ? "Título de contacto" : "Contact title", false],
+        ["contactDescription", language === "es" ? "Descripción de contacto" : "Contact description", true],
+        ["contactSectionTitle", language === "es" ? "Título de sección de contacto" : "Contact section title", false],
+        ["contactSectionText", language === "es" ? "Descripción de sección de contacto" : "Contact section description", true],
+        ["contactPrimaryText", language === "es" ? "Texto de línea principal" : "Main line text", true],
+        ["contactAlternativeText", language === "es" ? "Texto de línea alternativa" : "Alternate line text", true],
+        ["contactPrivacy", language === "es" ? "Aviso de privacidad de contacto" : "Contact privacy notice", true],
     ];
     const save = async () => {
         const patch = { ...row };
