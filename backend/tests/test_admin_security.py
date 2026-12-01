@@ -4,6 +4,8 @@ from pydantic import ValidationError
 from main import (
     AdminLoginPayload,
     AdminRecoveryPayload,
+    ContactInquiryCreate,
+    ContactInquiryStatusPatch,
     ReservationIn,
     ReservationStatusPatch,
     app,
@@ -58,6 +60,15 @@ class AdminCredentialSecurityTests(unittest.TestCase):
             AdminLoginPayload(username="bad username", password="A" * 20)
         with self.assertRaises(ValidationError):
             AdminLoginPayload(username="operator", password="short")
+
+    def test_contact_inquiry_validates_content_and_status(self):
+        inquiry = ContactInquiryCreate(name="Customer Name", email="customer@example.com", message="Please call me about a rental.")
+        self.assertEqual(inquiry.name, "Customer Name")
+        self.assertEqual(ContactInquiryStatusPatch(status="RESOLVED").status, "RESOLVED")
+        with self.assertRaises(ValidationError):
+            ContactInquiryCreate(name="A", message="short")
+        with self.assertRaises(ValidationError):
+            ContactInquiryStatusPatch(status="DONE")
 
     def test_admin_reservation_status_accepts_supported_values_only(self):
         for status in ("PENDING", "CONFIRMED", "REJECTED", "CANCELLED", "ACTIVE", "COMPLETED"):
