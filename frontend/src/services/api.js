@@ -65,6 +65,7 @@ export const apiClient = {
   identityStart: () => api("/account/identity/start", { method: "POST", body: JSON.stringify({}) }),
   adminVehicles: () => api("/vehicles"),
   adminReservations: () => api("/admin/reservations"),
+  adminUpdateReservation: (id, status) => api(`/admin/reservations/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) }),
   adminPayments: () => api("/admin/payments"),
   adminCustomers: () => api("/admin/customers"),
   adminInvoices: () => api("/admin/invoices"),
