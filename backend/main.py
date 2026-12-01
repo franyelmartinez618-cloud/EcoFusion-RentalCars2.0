@@ -925,7 +925,7 @@ _ADMIN_DUMMY_HASH = hash_admin_secret("FRANKEY-invalid-admin-credential-dummy-va
 
 
 def enforce_contact_ip_rate_limit(request: Request) -> None:
-    ip = request.client.host if request.client else "unknown"
+    ip = (request.headers.get("CF-Connecting-IP") or (request.client.host if request.client else "unknown"))[:64]
     current = time.monotonic()
     with _CONTACT_IP_LOCK:
         attempts = [stamp for stamp in _CONTACT_IP_ATTEMPTS.get(ip, []) if current - stamp < _CONTACT_IP_WINDOW_SECONDS]
@@ -941,7 +941,7 @@ def enforce_contact_ip_rate_limit(request: Request) -> None:
 
 
 def enforce_admin_ip_rate_limit(request: Request) -> None:
-    ip = request.client.host if request.client else "unknown"
+    ip = (request.headers.get("CF-Connecting-IP") or (request.client.host if request.client else "unknown"))[:64]
     current = time.monotonic()
     with _ADMIN_IP_LOCK:
         attempts = [stamp for stamp in _ADMIN_IP_ATTEMPTS.get(ip, []) if current - stamp < _ADMIN_IP_WINDOW_SECONDS]
@@ -1480,7 +1480,11 @@ def create_contact_inquiry(payload: ContactInquiryCreate, request: Request, s: D
         raise HTTPException(422, "Provide an email address or phone number")
     if email and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
         raise HTTPException(422, "Enter a valid email address")
-    row = ContactInquiry(public_id=f"INQ-{uuid.uuid4().hex[:12].upper()}", name=payload.name.strip(), email=email, phone=phone, message=payload.message.strip(), status="PENDING")
+    name = payload.name.strip()
+    message = payload.message.strip()
+    if len(name) < 2 or len(message) < 10:
+        raise HTTPException(422, "Name and message are required")
+    row = ContactInquiry(public_id=f"INQ-{uuid.uuid4().hex[:12].upper()}", name=name, email=email, phone=phone, message=message, status="PENDING")
     s.add(row)
     s.commit()
     return {"ok": True, "id": row.public_id, "status": row.status}
