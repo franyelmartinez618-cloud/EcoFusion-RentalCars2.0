@@ -104,7 +104,7 @@ function LocationCombobox({ id, label, locations, value, onChange, disabled, pla
 }
 
 function BookingSearch() {
-    const { translations:t } = useApp();
+    const { translations:t, language } = useApp();
     const { locations = [] } = useAppData();
     const { showToast } = useToast();
     const [sameLocation, setSameLocation] = useState(true);
@@ -112,6 +112,8 @@ function BookingSearch() {
     const [returnLocation, setReturnLocation] = useState("");
     const [pickupDate, setPickupDate] = useState("");
     const [returnDate, setReturnDate] = useState("");
+    const [pickupTime, setPickupTime] = useState("10:00");
+    const [returnTime, setReturnTime] = useState("10:00");
 
     const locationOptions = useMemo(() => locations.filter((location) => location && location.id && location.name), [locations]);
 
@@ -121,11 +123,11 @@ function BookingSearch() {
             showToast("No hay puntos de recogida activos configurados. Contacta al administrador.", "error");
             return;
         }
-        if (!pickupLocation || (!sameLocation && !returnLocation) || !pickupDate || !returnDate) {
+        if (!pickupLocation || (!sameLocation && !returnLocation) || !pickupDate || !returnDate || !pickupTime || !returnTime) {
             showToast(t.homeUi.bookingInvalid, "error");
             return;
         }
-        if (new Date(returnDate) <= new Date(pickupDate)) {
+        if (`${returnDate}T${returnTime}` <= `${pickupDate}T${pickupTime}`) {
             showToast(t.homeUi.bookingDateError, "error");
             return;
         }
@@ -138,6 +140,8 @@ function BookingSearch() {
             returnLocationName: selectedReturn?.name || "",
             pickupDate,
             returnDate,
+            pickupTime,
+            returnTime,
         };
         sessionStorage.setItem("ecofusion-booking-search", JSON.stringify(search));
         navigate("/vehicles");
@@ -152,7 +156,9 @@ function BookingSearch() {
             <LocationCombobox id="pickup-location" label={t.booking.pickupLocation} locations={locationOptions} value={pickupLocation} onChange={setPickupLocation} placeholder={locationOptions.length ? t.booking.selectLocation : "No hay sedes activas configuradas"} />
             <LocationCombobox id="return-location" label={t.booking.returnLocation} locations={locationOptions} value={sameLocation ? pickupLocation : returnLocation} onChange={setReturnLocation} disabled={sameLocation} placeholder={t.booking.selectLocation} />
             <label className="booking-field"><span>{t.booking.pickupDate}</span><input type="date" value={pickupDate} onChange={(e)=>setPickupDate(e.target.value)} /></label>
-            <label className="booking-field"><span>{t.booking.returnDate}</span><input type="date" value={returnDate} onChange={(e)=>setReturnDate(e.target.value)} /></label>
+            <label className="booking-field"><span>{t.booking.returnDate}</span><input type="date" min={pickupDate || undefined} value={returnDate} onChange={(e)=>setReturnDate(e.target.value)} required /></label>
+            <label className="booking-field"><span>{language === "es" ? "Hora de recogida" : "Pickup time"}</span><input type="time" value={pickupTime} onChange={(e)=>setPickupTime(e.target.value)} required /></label>
+            <label className="booking-field"><span>{language === "es" ? "Hora de devolución" : "Return time"}</span><input type="time" value={returnTime} onChange={(e)=>setReturnTime(e.target.value)} required /></label>
             <button className="booking-search__button" type="submit">{t.booking.search}<span>→</span></button>
         </form>
 
