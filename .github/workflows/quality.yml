@@ -146,9 +146,9 @@ jobs:
         run: npx wrangler deploy --config wrangler.jsonc
 
   deploy-frankey:
-    name: Deploy Frankey to a new claimable Cloudflare account
+    name: One-time Frankey Cloudflare account bootstrap
     needs: [frontend, backend]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: false # Bootstrap completed; do not create another temporary account on future pushes.
     runs-on: ubuntu-latest
     permissions:
       contents: read
