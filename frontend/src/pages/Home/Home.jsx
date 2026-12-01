@@ -8,8 +8,9 @@ import { Link } from "../../utils/router";
 import "./Home.css";
 
 function Home() {
-    const { translations: t } = useApp();
-    const { vehicles } = useAppData();
+    const { translations: t, language } = useApp();
+    const { vehicles, content } = useAppData();
+    const copy = content.copy?.[language] || {};
     const featured = vehicles.slice(0, 3);
 
     return (
@@ -23,9 +24,9 @@ function Home() {
                 <section className="home-hero">
                     <div className="container home-hero__grid">
                         <div className="home-hero__copy">
-                            <span className="home-kicker">{t.hero.eyebrow}</span>
-                            <h1>{t.hero.title}</h1>
-                            <p>{t.hero.description}</p>
+                            <span className="home-kicker">{copy.heroEyebrow || t.hero.eyebrow}</span>
+                            <h1>{copy.heroTitle || t.hero.title}</h1>
+                            <p>{copy.heroDescription || t.hero.description}</p>
                             <div className="home-hero__actions">
                                 <Link className="button button--primary" to="/vehicles">{t.hero.primaryAction}<span>→</span></Link>
                             </div>
