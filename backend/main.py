@@ -866,6 +866,20 @@ class AuditLog(Base):
 
 
 # ============================================================
+
+class ContactInquiry(Base):
+    __tablename__ = "contact_inquiries"
+
+    id: Mapped[int] = mapped_column(DB_BIGINT, primary_key=True, autoincrement=True)
+    public_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(160))
+    email: Mapped[str] = mapped_column(String(254), default="")
+    phone: Mapped[str] = mapped_column(String(40), default="")
+    message: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(30), default="PENDING", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
+
+
 # DEDICATED ADMIN CREDENTIAL SECURITY
 # ============================================================
 
@@ -875,6 +889,10 @@ _ADMIN_IP_MAX_ATTEMPTS = 20
 _ADMIN_IP_ATTEMPTS: dict[str, list[float]] = {}
 _ADMIN_IP_LOCK = threading.Lock()
 _ADMIN_BOOTSTRAP_LOCK = threading.Lock()
+_CONTACT_IP_WINDOW_SECONDS = 15 * 60
+_CONTACT_IP_MAX_ATTEMPTS = 8
+_CONTACT_IP_ATTEMPTS: dict[str, list[float]] = {}
+_CONTACT_IP_LOCK = threading.Lock()
 
 
 def hash_admin_secret(secret: str) -> str:
@@ -904,6 +922,22 @@ def verify_admin_secret(secret: str, encoded: str) -> bool:
 
 # Equal-work hash for unknown usernames/recovery attempts, to reduce timing leaks.
 _ADMIN_DUMMY_HASH = hash_admin_secret("FRANKEY-invalid-admin-credential-dummy-value")
+
+
+def enforce_contact_ip_rate_limit(request: Request) -> None:
+    ip = request.client.host if request.client else "unknown"
+    current = time.monotonic()
+    with _CONTACT_IP_LOCK:
+        attempts = [stamp for stamp in _CONTACT_IP_ATTEMPTS.get(ip, []) if current - stamp < _CONTACT_IP_WINDOW_SECONDS]
+        if len(attempts) >= _CONTACT_IP_MAX_ATTEMPTS:
+            _CONTACT_IP_ATTEMPTS[ip] = attempts
+            raise HTTPException(429, "Demasiadas consultas. Inténtalo más tarde.")
+        attempts.append(current)
+        _CONTACT_IP_ATTEMPTS[ip] = attempts
+        if len(_CONTACT_IP_ATTEMPTS) > 5000:
+            for old_ip in list(_CONTACT_IP_ATTEMPTS)[:1000]:
+                if not _CONTACT_IP_ATTEMPTS[old_ip] or current - _CONTACT_IP_ATTEMPTS[old_ip][-1] >= _CONTACT_IP_WINDOW_SECONDS:
+                    _CONTACT_IP_ATTEMPTS.pop(old_ip, None)
 
 
 def enforce_admin_ip_rate_limit(request: Request) -> None:
@@ -1354,6 +1388,18 @@ class AdminRecoveryPayload(BaseModel):
     new_password: str = Field(min_length=14, max_length=128)
 
 
+class ContactInquiryCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    email: str = Field(default="", max_length=254)
+    phone: str = Field(default="", max_length=40)
+    message: str = Field(min_length=10, max_length=2000)
+    website: str = Field(default="", max_length=200)
+
+
+class ContactInquiryStatusPatch(BaseModel):
+    status: Literal["PENDING", "IN_PROGRESS", "RESOLVED"]
+
+
 class ReservationStatusPatch(BaseModel):
     status: Literal["PENDING", "CONFIRMED", "REJECTED", "CANCELLED", "ACTIVE", "COMPLETED"]
 
@@ -1422,6 +1468,23 @@ class IdentityStart(BaseModel):
 # ============================================================
 # HEALTH
 # ============================================================
+
+@app.post("/api/v1/contact")
+def create_contact_inquiry(payload: ContactInquiryCreate, request: Request, s: DBSession = Depends(db)):
+    enforce_contact_ip_rate_limit(request)
+    if payload.website.strip():
+        return {"ok": True}
+    email = payload.email.strip().lower()
+    phone = payload.phone.strip()
+    if not email and not phone:
+        raise HTTPException(422, "Provide an email address or phone number")
+    if email and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise HTTPException(422, "Enter a valid email address")
+    row = ContactInquiry(public_id=f"INQ-{uuid.uuid4().hex[:12].upper()}", name=payload.name.strip(), email=email, phone=phone, message=payload.message.strip(), status="PENDING")
+    s.add(row)
+    s.commit()
+    return {"ok": True, "id": row.public_id, "status": row.status}
+
 
 @app.get("/api/v1/health")
 def health():
@@ -3490,6 +3553,27 @@ def update_admin_reservation_status(
     return {"ok": True, "id": reservation.public_id, "previousStatus": previous_status, "status": reservation.status}
 # ADMIN: PAYMENTS
 # ============================================================
+
+@app.get("/api/v1/admin/inquiries")
+def admin_inquiries(request: Request, s: DBSession = Depends(db)):
+    require_auth(request, s, "admin")
+    rows = s.query(ContactInquiry).order_by(ContactInquiry.created_at.desc()).all()
+    return [{"id": row.public_id, "name": row.name, "email": row.email, "phone": row.phone, "message": row.message, "status": row.status, "createdAt": row.created_at.isoformat()} for row in rows]
+
+
+@app.patch("/api/v1/admin/inquiries/{inquiry_id}")
+def update_admin_inquiry_status(inquiry_id: str, payload: ContactInquiryStatusPatch, request: Request, s: DBSession = Depends(db)):
+    sess, u = require_auth(request, s, "admin")
+    require_csrf(request, sess)
+    row = s.query(ContactInquiry).filter(ContactInquiry.public_id == inquiry_id).with_for_update().first()
+    if not row:
+        raise HTTPException(404, "Inquiry not found")
+    previous_status = row.status
+    row.status = payload.status
+    audit(s, request, u.id, "update", "contact_inquiries", row.id)
+    s.commit()
+    return {"ok": True, "id": row.public_id, "previousStatus": previous_status, "status": row.status}
+
 
 @app.get("/api/v1/admin/payments")
 def admin_payments(
