@@ -880,6 +880,18 @@ class ContactInquiry(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
 
 
+class VehicleMaintenance(Base):
+    __tablename__ = "vehicle_maintenance"
+
+    id: Mapped[int] = mapped_column(DB_BIGINT, primary_key=True, autoincrement=True)
+    vehicle_id: Mapped[int] = mapped_column(DB_BIGINT, ForeignKey("vehicles.id", ondelete="RESTRICT"), index=True)
+    start_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    end_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    reason: Mapped[str] = mapped_column(String(240), default="")
+    status: Mapped[str] = mapped_column(String(20), default="ACTIVE", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
+
+
 # DEDICATED ADMIN CREDENTIAL SECURITY
 # ============================================================
 
@@ -1398,6 +1410,17 @@ class ContactInquiryCreate(BaseModel):
 
 class ContactInquiryStatusPatch(BaseModel):
     status: Literal["PENDING", "IN_PROGRESS", "RESOLVED"]
+
+
+class MaintenanceCreate(BaseModel):
+    vehicle_id: int = Field(gt=0)
+    start_at: datetime
+    end_at: datetime
+    reason: str = Field(min_length=3, max_length=240)
+
+
+class MaintenanceStatusPatch(BaseModel):
+    status: Literal["ACTIVE", "CANCELLED"]
 
 
 class ReservationStatusPatch(BaseModel):
@@ -2695,6 +2718,15 @@ def create_reservation(
             "Vehicle is already reserved for those dates",
         )
 
+    maintenance_clash = s.query(VehicleMaintenance.id).filter(
+        VehicleMaintenance.vehicle_id == vehicle.id,
+        VehicleMaintenance.status == "ACTIVE",
+        VehicleMaintenance.start_at < payload.return_at,
+        VehicleMaintenance.end_at > payload.pickup_at,
+    ).first()
+    if maintenance_clash:
+        raise HTTPException(409, "Vehicle is in maintenance for those dates")
+
     days = max(
         1,
         (
@@ -2776,6 +2808,17 @@ def list_available_vehicles(
         .distinct()
         .all()
     }
+    unavailable_ids.update(
+        row[0]
+        for row in s.query(VehicleMaintenance.vehicle_id)
+        .filter(
+            VehicleMaintenance.status == "ACTIVE",
+            VehicleMaintenance.start_at < return_at,
+            VehicleMaintenance.end_at > pickup_at,
+        )
+        .distinct()
+        .all()
+    )
     rows = (
         s.query(Vehicle)
         .filter(Vehicle.status == "ACTIVE")
@@ -2841,9 +2884,15 @@ def availability(
         )
         .first()
     )
+    maintenance_clash = s.query(VehicleMaintenance.id).filter(
+        VehicleMaintenance.vehicle_id == vehicle_id,
+        VehicleMaintenance.status == "ACTIVE",
+        VehicleMaintenance.start_at < return_at,
+        VehicleMaintenance.end_at > pickup_at,
+    ).first()
 
     return {
-        "available": clash is None,
+        "available": clash is None and maintenance_clash is None,
         "vehicleId": vehicle_id,
     }
 
@@ -3624,6 +3673,68 @@ def update_admin_reservation_status(
     return {"ok": True, "id": reservation.public_id, "previousStatus": previous_status, "status": reservation.status}
 # ADMIN: PAYMENTS
 # ============================================================
+
+@app.get("/api/v1/admin/maintenance")
+def admin_maintenance(request: Request, s: DBSession = Depends(db)):
+    require_auth(request, s, "admin")
+    rows = s.query(VehicleMaintenance).order_by(VehicleMaintenance.start_at.desc()).all()
+    return [{
+        "id": row.id,
+        "vehicleId": row.vehicle_id,
+        "vehicle": s.get(Vehicle, row.vehicle_id).name if s.get(Vehicle, row.vehicle_id) else "Vehicle",
+        "startAt": row.start_at.isoformat(),
+        "endAt": row.end_at.isoformat(),
+        "reason": row.reason,
+        "status": row.status,
+    } for row in rows]
+
+
+@app.post("/api/v1/admin/maintenance")
+def create_admin_maintenance(payload: MaintenanceCreate, request: Request, s: DBSession = Depends(db)):
+    sess, user = require_auth(request, s, "admin")
+    require_csrf(request, sess)
+    if payload.end_at <= payload.start_at:
+        raise HTTPException(422, "Maintenance end must be after its start")
+    vehicle = s.query(Vehicle).filter(Vehicle.id == payload.vehicle_id).with_for_update().first()
+    if not vehicle:
+        raise HTTPException(404, "Vehicle not found")
+    reservation = s.query(Reservation.id).filter(
+        Reservation.vehicle_id == vehicle.id,
+        Reservation.status.in_(["PENDING", "CONFIRMED", "ACTIVE"]),
+        Reservation.pickup_at < payload.end_at,
+        Reservation.return_at > payload.start_at,
+    ).first()
+    if reservation:
+        raise HTTPException(409, "Maintenance overlaps an existing reservation")
+    maintenance = s.query(VehicleMaintenance.id).filter(
+        VehicleMaintenance.vehicle_id == vehicle.id,
+        VehicleMaintenance.status == "ACTIVE",
+        VehicleMaintenance.start_at < payload.end_at,
+        VehicleMaintenance.end_at > payload.start_at,
+    ).first()
+    if maintenance:
+        raise HTTPException(409, "Maintenance overlaps another maintenance period")
+    row = VehicleMaintenance(vehicle_id=vehicle.id, start_at=payload.start_at, end_at=payload.end_at, reason=payload.reason.strip(), status="ACTIVE")
+    s.add(row)
+    s.flush()
+    audit(s, request, user.id, "create", "vehicle_maintenance", row.id)
+    s.commit()
+    return {"ok": True, "id": row.id, "status": row.status}
+
+
+@app.patch("/api/v1/admin/maintenance/{maintenance_id}")
+def update_admin_maintenance(maintenance_id: int, payload: MaintenanceStatusPatch, request: Request, s: DBSession = Depends(db)):
+    sess, user = require_auth(request, s, "admin")
+    require_csrf(request, sess)
+    row = s.query(VehicleMaintenance).filter(VehicleMaintenance.id == maintenance_id).with_for_update().first()
+    if not row:
+        raise HTTPException(404, "Maintenance record not found")
+    previous = row.status
+    row.status = payload.status
+    audit(s, request, user.id, "update", "vehicle_maintenance", row.id)
+    s.commit()
+    return {"ok": True, "id": row.id, "previousStatus": previous, "status": row.status}
+
 
 @app.get("/api/v1/admin/inquiries")
 def admin_inquiries(request: Request, s: DBSession = Depends(db)):
