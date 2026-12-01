@@ -3716,12 +3716,12 @@ def update_admin_site_configuration(payload: SiteConfigurationPatch, request: Re
     for key in allowed_content - {"offerImageUrls"}:
         if key in content:
             value = str(content[key] or "").strip()
-            if len(value) > 2000 or (value and not re.fullmatch(r"https://[^\\s]+", value, re.IGNORECASE)):
+            if len(value) > 2000 or (value and not re.fullmatch(r"https://[^\s]+", value, re.IGNORECASE)):
                 raise HTTPException(422, f"Invalid URL for {key}")
             content[key] = value
     if "offerImageUrls" in content:
         urls = content["offerImageUrls"]
-        if not isinstance(urls, list) or len(urls) > 3 or any(len(str(url)) > 2000 or (url and not re.fullmatch(r"https://[^\\s]+", str(url), re.IGNORECASE)) for url in urls):
+        if not isinstance(urls, list) or len(urls) > 3 or any(len(str(url)) > 2000 or (url and not re.fullmatch(r"https://[^\s]+", str(url), re.IGNORECASE)) for url in urls):
             raise HTTPException(422, "Invalid offer image URLs")
     if "companyName" in settings and (not isinstance(settings["companyName"], str) or len(settings["companyName"].strip()) > 160):
         raise HTTPException(422, "Invalid company name")
