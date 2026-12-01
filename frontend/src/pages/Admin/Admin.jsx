@@ -98,10 +98,40 @@ function Overview({ t, remote, serverReady, onModule, language }) {
     return <div className="admin-stat-grid">{cards.map(([label, value, module]) => <button className="admin-stat" key={label} type="button" onClick={() => onModule(module)}><span>{label}</span><strong>{value}</strong><small>{t.admin.manage} →</small></button>)}</div>;
 }
 
-function ContentManager({ t, app, flash }) {
-    const [row,setRow]=useState({...app.content});
-    const save=async()=>{const patch={...row}; const offerImageUrls=[patch["offerImageUrls.0"]??row.offerImageUrls?.[0]??"",patch["offerImageUrls.1"]??row.offerImageUrls?.[1]??"",patch["offerImageUrls.2"]??row.offerImageUrls?.[2]??""]; delete patch["offerImageUrls.0"]; delete patch["offerImageUrls.1"]; delete patch["offerImageUrls.2"]; patch.offerImageUrls=offerImageUrls; try { await apiClient.adminUpdateSiteConfiguration({content:patch}); app.setContent(patch); flash(t.admin.visualSaved); } catch (error) { flash(error.message || t.admin.saveFailed || "Save failed"); }};
-    return <section className="admin-panel"><div className="admin-panel__header"><div><span className="admin-kicker">{t.admin.visualKicker}</span><h2>{t.admin.visualTitle}</h2><p>{t.admin.visualText}</p></div><button className="admin-button admin-button--primary" type="button" onClick={save}>{t.admin.saveVisuals}</button></div><div className="content-image-grid">{imageFields.map(([key,labelKey])=>{const value=key.startsWith("offerImageUrls.")?row[key]??row.offerImageUrls?.[Number(key.split(".")[1])]??"":row[key]??"";return <label key={key}>{t.admin[labelKey]}<input type="url" placeholder="https://example.com/car.jpg" value={value} onChange={(event)=>setRow((current)=>({...current,[key]:event.target.value}))}/>{value&&<img src={value} alt={t.admin.imagePreviewAlt} onError={(event)=>{event.currentTarget.style.display="none";}}/>}</label>;})}</div></section>;
+function ContentManager({ t, app, flash, language }) {
+    const [row, setRow] = useState({ ...app.content });
+    const textFields = [
+        ["heroEyebrow", language === "es" ? "Etiqueta principal" : "Hero eyebrow", false],
+        ["heroTitle", language === "es" ? "Título principal" : "Hero title", false],
+        ["heroDescription", language === "es" ? "Descripción principal" : "Hero description", true],
+        ["aboutEyebrow", language === "es" ? "Etiqueta institucional" : "About eyebrow", false],
+        ["aboutTitle", language === "es" ? "Título institucional" : "About title", false],
+        ["aboutDescription", language === "es" ? "Descripción institucional" : "About description", true],
+        ["aboutMissionTitle", language === "es" ? "Título de misión" : "Mission title", false],
+        ["aboutMissionDescription", language === "es" ? "Descripción de misión" : "Mission description", true],
+        ["aboutPromiseTitle", language === "es" ? "Título de propuesta" : "Promise title", false],
+        ["aboutPromiseDescription", language === "es" ? "Descripción de propuesta" : "Promise description", true],
+    ];
+    const save = async () => {
+        const patch = { ...row };
+        const offerImageUrls = [patch["offerImageUrls.0"] ?? row.offerImageUrls?.[0] ?? "", patch["offerImageUrls.1"] ?? row.offerImageUrls?.[1] ?? "", patch["offerImageUrls.2"] ?? row.offerImageUrls?.[2] ?? ""];
+        delete patch["offerImageUrls.0"];
+        delete patch["offerImageUrls.1"];
+        delete patch["offerImageUrls.2"];
+        patch.offerImageUrls = offerImageUrls;
+        try {
+            await apiClient.adminUpdateSiteConfiguration({ content: patch });
+            app.setContent(patch);
+            flash(t.admin.visualSaved);
+        } catch (error) {
+            flash(error.message || t.admin.saveFailed || "Save failed");
+        }
+    };
+    return <section className="admin-panel">
+        <div className="admin-panel__header"><div><span className="admin-kicker">{t.admin.visualKicker}</span><h2>{t.admin.visualTitle}</h2><p>{language === "es" ? "Edita imágenes y textos en ambos idiomas. Los cambios se publican en la web cuando se guardan." : "Edit images and copy in both languages. Saved changes are used by the public site."}</p></div><button className="admin-button admin-button--primary" type="button" onClick={save}>{t.admin.saveVisuals}</button></div>
+        <div className="content-image-grid">{imageFields.map(([key, labelKey]) => { const value = key.startsWith("offerImageUrls.") ? row[key] ?? row.offerImageUrls?.[Number(key.split(".")[1])] ?? "" : row[key] ?? ""; return <label key={key}>{t.admin[labelKey]}<input type="url" placeholder="https://example.com/image.jpg" value={value} onChange={(event) => setRow((current) => ({ ...current, [key]: event.target.value }))} />{value && <img src={value} alt={t.admin.imagePreviewAlt} onError={(event) => { event.currentTarget.style.display = "none"; }} />}</label>; })}</div>
+        <div className="content-copy-grid">{["es", "en"].map((locale) => <section className="content-copy-locale" key={locale}><h3>{locale === "es" ? "Español" : "English"}</h3><div className="settings-grid">{textFields.map(([key, label, multiline]) => <label key={key}>{label}{multiline ? <textarea rows={3} maxLength={2000} value={row.copy?.[locale]?.[key] || ""} onChange={(event) => setRow((current) => ({ ...current, copy: { ...(current.copy || {}), [locale]: { ...(current.copy?.[locale] || {}), [key]: event.target.value } } }))} /> : <input maxLength={2000} value={row.copy?.[locale]?.[key] || ""} onChange={(event) => setRow((current) => ({ ...current, copy: { ...(current.copy || {}), [locale]: { ...(current.copy?.[locale] || {}), [key]: event.target.value } } }))} />}</label>)}</div></section>)}</div>
+    </section>;
 }
 
 function Settings({ t, settings, setSettings, resetData, flash }) {
@@ -134,7 +164,7 @@ function Admin() {
     const remove=async(type,id)=>{try{if(type==="vehicles" && Number.isFinite(Number(id))){await apiClient.adminDeleteVehicle(Number(id));await refreshRemote();}else{app.deleteRecord(type,id);}flash(`${t.admin.deleted} ${id} ${serverReady?"":"local"}`);}catch(error){flash(error.message||"Delete failed");}};
     return <div className="admin-app"><aside className="admin-sidebar"><div className="admin-brand"><img src="/frankey-rentalscars-logo.webp?v=4" alt="Frankey RentalsCars" width={900} height={180} style={{ width: "min(100%, 200px)", height: "auto", maxHeight: "none", aspectRatio: "900 / 180", objectFit: "contain", flex: "0 1 auto" }}/><div><small>{t.admin.console}</small></div></div><nav>{moduleDefs.map(([key,icon])=><button key={key} className={active===key?"is-active":""} type="button" onClick={()=>setActive(key)}><span>{icon}</span>{titles[key]}</button>)}</nav><a className="admin-back" href={PUBLIC_SITE_URL}>← {t.common.backToWebsite}</a></aside>
         <main className="admin-main"><header className="admin-topbar"><div><span>ADMIN / {String(titles[active]||active).toUpperCase()}</span><h1>{titles[active]||active}</h1></div><div className="admin-topbar__actions"><span className="admin-status"><i /> {t.admin.status}</span><div className="admin-controls" aria-label={`${t.admin.console} controls`}><button type="button" className="admin-control" onClick={toggleLanguage} aria-label={t.common.changeLanguage || "Change language"}><span className="admin-control__label">{t.admin.language}</span><strong>{language.toUpperCase()}</strong></button><button type="button" className="admin-control admin-control--theme" onClick={toggleTheme} aria-label={t.common.changeTheme || "Change theme"}><span className="admin-control__icon">{theme==="light"?"☾":"☀"}</span><span>{theme==="light"?t.admin.dark:t.admin.light}</span></button></div><span className="admin-user">{user?.email}</span><button type="button" className="admin-logout" onClick={async()=>{await logout(); window.location.href=(window.__ECOFUSION_ADMIN_STANDALONE__ === true || window.__FRANKEY_ADMIN_STANDALONE__ === true) ? "/" : (window.__ECOFUSION_ADMIN_BASE__ || "/admin/login");}}>{t.common.signOut}</button><a href={PUBLIC_SITE_URL}>{t.common.viewSite}</a></div></header><div className="admin-content"><div className="admin-notice"><strong>{t.admin.noticeTitle}</strong><span>{serverReady ? (t.admin.serverConnected || "Connected to backend") : (t.admin.localMode || "Backend data unavailable; local view shown")}</span></div>
-            {active==="overview"&&<Overview t={t} remote={remote} serverReady={serverReady} onModule={setActive} language={language}/>} {collections[active]&&<CRUDTable t={t} title={titles[active]} rows={collections[active]} type={active} onAdd={["vehicles","maintenance"].includes(active)?()=>openEditor(active):undefined} allowDelete={active==="vehicles"} allowEdit={["vehicles","reservations","support","maintenance"].includes(active)} onEdit={(row)=>openEditor(active,row)} onDelete={(id)=>remove(active,id)}/>} {active==="content"&&<ContentManager t={t} app={app} flash={flash}/>} {active==="database"&&<DatabaseBrowser t={t} dbRecords={app.dbRecords} setDbEntityRecords={app.setDbEntityRecords} flash={flash}/>} {active==="settings"&&<Settings t={t} settings={app.settings} setSettings={app.setSettings} resetData={app.resetData} flash={flash}/>} {toast&&<div className="admin-toast">{toast}</div>} {editor&&<Editor t={t} type={editor.type} row={editor.row} vehicles={remote.vehicles} language={language} onCancel={()=>setEditor(null)} onSave={save}/>}        </div></main></div>;
+            {active==="overview"&&<Overview t={t} remote={remote} serverReady={serverReady} onModule={setActive} language={language}/>} {collections[active]&&<CRUDTable t={t} title={titles[active]} rows={collections[active]} type={active} onAdd={["vehicles","maintenance"].includes(active)?()=>openEditor(active):undefined} allowDelete={active==="vehicles"} allowEdit={["vehicles","reservations","support","maintenance"].includes(active)} onEdit={(row)=>openEditor(active,row)} onDelete={(id)=>remove(active,id)}/>} {active==="content"&&<ContentManager t={t} app={app} flash={flash} language={language}/>} {active==="database"&&<DatabaseBrowser t={t} dbRecords={app.dbRecords} setDbEntityRecords={app.setDbEntityRecords} flash={flash}/>} {active==="settings"&&<Settings t={t} settings={app.settings} setSettings={app.setSettings} resetData={app.resetData} flash={flash}/>} {toast&&<div className="admin-toast">{toast}</div>} {editor&&<Editor t={t} type={editor.type} row={editor.row} vehicles={remote.vehicles} language={language} onCancel={()=>setEditor(null)} onSave={save}/>}        </div></main></div>;
 }
 
 export default Admin;
