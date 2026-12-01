@@ -3730,6 +3730,25 @@ def update_admin_maintenance(maintenance_id: int, payload: MaintenanceStatusPatc
     if not row:
         raise HTTPException(404, "Maintenance record not found")
     previous = row.status
+    if payload.status == "ACTIVE" and previous != "ACTIVE":
+        vehicle = s.query(Vehicle).filter(Vehicle.id == row.vehicle_id).with_for_update().first()
+        if not vehicle:
+            raise HTTPException(404, "Vehicle not found")
+        reservation = s.query(Reservation.id).filter(
+            Reservation.vehicle_id == row.vehicle_id,
+            Reservation.status.in_(["PENDING", "CONFIRMED", "ACTIVE"]),
+            Reservation.pickup_at < row.end_at,
+            Reservation.return_at > row.start_at,
+        ).first()
+        other_maintenance = s.query(VehicleMaintenance.id).filter(
+            VehicleMaintenance.vehicle_id == row.vehicle_id,
+            VehicleMaintenance.id != row.id,
+            VehicleMaintenance.status == "ACTIVE",
+            VehicleMaintenance.start_at < row.end_at,
+            VehicleMaintenance.end_at > row.start_at,
+        ).first()
+        if reservation or other_maintenance:
+            raise HTTPException(409, "Maintenance conflicts with a reservation or another maintenance period")
     row.status = payload.status
     audit(s, request, user.id, "update", "vehicle_maintenance", row.id)
     s.commit()
