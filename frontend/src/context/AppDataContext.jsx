@@ -175,6 +175,7 @@ export function AppDataProvider({ children, adminMode = false }) {
             apiClient.locations(),
             apiClient.myReservations(),
             apiClient.myPayments(),
+            apiClient.siteConfiguration(),
         ]);
         setServerData({
             vehicles: results[0].status === "fulfilled" && Array.isArray(results[0].value)
@@ -188,6 +189,14 @@ export function AppDataProvider({ children, adminMode = false }) {
             customers: [],
             invoices: [],
         });
+        if (results[4].status === "fulfilled") {
+            const configuration = results[4].value || {};
+            setData((current) => ({
+                ...current,
+                content: { ...current.content, ...(configuration.content || {}) },
+                settings: { ...current.settings, ...(configuration.settings || {}) },
+            }));
+        }
     };
     useEffect(() => {
         if (adminMode) return undefined;
