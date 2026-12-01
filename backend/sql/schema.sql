@@ -189,6 +189,19 @@ CREATE TABLE IF NOT EXISTS contact_inquiries (
   KEY idx_contact_inquiries_status_created (status, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+CREATE TABLE IF NOT EXISTS vehicle_maintenance (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  vehicle_id BIGINT UNSIGNED NOT NULL,
+  start_at DATETIME(6) NOT NULL,
+  end_at DATETIME(6) NOT NULL,
+  reason VARCHAR(240) NOT NULL DEFAULT '',
+  status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (id),
+  KEY idx_vehicle_maintenance_vehicle_status_dates (vehicle_id, status, start_at, end_at),
+  CONSTRAINT fk_vehicle_maintenance_vehicle FOREIGN KEY (vehicle_id) REFERENCES vehicles(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 CREATE TABLE IF NOT EXISTS audit_logs (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   user_id BIGINT UNSIGNED NULL,
