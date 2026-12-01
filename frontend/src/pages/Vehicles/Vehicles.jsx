@@ -16,8 +16,7 @@ function Vehicles() {
     const [fuel, setFuel] = useState("all");
     const [maxPrice, setMaxPrice] = useState(300);
     const [filtersOpen, setFiltersOpen] = useState(false);
-    const [availabilityStatus, setAvailabilityStatus] = useState("idle");
-    const [availableIds, setAvailableIds] = useState(null);
+    const [availability, setAvailability] = useState({ key: "", status: "idle", ids: null });
     const [bookingSearch] = useState(() => {
         try { return JSON.parse(sessionStorage.getItem("ecofusion-booking-search") || "null") || {}; }
         catch { return {}; }
@@ -25,25 +24,22 @@ function Vehicles() {
     const pickupAt = bookingSearch.pickupDate ? `${bookingSearch.pickupDate}T${bookingSearch.pickupTime || "10:00"}:00` : "";
     const returnAt = bookingSearch.returnDate ? `${bookingSearch.returnDate}T${bookingSearch.returnTime || "10:00"}:00` : "";
     const hasBookingSearch = Boolean(pickupAt && returnAt);
+    const availabilityKey = `${pickupAt}|${returnAt}`;
+    const availabilityIsCurrent = availability.key === availabilityKey;
+    const availabilityStatus = !hasBookingSearch ? "idle" : availabilityIsCurrent ? availability.status : "loading";
+    const availableIds = availabilityIsCurrent ? availability.ids : null;
 
     useEffect(() => {
-        if (!hasBookingSearch) {
-            setAvailabilityStatus("idle");
-            setAvailableIds(null);
-            return undefined;
-        }
+        if (!hasBookingSearch) return undefined;
         let active = true;
-        setAvailabilityStatus("loading");
-        setAvailableIds(null);
         apiClient.availableVehicles(pickupAt, returnAt).then((rows) => {
             if (!active) return;
-            setAvailableIds(new Set((Array.isArray(rows) ? rows : []).map((vehicle) => String(vehicle.id))));
-            setAvailabilityStatus("ready");
+            setAvailability({ key: availabilityKey, ids: new Set((Array.isArray(rows) ? rows : []).map((vehicle) => String(vehicle.id))), status: "ready" });
         }).catch(() => {
-            if (active) setAvailabilityStatus("error");
+            if (active) setAvailability({ key: availabilityKey, ids: null, status: "error" });
         });
         return () => { active = false; };
-    }, [hasBookingSearch, pickupAt, returnAt]);
+    }, [hasBookingSearch, pickupAt, returnAt, availabilityKey]);
 
     const filtered = useMemo(() => {
         const query = search.trim().toLowerCase();
