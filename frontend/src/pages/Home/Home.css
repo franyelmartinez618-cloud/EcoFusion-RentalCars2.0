@@ -200,3 +200,10 @@
     .home-hero__copy > p { font-size:15px; }
     .home-fleet-grid { grid-template-columns:minmax(0,1fr); gap:16px; }
 }
+
+
+/* The home fleet uses the same interactive 3D vehicle cards as the fleet page. */
+.home-fleet-grid > .vehicle-card { min-width: 0; height: 570px; }
+.home-fleet-grid > .vehicle-card.is-flipped { z-index: 5; }
+@media (max-width: 1050px) { .home-fleet-grid > .vehicle-card { height: 560px; } }
+@media (max-width: 680px) { .home-fleet-grid > .vehicle-card { height: 565px; } }
