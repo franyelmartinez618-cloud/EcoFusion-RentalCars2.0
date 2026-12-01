@@ -1,0 +1,40 @@
+name: Frankey public Worker smoke tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/smoke-frankey.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Verify public Frankey Worker and backend routes
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check public pages and API
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://frankey-rentalscars.stellar-broccoli.workers.dev"
+          tmp="$(mktemp -d)"
+          check_page() {
+            local path="$1"
+            local code
+            code="$(curl --retry 3 --retry-delay 2 --retry-all-errors -sS -o "$tmp/body" -w '%{http_code}' "$base$path")"
+            echo "$path -> HTTP $code"
+            test "$code" = "200"
+          }
+          check_page "/"
+          check_page "/sign-in"
+          check_page "/register"
+          check_page "/api/v1/health"
+          check_page "/api/v1/vehicles"
+          vehicles="$(jq 'length' "$tmp/body")"
+          echo "Vehicles returned: $vehicles"
+          check_page "/api/v1/locations"
+          locations="$(jq 'length' "$tmp/body")"
+          echo "Active pickup/return locations returned: $locations"
+          echo "Frankey Worker and public API smoke tests passed."
