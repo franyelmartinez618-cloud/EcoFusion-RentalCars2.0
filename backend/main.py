@@ -892,6 +892,15 @@ class VehicleMaintenance(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
 
 
+class SiteConfiguration(Base):
+    __tablename__ = "site_configuration"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    content_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    settings_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+
 # DEDICATED ADMIN CREDENTIAL SECURITY
 # ============================================================
 
@@ -1423,6 +1432,11 @@ class MaintenanceStatusPatch(BaseModel):
     status: Literal["ACTIVE", "CANCELLED"]
 
 
+class SiteConfigurationPatch(BaseModel):
+    content: Optional[dict] = None
+    settings: Optional[dict] = None
+
+
 class ReservationStatusPatch(BaseModel):
     status: Literal["PENDING", "CONFIRMED", "REJECTED", "CANCELLED", "ACTIVE", "COMPLETED"]
 
@@ -1511,6 +1525,12 @@ def create_contact_inquiry(payload: ContactInquiryCreate, request: Request, s: D
     s.add(row)
     s.commit()
     return {"ok": True, "id": row.public_id, "status": row.status}
+
+
+@app.get("/api/v1/site-config")
+def public_site_configuration(s: DBSession = Depends(db)):
+    row = s.get(SiteConfiguration, 1)
+    return {"content": row.content_json or {}, "settings": row.settings_json or {}} if row else {"content": {}, "settings": {}}
 
 
 @app.get("/api/v1/health")
@@ -3673,6 +3693,59 @@ def update_admin_reservation_status(
     return {"ok": True, "id": reservation.public_id, "previousStatus": previous_status, "status": reservation.status}
 # ADMIN: PAYMENTS
 # ============================================================
+
+@app.get("/api/v1/admin/site-config")
+def admin_site_configuration(request: Request, s: DBSession = Depends(db)):
+    require_auth(request, s, "admin")
+    row = s.get(SiteConfiguration, 1)
+    return {"content": row.content_json or {}, "settings": row.settings_json or {}} if row else {"content": {}, "settings": {}}
+
+
+@app.patch("/api/v1/admin/site-config")
+def update_admin_site_configuration(payload: SiteConfigurationPatch, request: Request, s: DBSession = Depends(db)):
+    sess, user = require_auth(request, s, "admin")
+    require_csrf(request, sess)
+    allowed_content = {"heroImageUrl", "featuredImageUrl", "aboutImageUrl", "californiaImageUrl", "offerImageUrls"}
+    allowed_settings = {"companyName", "country", "currency", "lightPrimary", "lightNeonGreen", "darkPrimary", "darkNeonPurple", "defaultRentalPolicy"}
+    content = dict(payload.content or {})
+    settings = dict(payload.settings or {})
+    if payload.content is not None and set(content) - allowed_content:
+        raise HTTPException(422, "Unsupported public content field")
+    if payload.settings is not None and set(settings) - allowed_settings:
+        raise HTTPException(422, "Unsupported site setting")
+    for key in allowed_content - {"offerImageUrls"}:
+        if key in content:
+            value = str(content[key] or "").strip()
+            if len(value) > 2000 or (value and not re.fullmatch(r"https://[^\\s]+", value, re.IGNORECASE)):
+                raise HTTPException(422, f"Invalid URL for {key}")
+            content[key] = value
+    if "offerImageUrls" in content:
+        urls = content["offerImageUrls"]
+        if not isinstance(urls, list) or len(urls) > 3 or any(len(str(url)) > 2000 or (url and not re.fullmatch(r"https://[^\\s]+", str(url), re.IGNORECASE)) for url in urls):
+            raise HTTPException(422, "Invalid offer image URLs")
+    if "companyName" in settings and (not isinstance(settings["companyName"], str) or len(settings["companyName"].strip()) > 160):
+        raise HTTPException(422, "Invalid company name")
+    if "country" in settings and settings["country"] not in {"US", "CO"}:
+        raise HTTPException(422, "Unsupported country")
+    if "currency" in settings and settings["currency"] != "USD":
+        raise HTTPException(422, "Unsupported currency")
+    for key in {"lightPrimary", "lightNeonGreen", "darkPrimary", "darkNeonPurple"}:
+        if key in settings and not re.fullmatch(r"#[0-9a-fA-F]{6}", str(settings[key])):
+            raise HTTPException(422, f"Invalid color for {key}")
+    if "defaultRentalPolicy" in settings and (not isinstance(settings["defaultRentalPolicy"], str) or len(settings["defaultRentalPolicy"]) > 1000):
+        raise HTTPException(422, "Rental policy is too long")
+    row = s.query(SiteConfiguration).filter(SiteConfiguration.id == 1).with_for_update().first()
+    if not row:
+        row = SiteConfiguration(id=1, content_json={}, settings_json={})
+        s.add(row)
+    if payload.content is not None:
+        row.content_json = {**(row.content_json or {}), **content}
+    if payload.settings is not None:
+        row.settings_json = {**(row.settings_json or {}), **settings}
+    audit(s, request, user.id, "update", "site_configuration", 1)
+    s.commit()
+    return {"ok": True, "content": row.content_json, "settings": row.settings_json}
+
 
 @app.get("/api/v1/admin/maintenance")
 def admin_maintenance(request: Request, s: DBSession = Depends(db)):
