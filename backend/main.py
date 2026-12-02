@@ -1966,6 +1966,7 @@ class ReviewStatusPatch(BaseModel):
 
 class ReservationStatusPatch(BaseModel):
     status: Literal["PENDING", "CONFIRMED", "REJECTED", "CANCELLED", "ACTIVE", "COMPLETED"]
+    reason: str = Field(default="", max_length=500)
 
 
 class VehicleIn(BaseModel):
@@ -4702,8 +4703,9 @@ async def persona_webhook(
         ).get("id")
     )
 
+    # Completing submission is not the same as passing identity review.
     mapping = {
-        "inquiry.completed": "verified",
+        "inquiry.completed": "pending",
         "inquiry.approved": "verified",
         "inquiry.declined": "failed",
         "inquiry.marked-for-review": "review",
@@ -4763,6 +4765,7 @@ def admin_reservations(
             Reservation,
             Customer,
             Vehicle,
+            User,
         )
         .join(
             Customer,
@@ -4773,6 +4776,10 @@ def admin_reservations(
             Vehicle,
             Vehicle.id
             == Reservation.vehicle_id,
+        )
+        .join(
+            User,
+            User.id == Customer.user_id,
         )
         .order_by(
             Reservation.created_at.desc()
@@ -4790,12 +4797,13 @@ def admin_reservations(
             "vehicle": v.name,
             "vehicleId": r.vehicle_id,
             "status": r.status,
+            "identityStatus": user.identity_status,
             "pickupAt": r.pickup_at.isoformat(),
             "returnAt": r.return_at.isoformat(),
             "total": float(r.total),
             "currency": r.currency,
         }
-        for r, c, v in rows
+        for r, c, v, user in rows
     ]
 
 
@@ -4835,6 +4843,15 @@ def update_admin_reservation_status(
         return {"ok": True, "id": reservation.public_id, "status": reservation.status}
     if target not in allowed_transitions.get(reservation.status, set()):
         raise HTTPException(409, "Reservation status transition is not allowed")
+    if target == "REJECTED" and len(payload.reason.strip()) < 8:
+        raise HTTPException(422, "Add a clear reason before rejecting this request.")
+
+    customer = s.query(Customer).filter(Customer.id == reservation.customer_id).first()
+    customer_user = s.get(User, customer.user_id) if customer else None
+    if target in {"CONFIRMED", "ACTIVE"} and (
+        not customer_user or customer_user.identity_status != "verified"
+    ):
+        raise HTTPException(409, "Identity documents must be approved before this reservation can be confirmed.")
 
     if target in {"CONFIRMED", "ACTIVE"}:
         vehicle = (
@@ -4861,11 +4878,18 @@ def update_admin_reservation_status(
 
     previous_status = reservation.status
     reservation.status = target
-    customer = s.query(Customer).filter(Customer.id == reservation.customer_id).first()
     if customer:
+        if target == "CONFIRMED":
+            title = "Tu solicitud de alquiler fue aprobada"
+            message = f"Tu solicitud {reservation.public_id} fue aprobada. Ya puedes entrar a tu cuenta y continuar con el pago seguro."
+        elif target == "REJECTED":
+            title = "Actualización de tu solicitud de alquiler"
+            message = f"No pudimos aprobar la solicitud {reservation.public_id}. Motivo: {payload.reason.strip()}"
+        else:
+            title = "Actualización de tu reserva"
+            message = f"Tu solicitud {reservation.public_id} cambió a {target}."
         notify_user(
-            s, customer.user_id, "reservation", "Actualización de tu reserva",
-            f"Tu solicitud {reservation.public_id} cambió a {target}.",
+            s, customer.user_id, "reservation", title, message,
             "/account?tab=reservations",
         )
     audit(s, request, u.id, "update", "reservations", reservation.id, {"previousStatus": previous_status, "status": target})
@@ -4874,8 +4898,18 @@ def update_admin_reservation_status(
         background_tasks.add_task(
             dispatch_customer_notification_email,
             customer.user_id,
-            "Actualización de tu reserva",
-            f"Tu solicitud {reservation.public_id} cambió de {previous_status} a {target}.",
+            (
+                "Tu solicitud de alquiler fue aprobada"
+                if target == "CONFIRMED"
+                else "Actualización de tu solicitud de alquiler"
+            ),
+            (
+                f"Tu solicitud {reservation.public_id} fue aprobada. Ya puedes entrar a tu cuenta y continuar con el pago seguro."
+                if target == "CONFIRMED"
+                else f"No pudimos aprobar la solicitud {reservation.public_id}. Motivo: {payload.reason.strip()}"
+                if target == "REJECTED"
+                else f"Tu solicitud {reservation.public_id} cambió de {previous_status} a {target}."
+            ),
             "/account?tab=reservations",
         )
     return {"ok": True, "id": reservation.public_id, "previousStatus": previous_status, "status": reservation.status}
