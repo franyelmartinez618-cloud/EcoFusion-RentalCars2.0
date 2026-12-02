@@ -118,6 +118,76 @@ function ContentManager({ t, app, flash, language }) {
     </section>;
 }
 
+function Settings({ t, settings, setSettings, flash, language }) {
+    const [draft, setDraft] = useState(settings);
+    useEffect(() => setDraft(settings), [settings]);
+    const save = async () => {
+        try {
+            await apiClient.adminUpdateSiteConfiguration({ settings: draft });
+            setSettings(draft);
+            flash(language === "es" ? "Preferencias guardadas." : "Preferences saved.");
+        } catch (error) { flash(error.message || t.admin.saveFailed || "Save failed"); }
+    };
+    return <section className="admin-panel">
+        <div className="admin-panel__header"><div><span className="admin-kicker">{t.admin.settingsKicker}</span><h2>{language === "es" ? "Preferencias generales" : "General preferences"}</h2><p>{language === "es" ? "Nombre comercial, país, moneda y política general. La paleta visual de la web no se administra desde aquí." : "Company name, country, currency and general policy. Website colors are not managed here."}</p></div></div>
+        <div className="settings-grid">
+            <label>{t.admin.companyName}<input value={draft.companyName || ""} onChange={(event) => setDraft({ ...draft, companyName: event.target.value })} /></label>
+            <label>{t.admin.country}<select value={draft.country || "US"} onChange={(event) => setDraft({ ...draft, country: event.target.value })}><option value="US">{t.admin.unitedStates}</option><option value="CO">{t.admin.colombia}</option></select></label>
+            <label>{t.admin.currency}<select value={draft.currency || "USD"} onChange={(event) => setDraft({ ...draft, currency: event.target.value })}><option>USD</option></select></label>
+            <label>{t.admin.rentalPolicy}<input value={draft.defaultRentalPolicy || ""} onChange={(event) => setDraft({ ...draft, defaultRentalPolicy: event.target.value })} /></label>
+        </div>
+        <div className="settings-actions"><button className="admin-button admin-button--primary" type="button" onClick={save}>{t.admin.saveSettings}</button></div>
+    </section>;
+}
+
+function PaymentsManager({ t, rows, language }) {
+    const [squareConfigured, setSquareConfigured] = useState(null);
+    const [checking, setChecking] = useState(true);
+    const es = language === "es";
+    useEffect(() => {
+        let active = true;
+        apiClient.security()
+            .then((status) => active && setSquareConfigured(Boolean(status?.squareConfigured)))
+            .catch(() => active && setSquareConfigured(false))
+            .finally(() => active && setChecking(false));
+        return () => { active = false; };
+    }, []);
+    const paid = rows.filter((row) => String(row.status).toUpperCase() === "PAID");
+    const pending = rows.filter((row) => String(row.status).toUpperCase() === "PENDING");
+    const totalPaid = paid.reduce((sum, row) => sum + Number(row.amount || 0), 0);
+    const money = (value) => new Intl.NumberFormat(es ? "es-CO" : "en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(Number(value || 0));
+    const statusLabel = (status) => ({ PAID: es ? "Pagado" : "Paid", PENDING: es ? "Pendiente" : "Pending", FAILED: es ? "Fallido" : "Failed", CANCELED: es ? "Cancelado" : "Canceled" }[String(status || "").toUpperCase()] || status || "—");
+    return <section className="admin-payments">
+        <div className="admin-panel">
+            <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "COBROS Y TRANSACCIONES" : "CHECKOUT AND TRANSACTIONS"}</span><h2>{t.admin.modules.payments}</h2><p>{es ? "Consulta los pagos creados por reservas. El estado final se actualiza mediante la confirmación firmada de Square." : "Review payments created from reservations. Final status is updated by Square's signed webhook."}</p></div></div>
+            <div className="admin-payment-stats">
+                <article><span>{es ? "Total recibido" : "Total received"}</span><strong>{money(totalPaid)}</strong></article>
+                <article><span>{es ? "Pagos confirmados" : "Confirmed payments"}</span><strong>{paid.length}</strong></article>
+                <article><span>{es ? "Pendientes" : "Pending"}</span><strong>{pending.length}</strong></article>
+            </div>
+            <div className={squareConfigured ? "admin-payment-connection is-ready" : "admin-payment-connection"}>
+                <span className="admin-payment-connection__dot" />
+                <div><strong>{checking ? (es ? "Comprobando Square…" : "Checking Square…") : squareConfigured ? (es ? "Square configurado" : "Square configured") : (es ? "Square no está configurado" : "Square is not configured")}</strong>
+                    <p>{squareConfigured
+                        ? (es ? "El backend tiene las credenciales para crear enlaces de cobro. Comprueba que el webhook de Square apunte a la API para confirmar cada pago." : "The backend has credentials for hosted checkout. Ensure Square's webhook points to the API to confirm each payment.")
+                        : (es ? "No se puede cobrar en línea hasta configurar las credenciales privadas de Square en el backend. El panel no permite marcar pagos como recibidos manualmente." : "Online payments cannot be collected until private Square credentials are configured in the backend. The dashboard does not allow manual payment confirmation.")}</p>
+                </div>
+            </div>
+            <div className="admin-payment-flow"><strong>{es ? "Flujo de pago" : "Payment flow"}</strong><span>{es ? "1. El cliente crea una reserva." : "1. Customer creates a reservation."}</span><span>{es ? "2. Desde su cuenta pulsa Pagar ahora y abre el checkout seguro de Square." : "2. From their account they select Pay now and open Square's secure checkout."}</span><span>{es ? "3. Square notifica el resultado; el sistema confirma la reserva y genera la factura." : "3. Square sends the result; the system confirms the reservation and creates the invoice."}</span></div>
+        </div>
+        <div className="admin-panel">
+            <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "HISTORIAL" : "HISTORY"}</span><h2>{es ? "Transacciones" : "Transactions"}</h2></div><span className="admin-payment-count">{rows.length} {es ? "registros" : "records"}</span></div>
+            {rows.length === 0 ? <div className="admin-empty-state"><strong>{es ? "Todavía no hay pagos" : "No payments yet"}</strong><p>{es ? "Los pagos aparecen cuando un cliente inicia el checkout de una reserva." : "Payments appear when a customer starts checkout for a reservation."}</p></div> :
+                <div className="admin-payment-list">{rows.map((row) => <article className="admin-payment-row" key={row.id}>
+                    <div className="admin-payment-row__main"><strong>{row.reservation || row.id}</strong><span>{row.customer || (es ? "Cliente" : "Customer")} · {row.provider || "Square"}</span></div>
+                    <strong className="admin-payment-row__amount">{money(row.amount)}</strong>
+                    <span className={"admin-payment-status admin-payment-status--" + String(row.status || "").toLowerCase()}>{statusLabel(row.status)}</span>
+                    {row.checkoutUrl && String(row.status).toUpperCase() === "PENDING" && <a className="admin-payment-link" href={row.checkoutUrl} target="_blank" rel="noopener noreferrer">{es ? "Ver checkout" : "View checkout"} ↗</a>}
+                </article>)}</div>}
+        </div>
+    </section>;
+}
+
 function Admin() {
     const { theme, language, toggleTheme, toggleLanguage, translations: t } = useApp();
     const { user, logout } = useAuth();
@@ -293,75 +363,7 @@ function Admin() {
 
     return <div className="admin-app">
         <aside className="admin-sidebar">
-            <div className="admin-brand"><img src="/frankey-rentalscafunction Settings({ t, settings, setSettings, flash, language }) {
-    const [draft, setDraft] = useState(settings);
-    useEffect(() => setDraft(settings), [settings]);
-    const save = async () => {
-        try {
-            await apiClient.adminUpdateSiteConfiguration({ settings: draft });
-            setSettings(draft);
-            flash(language === "es" ? "Preferencias guardadas." : "Preferences saved.");
-        } catch (error) { flash(error.message || t.admin.saveFailed || "Save failed"); }
-    };
-    return <section className="admin-panel">
-        <div className="admin-panel__header"><div><span className="admin-kicker">{t.admin.settingsKicker}</span><h2>{language === "es" ? "Preferencias generales" : "General preferences"}</h2><p>{language === "es" ? "Nombre comercial, país, moneda y política general. La paleta visual de la web no se administra desde aquí." : "Company name, country, currency and general policy. Website colors are not managed here."}</p></div></div>
-        <div className="settings-grid">
-            <label>{t.admin.companyName}<input value={draft.companyName || ""} onChange={(event) => setDraft({ ...draft, companyName: event.target.value })} /></label>
-            <label>{t.admin.country}<select value={draft.country || "US"} onChange={(event) => setDraft({ ...draft, country: event.target.value })}><option value="US">{t.admin.unitedStates}</option><option value="CO">{t.admin.colombia}</option></select></label>
-            <label>{t.admin.currency}<select value={draft.currency || "USD"} onChange={(event) => setDraft({ ...draft, currency: event.target.value })}><option>USD</option></select></label>
-            <label>{t.admin.rentalPolicy}<input value={draft.defaultRentalPolicy || ""} onChange={(event) => setDraft({ ...draft, defaultRentalPolicy: event.target.value })} /></label>
-        </div>
-        <div className="settings-actions"><button className="admin-button admin-button--primary" type="button" onClick={save}>{t.admin.saveSettings}</button></div>
-    </section>;
-}
-
-function PaymentsManager({ t, rows, language }) {
-    const [squareConfigured, setSquareConfigured] = useState(null);
-    const [checking, setChecking] = useState(true);
-    const es = language === "es";
-    useEffect(() => {
-        let active = true;
-        apiClient.security()
-            .then((status) => active && setSquareConfigured(Boolean(status?.squareConfigured)))
-            .catch(() => active && setSquareConfigured(false))
-            .finally(() => active && setChecking(false));
-        return () => { active = false; };
-    }, []);
-    const paid = rows.filter((row) => String(row.status).toUpperCase() === "PAID");
-    const pending = rows.filter((row) => String(row.status).toUpperCase() === "PENDING");
-    const totalPaid = paid.reduce((sum, row) => sum + Number(row.amount || 0), 0);
-    const money = (value) => new Intl.NumberFormat(es ? "es-CO" : "en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(Number(value || 0));
-    const statusLabel = (status) => ({ PAID: es ? "Pagado" : "Paid", PENDING: es ? "Pendiente" : "Pending", FAILED: es ? "Fallido" : "Failed", CANCELED: es ? "Cancelado" : "Canceled" }[String(status || "").toUpperCase()] || status || "—");
-    return <section className="admin-payments">
-        <div className="admin-panel">
-            <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "COBROS Y TRANSACCIONES" : "CHECKOUT AND TRANSACTIONS"}</span><h2>{t.admin.modules.payments}</h2><p>{es ? "Consulta los pagos creados por reservas. El estado final se actualiza mediante la confirmación firmada de Square." : "Review payments created from reservations. Final status is updated by Square's signed webhook."}</p></div></div>
-            <div className="admin-payment-stats">
-                <article><span>{es ? "Total recibido" : "Total received"}</span><strong>{money(totalPaid)}</strong></article>
-                <article><span>{es ? "Pagos confirmados" : "Confirmed payments"}</span><strong>{paid.length}</strong></article>
-                <article><span>{es ? "Pendientes" : "Pending"}</span><strong>{pending.length}</strong></article>
-            </div>
-            <div className={squareConfigured ? "admin-payment-connection is-ready" : "admin-payment-connection"}>
-                <span className="admin-payment-connection__dot" />
-                <div><strong>{checking ? (es ? "Comprobando Square…" : "Checking Square…") : squareConfigured ? (es ? "Square configurado" : "Square configured") : (es ? "Square no está configurado" : "Square is not configured")}</strong>
-                    <p>{squareConfigured
-                        ? (es ? "El backend tiene las credenciales para crear enlaces de cobro. Comprueba que el webhook de Square apunte a la API para confirmar cada pago." : "The backend has credentials for hosted checkout. Ensure Square's webhook points to the API to confirm each payment.")
-                        : (es ? "No se puede cobrar en línea hasta configurar las credenciales privadas de Square en el backend. El panel no permite marcar pagos como recibidos manualmente." : "Online payments cannot be collected until private Square credentials are configured in the backend. The dashboard does not allow manual payment confirmation.")}</p>
-                </div>
-            </div>
-            <div className="admin-payment-flow"><strong>{es ? "Flujo de pago" : "Payment flow"}</strong><span>{es ? "1. El cliente crea una reserva." : "1. Customer creates a reservation."}</span><span>{es ? "2. Desde su cuenta pulsa Pagar ahora y abre el checkout seguro de Square." : "2. From their account they select Pay now and open Square's secure checkout."}</span><span>{es ? "3. Square notifica el resultado; el sistema confirma la reserva y genera la factura." : "3. Square sends the result; the system confirms the reservation and creates the invoice."}</span></div>
-        </div>
-        <div className="admin-panel">
-            <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "HISTORIAL" : "HISTORY"}</span><h2>{es ? "Transacciones" : "Transactions"}</h2></div><span className="admin-payment-count">{rows.length} {es ? "registros" : "records"}</span></div>
-            {rows.length === 0 ? <div className="admin-empty-state"><strong>{es ? "Todavía no hay pagos" : "No payments yet"}</strong><p>{es ? "Los pagos aparecen cuando un cliente inicia el checkout de una reserva." : "Payments appear when a customer starts checkout for a reservation."}</p></div> :
-                <div className="admin-payment-list">{rows.map((row) => <article className="admin-payment-row" key={row.id}>
-                    <div className="admin-payment-row__main"><strong>{row.reservation || row.id}</strong><span>{row.customer || (es ? "Cliente" : "Customer")} · {row.provider || "Square"}</span></div>
-                    <strong className="admin-payment-row__amount">{money(row.amount)}</strong>
-                    <span className={"admin-payment-status admin-payment-status--" + String(row.status || "").toLowerCase()}>{statusLabel(row.status)}</span>
-                    {row.checkoutUrl && String(row.status).toUpperCase() === "PENDING" && <a className="admin-payment-link" href={row.checkoutUrl} target="_blank" rel="noopener noreferrer">{es ? "Ver checkout" : "View checkout"} ↗</a>}
-                </article>)}</div>}
-        </div>
-    </section>;
-}
+            <div className="admin-brand"><img src="/frankey-rentalsca
 
 rs-logo.webp?v=4" alt="Frankey RentalsCars" width={900} height={180} style={{ width: "min(100%, 200px)", height: "auto", maxHeight: "none", aspectRatio: "900 / 180", objectFit: "contain", flex: "0 1 auto" }}/><div><small>{t.admin.console}</small></div></div>
             <nav>{moduleDefs.map(([key, icon]) => <button key={key} className={active === key ? "is-active" : ""} type="button" onClick={() => setActive(key)}><span>{icon}</span>{titles[key]}</button>)}</nav>
