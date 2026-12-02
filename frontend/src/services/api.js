@@ -32,12 +32,12 @@ export async function api(path, options = {}) {
         ? "Has realizado demasiadas solicitudes. Espera un momento y vuelve a intentarlo."
         : response.status === 401
           ? "Tu sesión no está activa. Inicia sesión para continuar."
-          : response.status === 403
-            ? "No tienes permiso para realizar esta acción."
-            : response.status === 404
-              ? "No encontramos el recurso solicitado."
-              : code === "REGISTRATION_REQUIRED" && detailMessage
-                ? detailMessage
+          : ["ACCOUNT_EXISTS", "EMAIL_NOT_VERIFIED", "PHONE_NOT_VERIFIED", "CONSENT_VERSION_MISMATCH", "REGISTRATION_REQUIRED"].includes(code) && detailMessage
+            ? detailMessage
+            : response.status === 403
+              ? "No tienes permiso para realizar esta acción."
+              : response.status === 404
+                ? "No encontramos el recurso solicitado."
                 : detailMessage || "No se pudo completar la solicitud.";
     const error = new Error(message);
     error.status = response.status;
