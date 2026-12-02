@@ -128,6 +128,13 @@ export default {
       return withSecurityHeaders(notFound(), { noStore: true, noIndex: true });
     }
 
-    return withSecurityHeaders(await env.ASSETS.fetch(request));
+    const assetResponse = await env.ASSETS.fetch(request);
+    const acceptsHtml = request.headers.get("Accept")?.toLowerCase().includes("text/html");
+    if (assetResponse.status === 404 && acceptsHtml && ["GET", "HEAD"].includes(request.method)) {
+      const appShell = new URL(request.url);
+      appShell.pathname = "/";
+      return withSecurityHeaders(await env.ASSETS.fetch(new Request(appShell, request)));
+    }
+    return withSecurityHeaders(assetResponse);
   },
 };
