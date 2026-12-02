@@ -33,3 +33,9 @@
     .device-push-prompt{align-items:flex-start;flex-direction:column}
     .notification-inbox__item{align-items:flex-start;flex-direction:column}
 }
+
+.device-push-prompt--compact{max-width:260px;min-height:38px;padding:5px 9px;margin:0;border-radius:9px;gap:8px}
+.device-push-prompt--compact strong{font-size:10px}
+.device-push-prompt--compact p{font-size:9px}
+.device-push-prompt--compact button{min-height:30px;padding:0 9px;font-size:9px}
+@media(max-width:980px){.device-push-prompt--compact{max-width:100%;margin:6px 0}}
