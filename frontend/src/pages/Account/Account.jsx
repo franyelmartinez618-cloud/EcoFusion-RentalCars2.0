@@ -145,11 +145,11 @@ function Reservations({ t, reservations, language = "es", paymentAvailable = fal
         setPaymentInfo("");
         try {
             const result = await apiClient.checkout(reservation.id);
-            if (!result?.checkoutUrl) throw new Error(es ? "Square no devolvió un enlace de pago." : "Square did not return a checkout link.");
+            if (!result?.checkoutUrl) throw new Error(es ? "No pudimos abrir tu enlace de pago. No se ha realizado ningún cobro." : "We could not open your payment link. No charge has been made.");
             window.location.assign(result.checkoutUrl);
         } catch (error) {
             setPaymentError(error.status === 503
-                ? (es ? "Los pagos en línea aún no están configurados. Contacta al equipo de soporte." : "Online payments are not configured yet. Contact support.")
+                ? (es ? "No pudimos habilitar el pago en este momento. No se ha realizado ningún cobro; contacta al equipo para continuar." : "We could not start the payment right now. No charge has been made; contact the team to continue.")
                 : error.status === 409
                     ? (es ? "Esta reserva ya está pagada o no admite otro pago." : "This reservation is already paid or cannot accept another payment.")
                     : (error.message || (es ? "No pudimos abrir el pago. Inténtalo de nuevo." : "We could not open checkout. Please try again.")));

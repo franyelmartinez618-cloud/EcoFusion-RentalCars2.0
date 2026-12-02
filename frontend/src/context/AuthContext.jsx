@@ -60,9 +60,9 @@ async function req(path, options = {}) {
         const internalDetail = /sql|database|mysql|sqlite|postgres|traceback|exception|stack|internal server|not configured|connection|constraint|table|column|firebase|square|persona|webhook|redis|backend|api/i;
         const firebaseExchange = path === "/auth/firebase";
         const message = firebaseExchange && response.status === 401
-            ? "Google completó el acceso, pero el backend no pudo validar el token de Firebase. Comprueba que el proyecto Firebase del sitio y FIREBASE_PROJECT_ID del backend sean el mismo."
+            ? "No pudimos completar tu inicio de sesión. Vuelve a intentarlo; si el problema continúa, contacta al equipo de soporte."
             : firebaseExchange && response.status >= 500
-                ? "Google completó el acceso, pero el servidor no pudo crear la sesión. Comprueba la conexión del backend y vuelve a intentarlo."
+                ? "No pudimos completar tu inicio de sesión en este momento. Inténtalo de nuevo más tarde."
                 : response.status >= 500 || (detailMessage && internalDetail.test(detailMessage))
                     ? "No pudimos completar la operación. Inténtalo de nuevo más tarde."
             : response.status === 429

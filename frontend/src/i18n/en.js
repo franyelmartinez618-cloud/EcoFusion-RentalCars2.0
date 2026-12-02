@@ -535,7 +535,7 @@ const en = {
         securityNote: "Access is protected with provider authentication and a secure server session.",
         linkGoogleSuccess: "Google is now linked to your account.",
         linkGoogleError: "Google could not be linked to your account.",
-        firebaseSetupError: "Firebase Authentication is not configured in this environment.",
+        firebaseSetupError: "Sign-in is temporarily unavailable.",
         signInTitle: "Sign in",
         signInDescription:
             "Sign in to manage your reservations and account.",
@@ -571,7 +571,7 @@ const en = {
             providerDisabled: "This sign-in method is not enabled yet.",
             tooMany: "Too many attempts. Please try again later.",
             invalidPhone: "Enter a valid phone number in international format.",
-            quota: "SMS quota exceeded for this project.",
+            quota: "We could not send the code right now. Please try again later.",
             invalidCode: "The verification code is invalid.",
             generic: "Authentication failed.",
             accountExists: "An account is already registered with this email. Sign in to continue.",

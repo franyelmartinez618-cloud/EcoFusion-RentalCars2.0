@@ -3,7 +3,8 @@ import { apiClient } from "../services/api";
 import { useApp } from "../context/AppContext";
 
 export default function IdentityVerification() {
-  const { translations: t } = useApp();
+  const { translations: t, language } = useApp();
+  const es = language === "es";
   const [status, setStatus] = useState("not_started");
   const [configured, setConfigured] = useState(false);
   const [identityUrl, setIdentityUrl] = useState("");
@@ -72,7 +73,7 @@ export default function IdentityVerification() {
     </div>
 
     {!configured && !verified && (
-      <p className="identity-privacy">La verificación segura todavía no está disponible. Podrás continuar cuando el servicio esté habilitado.</p>
+      <p className="identity-privacy">{es ? "La verificación de identidad y la licencia vigente son requisitos para aprobar el alquiler. La captura se realizará en un proceso privado; no adjuntes documentos aquí ni los envíes por correo." : "Identity verification and a valid driver’s license are required for rental approval. Document capture takes place in a private process; do not attach files here or send them by email."}</p>
     )}
 
     {error && <p className="auth-error">{error}</p>}
