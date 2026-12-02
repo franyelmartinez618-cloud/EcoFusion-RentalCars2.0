@@ -5,6 +5,7 @@ import { useAppData } from "../../context/AppDataContext";
 import { useAuth } from "../../context/AuthContext";
 import { apiClient } from "../../services/api";
 import { getVehicleImage } from "../../utils/vehicleImage";
+import { calculateAgeOnDate, getCaliforniaToday } from "../../utils/rentalDates";
 import { Link, navigate } from "../../utils/router";
 import DriverDocumentsForm from "./DriverDocumentsForm";
 import "./Booking.css";
@@ -15,25 +16,6 @@ function readSavedSearch() {
     } catch {
         return {};
     }
-}
-
-function californiaToday() {
-    const parts = new Intl.DateTimeFormat("en-US", {
-        timeZone: "America/Los_Angeles",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-    }).formatToParts(new Date());
-    const part = (type) => parts.find((item) => item.type === type)?.value || "";
-    return `${part("year")}-${part("month")}-${part("day")}`;
-}
-
-function ageOnDate(dateOfBirth, referenceDate) {
-    const [birthYear, birthMonth, birthDay] = dateOfBirth.split("-").map(Number);
-    const [year, month, day] = referenceDate.split("-").map(Number);
-    let age = year - birthYear;
-    if (month < birthMonth || (month === birthMonth && day < birthDay)) age -= 1;
-    return age;
 }
 
 function Booking() {
@@ -61,7 +43,7 @@ function Booking() {
     const [error, setError] = useState("");
 
     const es = language === "es";
-    const minimumDate = useMemo(californiaToday, []);
+    const minimumDate = useMemo(getCaliforniaToday, []);
     const activeLocations = useMemo(
         () => (locations || []).filter((location) => location?.active !== false && location?.id != null),
         [locations],
@@ -114,7 +96,7 @@ function Booking() {
             setError(es ? "Completa las fechas de tus documentos, adjunta el archivo y acepta la revisión para continuar." : "Enter your document dates, attach the file and accept the review to continue.");
             return;
         }
-        if (ageOnDate(dateOfBirth, pickupDate) < 20) {
+        if (calculateAgeOnDate(dateOfBirth, pickupDate) < 20) {
             setError(es ? "Debes tener al menos 20 años en la fecha de recogida." : "You must be at least 20 on the pickup date.");
             return;
         }
