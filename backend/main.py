@@ -2723,6 +2723,9 @@ def admin_list_vehicles(request: Request, s: DBSession = Depends(db)):
         "description": (v.metadata_json or {}).get("description", ""),
         "features": (v.metadata_json or {}).get("features", []),
         "gallery": (v.metadata_json or {}).get("gallery", []),
+        "offerEnabled": bool((v.metadata_json or {}).get("offer_enabled", False)),
+        "offerTitle": (v.metadata_json or {}).get("offer_title", ""),
+        "offerDiscountPercent": int((v.metadata_json or {}).get("offer_discount_percent") or 0),
     } for v in rows]
 
 
