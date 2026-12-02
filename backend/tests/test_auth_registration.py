@@ -1,0 +1,106 @@
+import unittest
+from types import SimpleNamespace
+
+from main import (
+    Customer,
+    UserConsent,
+    PRIVACY_VERSION,
+    TERMS_VERSION,
+    REQUIRE_IDENTITY_FOR_REGISTRATION,
+    _user_registration_state,
+)
+
+
+class FakeQuery:
+    def __init__(self, value):
+        self.value = value
+
+    def filter_by(self, **_kwargs):
+        return self
+
+    def first(self):
+        return self.value
+
+
+class FakeSession:
+    def __init__(self, *, customer=None, consent=None):
+        self.values = {
+            Customer: customer,
+            UserConsent: consent,
+        }
+
+    def query(self, model):
+        return FakeQuery(self.values[model])
+
+
+def make_user(*, provider="password", email="customer@example.com", name="Jane Customer", phone="+14155552671", phone_verified=True):
+    return SimpleNamespace(
+        id=42,
+        name=name,
+        email=email,
+        phone=phone,
+        phone_verified=phone_verified,
+        provider=provider,
+        identity_status="verified" if REQUIRE_IDENTITY_FOR_REGISTRATION else "not_started",
+    )
+
+
+def make_customer(status="ACTIVE"):
+    return Customer(user_id=42, status=status)
+
+
+def make_consent():
+    return UserConsent(
+        user_id=42,
+        privacy_version=PRIVACY_VERSION,
+        terms_version=TERMS_VERSION,
+        marketing_opt_in=False,
+    )
+
+
+class CustomerRegistrationStateTests(unittest.TestCase):
+    def test_account_without_customer_record_is_not_registered(self):
+        user = make_user()
+        customer, consent, privacy_required, profile_required, status = _user_registration_state(
+            FakeSession(), user
+        )
+
+        self.assertIsNone(customer)
+        self.assertIsNone(consent)
+        self.assertTrue(privacy_required)
+        self.assertFalse(profile_required)
+        self.assertEqual(status, "registration_required")
+
+    def test_phone_only_customer_can_be_ready_after_phone_and_consent(self):
+        user = make_user(provider="phone", email="")
+        customer, consent, privacy_required, profile_required, status = _user_registration_state(
+            FakeSession(customer=make_customer(), consent=make_consent()), user
+        )
+
+        self.assertIsNotNone(customer)
+        self.assertIsNotNone(consent)
+        self.assertFalse(privacy_required)
+        self.assertFalse(profile_required)
+        self.assertEqual(status, "active")
+
+    def test_password_customer_without_email_remains_incomplete(self):
+        user = make_user(provider="password", email="")
+        _, _, _, profile_required, status = _user_registration_state(
+            FakeSession(customer=make_customer(), consent=make_consent()), user
+        )
+
+        self.assertTrue(profile_required)
+        self.assertEqual(status, "profile_required")
+
+    def test_customer_with_unverified_phone_cannot_be_active(self):
+        user = make_user(phone_verified=False)
+        _, _, _, profile_required, status = _user_registration_state(
+            FakeSession(customer=make_customer(), consent=make_consent()), user
+        )
+
+        self.assertFalse(profile_required)
+        self.assertEqual(status, "phone_verification_required")
+
+
+if __name__ == "__main__":
+    unittest.main()
