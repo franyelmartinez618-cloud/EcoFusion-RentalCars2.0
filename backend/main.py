@@ -140,7 +140,7 @@ ADMIN_CONSOLE_ORIGIN = os.getenv(
 ).strip().rstrip("/")
 VAPID_PUBLIC_KEY = os.getenv("VAPID_PUBLIC_KEY", "").strip()
 VAPID_PRIVATE_KEY = os.getenv("VAPID_PRIVATE_KEY", "").strip()
-VAPID_SUBJECT = os.getenv("VAPID_SUBJECT", "mailto:notifications@frankey-rentalscars.com").strip()
+VAPID_SUBJECT = os.getenv("VAPID_SUBJECT", "https://frankey-rentals-admin.frankeyrcs.workers.dev").strip()
 
 
 # ============================================================
