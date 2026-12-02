@@ -28,9 +28,20 @@ The API contains typed endpoints for vehicles, customer reservations, availabili
 
 The client calls `/api/v1/account/reservations/{reservation_id}/checkout`. FastAPI creates a Square-hosted payment link using the server-side access token. The browser is never given the Square secret. Square payment webhooks update the payment and confirm the reservation after a completed payment.
 
-## Identity verification
+## Identity verification and rental approval
 
-`/api/v1/account/identity/start` creates a Persona inquiry / one-time link when Persona credentials are configured. Persona webhooks are accepted only after HMAC signature verification.
+Identity documents are collected by Persona through its hosted, one-time verification flow. Do not accept identity-card or driver's-license images inside Word/PDF uploads handled by this application, and do not copy raw identity images into the rental database. This keeps sensitive document storage and retention with the identity-verification provider.
+
+The Persona production template must be configured to:
+- capture an accepted government identity document and a California driver's license (front/back as required);
+- check that the driver's license is unexpired and authentic;
+- verify date of birth against the rental minimum age of 20;
+- perform selfie / liveness and face matching;
+- emit an explicit `inquiry.approved` event only when every required check passes.
+
+An `inquiry.completed` event means only that the applicant submitted the flow; it does not approve the identity. The backend grants rental eligibility only after the signed `inquiry.approved` webhook. The reservation remains pending until an administrator reviews it. Approval or rejection is sent to the customer by in-app notification and email; only approved reservations expose the payment action.
+
+`/api/v1/account/identity/start` creates or resumes a Persona inquiry / one-time link when production credentials are configured. Persona webhooks are accepted only after HMAC signature verification.
 
 ## Local setup (Windows)
 
