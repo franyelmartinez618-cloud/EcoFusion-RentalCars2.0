@@ -28,7 +28,10 @@ function Account() {
         }).finally(() => active && setServerLoading(false));
         return () => { active = false; };
     }, [user?.id]);
-    const [active, setActive] = useState(() => new URLSearchParams(window.location.search).get("tab") || "overview");
+    const [active, setActive] = useState(() => {
+        const params = new URLSearchParams(window.location.search);
+        return params.get("tab") || (params.has("payment") ? "payments" : "overview");
+    });
     const profile = user || account.currentUser || { name: "Customer", email: "", phone: "" };
     const tabs = [["overview", t.accountPage.overview], ["reservations", t.accountPage.reservations], ["payments", t.accountPage.payments], ["reviews", language === "es" ? "Mis valoraciones" : "My reviews"], ["profile", t.accountPage.profile]];
     const myReservations = useMemo(() => serverLoading ? cachedReservations.filter((r) => r.customer === profile.name) : serverReservations, [serverLoading, cachedReservations, serverReservations, profile.name]);
@@ -42,8 +45,8 @@ function Account() {
                 <aside className="account-sidebar"><div className="account-profile"><Avatar name={profile.name} photoURL={firebaseUser?.photoURL} /><strong>{profile.name}</strong><span>{profile.email}</span><button type="button" className="account-link-button" onClick={async()=>{await logout();navigate("/sign-in")}}>{t.common.signOut}</button></div><nav>{tabs.map(([key,label]) => <button key={key} className={active===key?"is-active":""} type="button" onClick={()=>setActive(key)}>{label}<span>→</span></button>)}</nav></aside>
                 <main className="account-main">
                     {active === "overview" && <Overview t={t} user={profile} next={next} payments={myPayments} reservations={myReservations} serverLoading={serverLoading} logout={logout} />}
-                    {active === "reservations" && <Reservations t={t} reservations={myReservations} vehicles={vehicles} />}
-                    {active === "payments" && <Payments t={t} payments={myPayments} />}
+                    {active === "reservations" && <Reservations t={t} reservations={myReservations} vehicles={vehicles} language={language} />}
+                    {active === "payments" && <Payments t={t} payments={myPayments} language={language} />}
                     {active === "reviews" && <CustomerReviews reservations={myReservations} language={language} />}
                     {active === "profile" && <><Profile t={t} user={profile} firebaseUser={firebaseUser} linkGoogle={linkGoogle} /><IdentityVerification /></>}
                 </main>
@@ -126,9 +129,64 @@ function Overview({ t, user, next, payments, reservations, serverLoading, logout
         <p className="account-note">{t.accountPage.signedInAs} <strong>{user.email || user.phone || "Customer"}</strong></p>
     </>;
 }
-function Reservations({ t, reservations }) { return <section className="account-panel"><div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.reservationsKicker}</span><h2>{t.accountPage.reservations}</h2></div><Link className="button button--primary" to="/vehicles">{t.accountPage.bookVehicle}</Link></div><div className="account-list">{reservations.map(r=><article className="account-list-row" key={r.id}><div><strong>{r.vehicle}</strong><span>{r.id} · {r.dates}</span></div><div><strong>${r.total}</strong><span className={statusClass(r.status)}>{r.status.replaceAll("_"," ")}</span></div></article>)}</div></section>; }
-function Payments({ t, payments }) { return <section className="account-panel"><div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.paymentsKicker}</span><h2>{t.accountPage.paymentHistory}</h2></div></div><PaymentRows t={t} payments={payments}/><div className="account-payment-note"><strong>{t.accountPage.squareReady}</strong><span>{t.accountPage.squareLater}</span></div></section>; }
-function PaymentRows({ payments }) { return <div className="account-list">{payments.map(p=><article className="account-list-row" key={p.id}><div><strong>{p.id}</strong><span>{p.reservation} · {p.method} · {p.date}</span></div><div><strong>${p.amount}</strong><span className={statusClass(p.status)}>{p.status}</span></div></article>)}</div>; }
+function Reservations({ t, reservations, language = "es" }) {
+    const es = language === "es";
+    const [payingId, setPayingId] = useState("");
+    const [paymentError, setPaymentError] = useState("");
+    const [paymentInfo, setPaymentInfo] = useState("");
+    const startCheckout = async (reservation) => {
+        setPayingId(reservation.id);
+        setPaymentError("");
+        setPaymentInfo("");
+        try {
+            const result = await apiClient.checkout(reservation.id);
+            if (!result?.checkoutUrl) throw new Error(es ? "Square no devolvió un enlace de pago." : "Square did not return a checkout link.");
+            window.location.assign(result.checkoutUrl);
+        } catch (error) {
+            setPaymentError(error.status === 503
+                ? (es ? "Los pagos en línea aún no están configurados. Contacta al equipo de soporte." : "Online payments are not configured yet. Contact support.")
+                : error.status === 409
+                    ? (es ? "Esta reserva ya está pagada o no admite otro pago." : "This reservation is already paid or cannot accept another payment.")
+                    : (error.message || (es ? "No pudimos abrir el pago. Inténtalo de nuevo." : "We could not open checkout. Please try again.")));
+            setPayingId("");
+        }
+    };
+    const formatDate = (value) => value ? new Date(value).toLocaleDateString(es ? "es-CO" : "en-US", { year: "numeric", month: "short", day: "numeric" }) : "";
+    const money = (value, currency = "USD") => new Intl.NumberFormat(es ? "es-CO" : "en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(Number(value || 0));
+    return <section className="account-panel">
+        <div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.reservationsKicker}</span><h2>{t.accountPage.reservations}</h2><p>{es ? "Revisa tus solicitudes y paga de forma segura cuando el checkout esté habilitado." : "Review your requests and pay securely when checkout is enabled."}</p></div><Link className="button button--primary" to="/vehicles">{t.accountPage.bookVehicle}</Link></div>
+        {paymentError && <p className="account-checkout-message account-checkout-message--error" role="alert">{paymentError}</p>}
+        {paymentInfo && <p className="account-checkout-message" role="status">{paymentInfo}</p>}
+        {reservations.length === 0 ? <p className="account-review-empty">{es ? "Todavía no tienes reservas." : "You have no reservations yet."}</p> :
+            <div className="account-list">{reservations.map((r) => {
+                const status = String(r.status || "").toUpperCase();
+                const canPay = ["PENDING", "PAYMENT_PENDING"].includes(status);
+                const dateRange = r.dates || [formatDate(r.pickupAt), formatDate(r.returnAt)].filter(Boolean).join(" – ");
+                return <article className="account-list-row account-reservation-row" key={r.id}>
+                    <div><strong>{r.vehicle}</strong><span>{r.id} · {dateRange}</span></div>
+                    <div className="account-reservation-row__total"><strong>{money(r.total, r.currency)}</strong><span className={statusClass(r.status)}>{status.replaceAll("_", " ")}</span></div>
+                    {canPay && <button type="button" className="button button--primary account-pay-now" disabled={payingId === r.id} onClick={() => startCheckout(r)}>{payingId === r.id ? (es ? "Abriendo pago…" : "Opening checkout…") : (es ? "Pagar ahora" : "Pay now")} →</button>}
+                </article>;
+            })}</div>}
+    </section>;
+}
+function Payments({ t, payments, language = "es" }) {
+    const es = language === "es";
+    return <section className="account-panel">
+        <div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.paymentsKicker}</span><h2>{t.accountPage.paymentHistory}</h2><p>{es ? "Los pagos pendientes pueden reabrirse en Square. La confirmación se refleja aquí después del aviso seguro del proveedor." : "Pending payments can be reopened in Square. Confirmation appears here after the provider's secure notification."}</p></div></div>
+        <PaymentRows payments={payments} language={language} />
+        <div className="account-payment-note"><strong>{t.accountPage.squareReady}</strong><span>{t.accountPage.squareLater}</span></div>
+    </section>;
+}
+function PaymentRows({ payments, language = "es" }) {
+    const es = language === "es";
+    return <div className="account-list">{payments.length === 0 ? <p className="account-review-empty">{es ? "Todavía no hay transacciones." : "No transactions yet."}</p> : payments.map((p) => <article className="account-list-row" key={p.id}>
+        <div><strong>{p.id}</strong><span>{p.reservation} · {p.provider || p.method || "Square"}</span></div>
+        <div><strong>{new Intl.NumberFormat(es ? "es-CO" : "en-US", { style: "currency", currency: p.currency || "USD", maximumFractionDigits: 2 }).format(Number(p.amount || 0))}</strong><span className={statusClass(p.status)}>{p.status}</span>
+            {p.checkoutUrl && String(p.status).toUpperCase() === "PENDING" && <a className="account-pay-link" href={p.checkoutUrl} target="_blank" rel="noopener noreferrer">{es ? "Continuar pago" : "Continue payment"} →</a>}
+        </div>
+    </article>)}</div>;
+}
 function Profile({ t, user, firebaseUser, linkGoogle }) {
     const [linking,setLinking]=useState(false);
     const [linkMessage,setLinkMessage]=useState("");
