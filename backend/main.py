@@ -2075,7 +2075,6 @@ class ReservationIn(BaseModel):
 class BookingRequestDecision(BaseModel):
     decision: Literal["APPROVE", "REJECT"]
     customer_message: str = Field(default="", max_length=500)
-    payment_url: str = Field(default="", max_length=2000)
 
 
 class ProfilePatch(BaseModel):
@@ -3810,6 +3809,26 @@ def my_reservations(
             "status": r.status,
             "total": float(r.total),
             "currency": r.currency,
+            "reviewStatus": (
+                s.query(DriverVerification.status)
+                .filter_by(reservation_id=r.id)
+                .scalar()
+                or ""
+            ),
+            "reviewMessage": (
+                s.query(DriverVerification.review_note)
+                .filter_by(reservation_id=r.id)
+                .scalar()
+                or ""
+            ),
+            "checkoutUrl": (
+                s.query(Payment.checkout_url)
+                .filter_by(reservation_id=r.id, status="PENDING")
+                .order_by(Payment.id.desc())
+                .limit(1)
+                .scalar()
+                or ""
+            ),
         }
         for r, v in rows
     ]
@@ -4156,7 +4175,7 @@ def list_available_vehicles(
         row[0]
         for row in s.query(Reservation.vehicle_id)
         .filter(
-            Reservation.status.in_(["PENDING", "CONFIRMED", "ACTIVE"]),
+            Reservation.status.in_(["PENDING", "PENDING_REVIEW", "PENDING_PAYMENT", "CONFIRMED", "ACTIVE"]),
             Reservation.pickup_at < return_at,
             Reservation.return_at > pickup_at,
         )
@@ -4230,6 +4249,8 @@ def availability(
             Reservation.status.in_(
                 [
                     "PENDING",
+                    "PENDING_REVIEW",
+                    "PENDING_PAYMENT",
                     "CONFIRMED",
                     "ACTIVE",
                 ]
@@ -4289,13 +4310,18 @@ async def create_checkout(
 
     c = require_rental_ready(request, s, sess, u)
 
-    if (
-        not SQUARE_TOKEN
-        or not SQUARE_LOCATION_ID
+    if not (
+        SQUARE_TOKEN
+        and SQUARE_LOCATION_ID
+        and SQUARE_WEBHOOK_KEY
+        and SQUARE_WEBHOOK_URL
     ):
         raise HTTPException(
             503,
-            "Square is not configured",
+            {
+                "code": "PAYMENT_NOT_AVAILABLE",
+                "message": "El pago en línea todavía no está disponible. Te avisaremos cuando puedas continuar.",
+            },
         )
 
     r = (
@@ -4317,6 +4343,8 @@ async def create_checkout(
             404,
             "Reservation not found",
         )
+    if r.status not in {"PENDING", "PENDING_PAYMENT"}:
+        raise HTTPException(409, "La solicitud debe estar aprobada antes de iniciar el pago.")
 
     # Reuse an existing pending checkout instead of creating one on every
     # retry. The reservation row lock prevents two requests from racing here.
@@ -4977,6 +5005,284 @@ def admin_reservations(
 # ============================================================
 
 # ============================================================
+# ============================================================
+# ADMIN: DOCUMENT REVIEW QUEUE
+# ============================================================
+
+@app.get("/api/v1/admin/booking-requests")
+def admin_booking_requests(
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    require_auth(request, s, "admin")
+    rows = (
+        s.query(DriverVerification, Reservation, User, Customer, Vehicle)
+        .join(Reservation, Reservation.id == DriverVerification.reservation_id)
+        .join(User, User.id == DriverVerification.user_id)
+        .join(Customer, Customer.id == Reservation.customer_id)
+        .join(Vehicle, Vehicle.id == Reservation.vehicle_id)
+        .order_by(DriverVerification.created_at.desc())
+        .all()
+    )
+    result = []
+    for verification, reservation, user, customer, vehicle in rows:
+        pickup = s.get(Location, reservation.pickup_location_id) if reservation.pickup_location_id else None
+        dropoff = s.get(Location, reservation.return_location_id) if reservation.return_location_id else None
+        result.append({
+            "id": reservation.public_id,
+            "verificationId": verification.public_id,
+            "customer": f"{customer.first_name} {customer.last_name}".strip(),
+            "email": user.email,
+            "phone": user.phone,
+            "vehicle": vehicle.name,
+            "vehicleId": vehicle.id,
+            "pickupAt": reservation.pickup_at.isoformat(),
+            "returnAt": reservation.return_at.isoformat(),
+            "pickupLocation": pickup.name if pickup else "",
+            "returnLocation": dropoff.name if dropoff else "",
+            "total": float(reservation.total),
+            "currency": reservation.currency,
+            "reservationStatus": reservation.status,
+            "reviewStatus": verification.status,
+            "dateOfBirth": verification.date_of_birth.isoformat(),
+            "identityExpiresAt": verification.identity_expires_at.isoformat(),
+            "licenseExpiresAt": verification.license_expires_at.isoformat(),
+            "ageAtPickup": verification.age_at_pickup,
+            "filename": verification.original_filename,
+            "contentType": verification.content_type,
+            "fileSize": verification.file_size,
+            "documentAvailable": bool(verification.encrypted_file),
+            "reviewNote": verification.review_note,
+            "createdAt": verification.created_at.isoformat(),
+            "reviewedAt": verification.reviewed_at.isoformat() if verification.reviewed_at else None,
+            "checkoutUrl": (
+                s.query(Payment.checkout_url)
+                .filter_by(reservation_id=reservation.id, status="PENDING")
+                .order_by(Payment.id.desc())
+                .limit(1)
+                .scalar()
+                or ""
+            ),
+        })
+    return result
+
+
+@app.get("/api/v1/admin/booking-requests/{reservation_id}/document")
+def admin_booking_request_document(
+    reservation_id: str,
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    require_auth(request, s, "admin")
+    row = (
+        s.query(DriverVerification)
+        .join(Reservation, Reservation.id == DriverVerification.reservation_id)
+        .filter(Reservation.public_id == reservation_id)
+        .first()
+    )
+    if not row:
+        raise HTTPException(404, "Document not found")
+    if not row.encrypted_file:
+        raise HTTPException(410, "El documento se eliminó después de finalizar la revisión.")
+    try:
+        content = decrypt_document(row.encrypted_file)
+    except (RuntimeError, ValueError) as exc:
+        logger.error("Driver document decryption failed.")
+        raise HTTPException(503, "No pudimos abrir el documento de forma segura.") from exc
+    return Response(
+        content=content,
+        media_type=row.content_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{row.original_filename}"',
+            "Cache-Control": "no-store, private",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "sandbox",
+        },
+    )
+
+
+@app.post("/api/v1/admin/booking-requests/{reservation_id}/decision")
+async def decide_admin_booking_request(
+    reservation_id: str,
+    payload: BookingRequestDecision,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    s: DBSession = Depends(db),
+):
+    sess, admin = require_auth(request, s, "admin")
+    require_csrf(request, sess)
+    reservation = (
+        s.query(Reservation)
+        .filter_by(public_id=reservation_id)
+        .with_for_update()
+        .first()
+    )
+    if not reservation or reservation.status != "PENDING_REVIEW":
+        raise HTTPException(404, "La solicitud ya no está pendiente de revisión.")
+    verification = (
+        s.query(DriverVerification)
+        .filter_by(reservation_id=reservation.id)
+        .with_for_update()
+        .first()
+    )
+    if not verification or verification.status != "PENDING" or not verification.encrypted_file:
+        raise HTTPException(409, "La documentación de esta solicitud ya no está disponible.")
+
+    customer = s.query(Customer).filter_by(id=reservation.customer_id).first()
+    user = s.get(User, verification.user_id)
+    vehicle = s.get(Vehicle, reservation.vehicle_id)
+    if not customer or not user or not vehicle:
+        raise HTTPException(409, "No se pudo completar la revisión de esta solicitud.")
+
+    if payload.decision == "REJECT":
+        reason = payload.customer_message.strip()
+        if len(reason) < 8:
+            raise HTTPException(422, "Escribe un motivo claro para que el cliente pueda corregir su solicitud.")
+        verification.status = "REJECTED"
+        verification.review_note = reason[:500]
+        verification.reviewed_by = admin.id
+        verification.reviewed_at = now()
+        reservation.status = "REJECTED"
+        verification.encrypted_file = b""
+        message = f"Tu solicitud {reservation.public_id} no fue aprobada. Motivo: {reason}"
+        notify_user(s, user.id, "reservation", "Solicitud no aprobada", message, "/account?tab=reservations")
+        audit(s, request, admin.id, "reject", "booking_requests", reservation.public_id, {"reason": reason[:250]})
+        s.commit()
+        background_tasks.add_task(
+            dispatch_customer_notification_email,
+            user.id,
+            "Actualización de tu solicitud de alquiler",
+            message,
+            "/account?tab=reservations",
+        )
+        return {"ok": True, "id": reservation.public_id, "status": reservation.status}
+
+    if payload.decision != "APPROVE":
+        raise HTTPException(422, "Selecciona una decisión válida.")
+    try:
+        validate_driver_dates(
+            verification.date_of_birth,
+            verification.identity_expires_at,
+            verification.license_expires_at,
+            reservation.pickup_at.date(),
+            MINIMUM_RENTAL_AGE,
+        )
+    except ValueError as exc:
+        raise HTTPException(409, "Los datos de edad o vigencia ya no cumplen los requisitos para la fecha de recogida.") from exc
+
+    vehicle = (
+        s.query(Vehicle)
+        .filter(Vehicle.id == reservation.vehicle_id)
+        .with_for_update()
+        .first()
+    )
+    if not vehicle or vehicle.status != "ACTIVE":
+        raise HTTPException(409, "El vehículo ya no está disponible para aprobarse.")
+    overlap = (
+        s.query(Reservation.id)
+        .filter(
+            Reservation.vehicle_id == reservation.vehicle_id,
+            Reservation.id != reservation.id,
+            Reservation.status.in_(["PENDING", "PENDING_REVIEW", "PENDING_PAYMENT", "CONFIRMED", "ACTIVE"]),
+            Reservation.pickup_at < reservation.return_at,
+            Reservation.return_at > reservation.pickup_at,
+        )
+        .first()
+    )
+    if overlap:
+        raise HTTPException(409, "El vehículo tiene otra solicitud o reserva que se cruza con esas fechas.")
+
+    verification.status = "APPROVED"
+    verification.review_note = payload.customer_message.strip()[:500]
+    verification.reviewed_by = admin.id
+    verification.reviewed_at = now()
+    reservation.status = "PENDING_PAYMENT"
+    customer.status = "ACTIVE"
+    user.identity_status = "verified"
+    user.identity_provider = "manual_review"
+
+    square_ready = bool(SQUARE_TOKEN and SQUARE_LOCATION_ID and SQUARE_WEBHOOK_KEY and SQUARE_WEBHOOK_URL)
+    checkout_url = ""
+    if square_ready:
+        existing = (
+            s.query(Payment)
+            .filter_by(reservation_id=reservation.id, status="PENDING")
+            .order_by(Payment.id.desc())
+            .first()
+        )
+        if existing and existing.checkout_url:
+            checkout_url = existing.checkout_url
+        else:
+            amount = int((Decimal(reservation.total) * 100).quantize(Decimal("1")))
+            body = {
+                "idempotency_key": square_checkout_idempotency_key(reservation.public_id, 1),
+                "order": {
+                    "location_id": SQUARE_LOCATION_ID,
+                    "line_items": [{
+                        "name": f"Vehicle rental {reservation.public_id}",
+                        "quantity": "1",
+                        "base_price_money": {"amount": amount, "currency": reservation.currency},
+                    }],
+                },
+                "checkout_options": {
+                    "redirect_url": f"{FRONTEND_ORIGIN}/account?payment={reservation.public_id}",
+                },
+                "description": f"FRANKEY RentalsCars reservation {reservation.public_id}",
+            }
+            async with httpx.AsyncClient(timeout=20) as client:
+                response = await client.post(
+                    f"{SQUARE_BASE}/v2/online-checkout/payment-links",
+                    headers=await square_headers(),
+                    json=body,
+                )
+            if response.status_code >= 300:
+                raise HTTPException(502, "No se pudo preparar el enlace de pago seguro. La solicitud sigue pendiente; vuelve a intentarlo.")
+            square_link = (response.json() or {}).get("payment_link") or {}
+            checkout_url = square_link.get("url") or square_link.get("long_url") or ""
+            if not checkout_url:
+                raise HTTPException(502, "El proveedor de pagos no devolvió un enlace válido.")
+            s.add(Payment(
+                public_id=f"PAY-{uuid.uuid4().hex[:10].upper()}",
+                reservation_id=reservation.id,
+                provider="square",
+                status="PENDING",
+                amount=reservation.total,
+                currency=reservation.currency,
+                square_order_id=square_link.get("order_id") or "",
+                square_payment_link_id=square_link.get("id") or "",
+                checkout_url=checkout_url,
+            ))
+
+    if checkout_url:
+        message = f"Tu solicitud {reservation.public_id} fue aprobada. Ya puedes realizar el pago seguro desde tu cuenta."
+    else:
+        message = f"Tu solicitud {reservation.public_id} fue aprobada. El enlace de pago estará disponible en tu cuenta en cuanto el cobro esté habilitado."
+    if payload.customer_message.strip():
+        message += f" Nota: {payload.customer_message.strip()[:350]}"
+    verification.encrypted_file = b""
+    notify_user(s, user.id, "reservation", "Solicitud aprobada", message, "/account?tab=reservations")
+    if checkout_url:
+        notify_user(s, user.id, "payment", "Enlace de pago disponible", "Tu enlace seguro de pago ya está disponible en tu cuenta.", "/account?tab=reservations")
+    audit(s, request, admin.id, "approve", "booking_requests", reservation.public_id, {
+        "payment_link_created": bool(checkout_url),
+        "review_age": verification.age_at_pickup,
+    })
+    s.commit()
+    background_tasks.add_task(
+        dispatch_customer_notification_email,
+        user.id,
+        "Tu solicitud de alquiler fue aprobada",
+        message + (f" Enlace de pago: {checkout_url}" if checkout_url else ""),
+        "/account?tab=reservations",
+    )
+    return {
+        "ok": True,
+        "id": reservation.public_id,
+        "status": reservation.status,
+        "checkoutUrl": checkout_url,
+    }
+
+
 # ADMIN: RESERVATION STATUS
 # ============================================================
 
