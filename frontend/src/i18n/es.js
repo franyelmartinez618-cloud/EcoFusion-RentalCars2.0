@@ -772,7 +772,7 @@ const es = {
     admin: {
         console: "Consola de administración",
         modules: {
-            overview: "Resumen", vehicles: "Vehículos", reservations: "Reservas", payments: "Pagos", customers: "Clientes", reviews: "Valoraciones y reseñas", content: "Contenido del sitio", locations: "Ubicaciones", offers: "Ofertas", support: "Soporte", maintenance: "Mantenimiento", gps: "GPS", database: "CRUD de base de datos", settings: "Configuración"
+            overview: "Resumen", vehicles: "Vehículos", reservations: "Reservas", payments: "Pagos", customers: "Clientes", reviews: "Valoraciones y reseñas", content: "Contenido del sitio", locations: "Ubicaciones", offers: "Ofertas", support: "Soporte", maintenance: "Mantenimiento", gps: "GPS", database: "Registros del negocio", settings: "Configuración"
         },
         manage: "Gestionar",
         status: "Almacenamiento local de prototipo",
@@ -809,7 +809,7 @@ const es = {
         recordId: "ID del registro",
         jsonPayload: "Payload JSON",
         visualContent: "CONTENIDO VISUAL",
-        crudEditor: "EDITOR CRUD",
+        crudEditor: "EDITAR REGISTRO",
         editContent: "Editar contenido",
         add: "Agregar",
         editRecord: "Editar",
