@@ -1286,8 +1286,7 @@ app.add_middleware(
 # SECURITY HEADERS
 # ============================================================
 
-@app.middleware("http")
-async EDGE_GATE_PUBLIC_PATHS = frozenset({
+EDGE_GATE_PUBLIC_PATHS = frozenset({
     "/api/v1/health",
     "/api/v1/webhooks/square",
     "/api/v1/webhooks/persona",
