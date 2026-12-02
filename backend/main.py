@@ -2551,6 +2551,10 @@ def admin_security(
             SQUARE_TOKEN
             and SQUARE_LOCATION_ID
         ),
+        "squareWebhookConfigured": bool(
+            SQUARE_WEBHOOK_KEY
+            and SQUARE_WEBHOOK_URL
+        ),
         "firebaseConfigured": firebase_ready(),
         "identityProvider": (
             "persona"
