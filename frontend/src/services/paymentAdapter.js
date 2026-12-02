@@ -1,7 +1,15 @@
-// Frontend-first payment boundary. No Square secrets live in the browser.
-// Later: POST /payments/checkout to FastAPI and receive { checkoutUrl }.
-export async function createCheckout({ reservationId }) {
-    const demoUrl = import.meta.env.VITE_SQUARE_CHECKOUT_URL;
-    if (demoUrl) return { checkoutUrl: demoUrl, mode: "square-configured-demo" };
-    return { checkoutUrl: `/account/payments?reservation=${encodeURIComponent(reservationId)}`, mode: "prototype" };
+// All checkout sessions are created by FastAPI using the server-side Square credentials.
+// Never use a public/static checkout URL or a client-side payment secret.
+import { apiClient } from "./api";
+
+export async function createCheckout({ reservationId } = {}) {
+    const id = String(reservationId || "").trim();
+    if (!id) {
+        throw new Error("No se encontró la referencia de la reserva para iniciar el pago.");
+    }
+    const result = await apiClient.checkout(id);
+    if (!result?.checkoutUrl) {
+        throw new Error("El proveedor de pagos no devolvió una dirección de checkout válida.");
+    }
+    return result;
 }

@@ -79,7 +79,7 @@ logger = logging.getLogger(__name__)
 # CONFIGURATION
 # ============================================================
 
-ENV = os.getenv("ENVIRONMENT", "development")
+ENV = os.getenv("ENVIRONMENT", "development").strip().lower() or "development"
 
 FRONTEND_ORIGINS = [
     x.strip()
@@ -101,6 +101,7 @@ if ENV.strip().lower() in {"development", "dev", "local", "test"}:
         FRONTEND_ORIGINS = list(dict.fromkeys([*FRONTEND_ORIGINS, *sorted(local_dev_origins)]))
 FRONTEND_ORIGIN = FRONTEND_ORIGINS[0] if FRONTEND_ORIGINS else "http://localhost:5173"
 FIREBASE_PROJECT_ID = os.getenv("FIREBASE_PROJECT_ID", "ecofusion-rentalcars").strip()
+EDGE_GATE_SECRET = os.getenv("EDGE_GATE_SECRET", "").strip()
 
 TRUSTED_HOSTS = [
     x.strip()
@@ -1073,10 +1074,13 @@ def enforce_admin_ip_rate_limit(request: Request) -> None:
 Base.metadata.create_all(engine)
 
 
-def ensure_contact_verification_columns():
-    """Add the contact-channel fields to databases created by older releases."""
-    columns = {column["name"] for column in inspect(engine).get_columns("users")}
-    with engine.begin() as connection:
+def ensure_contact_verification_columns(target_engine=None):
+    """Idempotently upgrade legacy users columns required by the active auth model."""
+    target_engine = target_engine or engine
+    columns = {column["name"] for column in inspect(target_engine).get_columns("users")}
+    with target_engine.begin() as connection:
+        if "phone_verified" not in columns:
+            connection.execute(text("ALTER TABLE users ADD COLUMN phone_verified BOOLEAN NOT NULL DEFAULT 0"))
         if "contact_verified" not in columns:
             connection.execute(text("ALTER TABLE users ADD COLUMN contact_verified BOOLEAN NOT NULL DEFAULT 0"))
         if "contact_verification_method" not in columns:
@@ -1084,7 +1088,36 @@ def ensure_contact_verification_columns():
         connection.execute(text("UPDATE users SET contact_verified = 1 WHERE phone_verified = 1"))
 
 
+def ensure_reservation_location_columns(target_engine=None):
+    """Upgrade existing reservations tables without replacing production data."""
+    target_engine = target_engine or engine
+    columns = {column["name"] for column in inspect(target_engine).get_columns("reservations")}
+    index_columns = {
+        tuple(index.get("column_names") or [])
+        for index in inspect(target_engine).get_indexes("reservations")
+    }
+    column_type = "BIGINT UNSIGNED" if target_engine.dialect.name == "mysql" else "INTEGER"
+    with target_engine.begin() as connection:
+        if "pickup_location_id" not in columns:
+            connection.execute(text(
+                f"ALTER TABLE reservations ADD COLUMN pickup_location_id {column_type} NULL"
+            ))
+        if "return_location_id" not in columns:
+            connection.execute(text(
+                f"ALTER TABLE reservations ADD COLUMN return_location_id {column_type} NULL"
+            ))
+        if ("pickup_location_id",) not in index_columns:
+            connection.execute(text(
+                "CREATE INDEX ix_reservations_pickup_location_id ON reservations (pickup_location_id)"
+            ))
+        if ("return_location_id",) not in index_columns:
+            connection.execute(text(
+                "CREATE INDEX ix_reservations_return_location_id ON reservations (return_location_id)"
+            ))
+
+
 ensure_contact_verification_columns()
+ensure_reservation_location_columns()
 
 
 def ensure_california_service_areas():
@@ -1252,6 +1285,37 @@ app.add_middleware(
 # ============================================================
 # SECURITY HEADERS
 # ============================================================
+
+EDGE_GATE_PUBLIC_PATHS = frozenset({
+    "/api/v1/health",
+    "/api/v1/webhooks/square",
+    "/api/v1/webhooks/persona",
+})
+
+
+def api_requires_edge_key(path: str) -> bool:
+    return path.startswith("/api/") and path not in EDGE_GATE_PUBLIC_PATHS
+
+
+@app.middleware("http")
+async def require_cloudflare_origin(request: Request, call_next):
+    """Reject direct access to the public API origin; signed webhooks stay public."""
+    if ENV == "production" and EDGE_GATE_SECRET:
+        path = request.url.path
+        if api_requires_edge_key(path):
+            supplied = request.headers.get("X-Frankey-Edge-Key", "")
+            if not hmac.compare_digest(supplied, EDGE_GATE_SECRET):
+                return Response(
+                    content=json.dumps({"detail": "Direct API origin access is disabled."}),
+                    status_code=403,
+                    media_type="application/json",
+                    headers={
+                        "Cache-Control": "no-store",
+                        "X-Content-Type-Options": "nosniff",
+                    },
+                )
+    return await call_next(request)
+
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):

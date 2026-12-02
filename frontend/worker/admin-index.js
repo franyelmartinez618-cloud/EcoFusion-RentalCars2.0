@@ -68,7 +68,6 @@ export default {
             if (!isAdminRoute && !isAdminSessionRoute && !isNotificationRoute) {
                 return secureResponse(new Response("Not Found", { status: 404 }), { noStore: true });
             }
-            const ip = request.headers.get("CF-Connecting-IP") || "unknown";
             const rateKey = await getRequestRateKey(request);
             try {
                 if (!(await allowRequest(env, "ADMIN_API_LIMITER", rateKey))) return rateLimitResponse();
@@ -90,6 +89,8 @@ export default {
 
             const target = new URL(pathname + url.search, BACKEND_ORIGIN);
             const headers = new Headers(request.headers);
+            headers.delete("X-Frankey-Edge-Key");
+            if (env.EDGE_GATE_SECRET) headers.set("X-Frankey-Edge-Key", env.EDGE_GATE_SECRET);
             headers.set("X-Forwarded-Host", url.host);
             headers.set("X-Forwarded-Proto", "https");
             const upstream = await fetch(new Request(target, {
