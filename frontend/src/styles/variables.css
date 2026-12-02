@@ -51,39 +51,42 @@
 }
 
 html[data-theme="dark"]{
-    --color-nav-text:#e4eee3;
-    --color-nav-hover:#d5e6bb;
-    --color-nav-active:#b8d48d;
-    --color-nav-book:#d6e6b4;
-    --color-nav-book-bg:rgba(181,211,130,.13);
-    --color-primary:#b6d88b;
-    --color-accent:#d5b77a;
-    --color-heading-start:#b6d88b;
-    --color-heading-mid:#e2c98e;
-    --color-heading-end:#f0e6c8;
-    --color-primary-dark:#799d53;
-    --color-primary-light:#283322;
-    --color-neon-green:#c6e5a1;
-    --color-neon-purple:#d5b77a;
+    /* The dark theme keeps the same emerald/teal brand, with brighter contrast. */
+    --color-nav-text:#e4f5eb;
+    --color-nav-hover:#8af0bd;
+    --color-nav-active:#56dc99;
+    --color-nav-book:#72eeb0;
+    --color-nav-book-bg:rgba(77,214,141,.15);
+    --color-primary:#4dd68d;
+    --color-accent:#42bdb3;
+    --color-heading-start:#9af0bd;
+    --color-heading-mid:#5cdda0;
+    --color-heading-end:#64d4ce;
+    --color-primary-dark:#168b59;
+    --color-primary-light:#193a2a;
+    --color-neon-green:#52ff9b;
+    --color-neon-purple:#54c8cf;
 
-    --color-background:#10120f;
-    --color-surface:#171b15;
-    --color-card:#1d221b;
-    --color-input:#171c16;
-    --color-chip:#252c22;
-    --color-media:#151a14;
+    --color-background:#0c1712;
+    --color-surface:#12231a;
+    --color-card:#182b20;
+    --color-input:#14261c;
+    --color-chip:#20382a;
+    --color-media:#0f1e16;
 
-    --color-text:#f1f2e9;
-    --color-text-secondary:#b0b7a8;
-    --color-border:#3b4436;
+    --color-text:#eff9f2;
+    --color-text-secondary:#b2c9ba;
+    --color-border:#355341;
 
-    --shadow-sm:0 10px 28px rgba(0,0,0,.28);
-    --shadow-md:0 18px 45px rgba(0,0,0,.34);
-    --shadow-lg:0 26px 80px rgba(0,0,0,.44);
-    --shadow-card:0 14px 38px rgba(0,0,0,.32);
-    --shadow-hover:0 25px 65px rgba(0,0,0,.42);
+    --color-white:#ffffff;
+    --color-black:#050d08;
+
+    --shadow-sm:0 8px 24px rgba(0,0,0,.2);
+    --shadow-md:0 16px 40px rgba(0,0,0,.28);
+    --shadow-lg:0 24px 70px rgba(0,0,0,.38);
+    --shadow-card:0 12px 35px rgba(0,0,0,.24);
+    --shadow-hover:0 20px 55px rgba(0,0,0,.34);
 }
-
 /* Design System v2 */
 :root{
     --space-1:4px;
