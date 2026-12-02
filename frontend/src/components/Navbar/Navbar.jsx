@@ -43,7 +43,6 @@ export default function Navbar() {
     const closeMenu = () => setMenuOpen(false);
 
     const onboarding = Boolean(user?.role === "client" && user?.registrationRequired);
-    const onSetupPage = path === "/complete-account";
     const avatarUser = user && !onboarding
         ? { ...user, photoURL: firebaseUser?.photoURL || "" }
         : null;
