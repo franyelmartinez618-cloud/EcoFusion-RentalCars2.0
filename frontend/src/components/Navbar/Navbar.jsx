@@ -129,6 +129,7 @@ export default function Navbar() {
                         )}
 
                         <div className="navbar__account-links">
+                            {user?.role === "client" && <NotificationBell language={language} compact />}
                             {!user ? (
                                 <div className="navbar__guest-links">
                                     <Link to="/sign-in" className={path === "/sign-in" ? "is-active" : ""} onClick={closeMenu}>{t.nav.signIn}</Link>
