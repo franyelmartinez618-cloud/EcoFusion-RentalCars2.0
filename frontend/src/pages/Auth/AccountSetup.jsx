@@ -14,7 +14,7 @@ export default function AccountSetup() {
   const [step, setStep] = useState(1);
   const [name, setName] = useState(() => {
     let savedName = "";
-    try { savedName = sessionStorage.getItem("ecofusion-registration-name") || ""; } catch {}
+    try { savedName = sessionStorage.getItem("ecofusion-registration-name") || ""; } catch { /* Session storage may be unavailable in restricted browser contexts. */ }
     return user?.name || firebaseUser?.displayName || savedName;
   });
   const [phone, setPhone] = useState(user?.phone || firebaseUser?.phoneNumber || "");
