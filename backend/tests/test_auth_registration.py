@@ -1,6 +1,8 @@
 import unittest
 from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
+import main
 from main import (
     Customer,
     UserConsent,
@@ -104,6 +106,21 @@ class CustomerRegistrationStateTests(unittest.TestCase):
         self.assertFalse(profile_required)
         self.assertEqual(status, "phone_verification_required")
 
+
+
+    def test_revoked_firebase_token_does_not_fall_back_to_jwt_only_validation(self):
+        firebase_auth_stub = SimpleNamespace(
+            verify_id_token=Mock(side_effect=ValueError("Firebase token revoked"))
+        )
+        firebase_admin_stub = SimpleNamespace(_apps=[object()])
+
+        with patch.object(main, "firebase_auth", firebase_auth_stub), \
+             patch.object(main, "firebase_admin", firebase_admin_stub), \
+             patch.object(main._firebase_jwk_client, "get_signing_key_from_jwt") as jwks:
+            with self.assertRaisesRegex(ValueError, "revoked"):
+                main.verify_firebase_id_token("revoked-token")
+
+            jwks.assert_not_called()
 
     def test_persona_submission_is_not_identity_approval(self):
         self.assertEqual(PERSONA_IDENTITY_EVENT_STATUS["inquiry.completed"], "pending")
