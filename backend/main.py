@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import hmac
+import html as html_lib
 import json
 import logging
 import os
@@ -133,6 +134,10 @@ ADMIN_NOTIFICATION_EMAILS = [
     for item in os.getenv("ADMIN_NOTIFICATION_EMAILS", "").split(",")
     if item.strip()
 ]
+ADMIN_CONSOLE_ORIGIN = os.getenv(
+    "ADMIN_CONSOLE_ORIGIN",
+    "https://frankey-rentals-admin.frankeyrcs.workers.dev",
+).strip().rstrip("/")
 VAPID_PUBLIC_KEY = os.getenv("VAPID_PUBLIC_KEY", "").strip()
 VAPID_PRIVATE_KEY = os.getenv("VAPID_PRIVATE_KEY", "").strip()
 VAPID_SUBJECT = os.getenv("VAPID_SUBJECT", "mailto:notifications@frankey-rentalscars.com").strip()
@@ -1619,14 +1624,14 @@ def send_admin_notification_email(s: DBSession, title: str, message: str, link: 
             recipients.add(email.strip().lower())
 
     for email in sorted(recipients)[:MAX_ADMIN_ACCOUNTS]:
-        safe_title = str(title)[:140]
-        safe_message = str(message)[:500]
+        safe_title = html_lib.escape(str(title)[:140])
+        safe_message = html_lib.escape(str(message)[:500])
         safe_link = str(link or "")[:240]
         html = (
             "<div style='font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#17231b'>"
             "<h2>Frankey RentalsCars</h2>"
             f"<h3>{safe_title}</h3><p>{safe_message}</p>"
-            + (f"<p><a href='{FRONTEND_ORIGIN.rstrip('/')}{safe_link}'>Abrir panel</a></p>" if safe_link.startswith("/") else "")
+            + (f"<p><a href='{ADMIN_CONSOLE_ORIGIN}{safe_link}'>Abrir panel</a></p>" if safe_link.startswith("/") else "")
             + "</div>"
         )
         send_transactional_email(
@@ -1642,10 +1647,12 @@ def send_customer_notification_email(s: DBSession, user_id: int, title: str, mes
     if not customer_user or not customer_user.email:
         return
     safe_link = str(link or "")[:240]
+    safe_title = html_lib.escape(str(title)[:140])
+    safe_message = html_lib.escape(str(message)[:500])
     html = (
         "<div style='font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#17231b'>"
         "<h2>Frankey RentalsCars</h2>"
-        f"<h3>{str(title)[:140]}</h3><p>{str(message)[:500]}</p>"
+        f"<h3>{safe_title}</h3><p>{safe_message}</p>"
         + (f"<p><a href='{FRONTEND_ORIGIN.rstrip('/')}{safe_link}'>Ver mi cuenta</a></p>" if safe_link.startswith("/") else "")
         + "</div>"
     )
@@ -2572,7 +2579,7 @@ def complete_customer_registration(
                     "message": "Verifica tu teléfono por SMS o elige la confirmación por correo.",
                 },
             )
-        if re.sub(r"\\D", "", verified_phone) != re.sub(r"\\D", "", submitted_phone):
+                if re.sub(r"\D", "", verified_phone) != re.sub(r"\D", "", submitted_phone):
             raise HTTPException(403, "El teléfono verificado no coincide con el número del perfil.")
         phone = verified_phone[:40]
     else:
