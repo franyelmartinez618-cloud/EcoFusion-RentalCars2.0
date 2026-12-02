@@ -299,3 +299,8 @@ html[data-theme="dark"] .admin-app {
 .admin-login-honeypot{position:absolute!important;left:-10000px!important;top:auto!important;width:1px!important;height:1px!important;overflow:hidden!important;opacity:0!important;pointer-events:none!important}
 
 .admin-login-honeypot{position:absolute!important;left:-10000px!important;top:auto!important;width:1px!important;height:1px!important;overflow:hidden!important;opacity:0!important;pointer-events:none!important}
+
+.admin-stat--unavailable{border-style:dashed;background:var(--color-surface);color:var(--color-text-secondary)}
+.admin-stat--unavailable strong{color:var(--color-text-secondary);opacity:.75}
+.admin-stat--unavailable small{color:var(--color-text-secondary)}
+.admin-stat--unavailable:hover{border-color:var(--color-primary)}
