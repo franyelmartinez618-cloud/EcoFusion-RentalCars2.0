@@ -41,7 +41,7 @@ export default function SignIn() {
         if (result?.registrationRequired && !account?.role) {
             try {
                 if (result.email) sessionStorage.setItem("ecofusion-registration-email", result.email);
-            } catch {}
+            } catch { /* Session storage may be unavailable in restricted browser contexts. */ }
             navigate("/register");
             return;
         }
