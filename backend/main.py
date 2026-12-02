@@ -4140,10 +4140,12 @@ async def create_checkout(
     if (
         not SQUARE_TOKEN
         or not SQUARE_LOCATION_ID
+        or not SQUARE_WEBHOOK_KEY
+        or not SQUARE_WEBHOOK_URL
     ):
         raise HTTPException(
             503,
-            "Square is not configured",
+            "Secure payment is temporarily unavailable",
         )
 
     r = (
