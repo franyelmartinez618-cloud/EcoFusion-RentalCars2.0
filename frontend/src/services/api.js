@@ -55,6 +55,7 @@ export const apiClient = {
   locations: () => api("/locations"),
   myReservations: () => api("/account/reservations"),
   myPayments: () => api("/account/payments"),
+  paymentOptions: () => api("/account/payment-options"),
   availableVehicles: (pickupAt, returnAt) => {
     const query = new URLSearchParams({ pickup_at: pickupAt, return_at: returnAt });
     return api(`/vehicles/available?${query.toString()}`);
