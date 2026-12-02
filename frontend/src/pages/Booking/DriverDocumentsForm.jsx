@@ -3,6 +3,7 @@ import React from "react";
 function DriverDocumentsForm({
     language,
     pickupDate,
+    returnDate,
     dateOfBirth,
     setDateOfBirth,
     identityExpiresAt,
@@ -40,11 +41,11 @@ function DriverDocumentsForm({
                 </label>
                 <label>
                     {es ? "Vencimiento de la identificación" : "Identity document expiration"}
-                    <input type="date" value={identityExpiresAt} min={pickupDate || undefined} onChange={(event) => setIdentityExpiresAt(event.target.value)} required />
+                    <input type="date" value={identityExpiresAt} min={returnDate || pickupDate || undefined} onChange={(event) => setIdentityExpiresAt(event.target.value)} required />
                 </label>
                 <label>
                     {es ? "Vencimiento de la licencia" : "Driver's license expiration"}
-                    <input type="date" value={licenseExpiresAt} min={pickupDate || undefined} onChange={(event) => setLicenseExpiresAt(event.target.value)} required />
+                    <input type="date" value={licenseExpiresAt} min={returnDate || pickupDate || undefined} onChange={(event) => setLicenseExpiresAt(event.target.value)} required />
                 </label>
             </div>
             <label className="booking-driver-documents__upload">
