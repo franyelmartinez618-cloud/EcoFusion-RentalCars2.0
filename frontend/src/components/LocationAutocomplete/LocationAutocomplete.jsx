@@ -28,6 +28,7 @@ export default function LocationAutocomplete({
     const [query, setQuery] = useState("");
     const [open, setOpen] = useState(false);
     const [remote, setRemote] = useState([]);
+    const [googleConfigured, setGoogleConfigured] = useState(true);
     const [loading, setLoading] = useState(false);
     const [activeIndex, setActiveIndex] = useState(0);
     const [error, setError] = useState("");
@@ -56,7 +57,10 @@ export default function LocationAutocomplete({
             setError("");
             try {
                 const result = await apiClient.searchCaliforniaLocations(query.trim());
-                if (active) setRemote(Array.isArray(result?.suggestions) ? result.suggestions : []);
+                if (active) {
+                    setRemote(Array.isArray(result?.suggestions) ? result.suggestions : []);
+                    setGoogleConfigured(Boolean(result?.configured));
+                }
             } catch (requestError) {
                 if (active) {
                     setRemote([]);
@@ -181,13 +185,13 @@ export default function LocationAutocomplete({
                             </button>
                         ))}
                         {loading && <p className="location-autocomplete__status">{es ? "Buscando ubicaciones…" : "Searching locations…"}</p>}
-                        {!loading && !localMatches.length && !visibleRemote.length && <p className="location-autocomplete__status">{emptyMessage}</p>}
+                        {!loading && !localMatches.length && !visibleRemote.length && <p className="location-autocomplete__status">{googleConfigured ? emptyMessage : (es ? "La búsqueda de direcciones no está configurada. Por ahora solo aparecen las sedes existentes de California." : "Live address search is not configured. Only existing California service areas are available for now.")}</p>}
                         {error && <p className="location-autocomplete__error" role="alert">{error}</p>}
                         {visibleRemote.length > 0 && <div className="location-autocomplete__google">Powered by Google</div>}
                     </div>
                 )}
             </div>
-            <small className="location-autocomplete__hint">{es ? "Solo direcciones verificadas de California, Estados Unidos." : "Verified locations in California, United States only."}</small>
+            <small className="location-autocomplete__hint">{selected?.placeId ? "Powered by Google" : (es ? "Solo direcciones verificadas de California, Estados Unidos." : "Verified locations in California, United States only.")}</small>
         </div>
     );
 }
