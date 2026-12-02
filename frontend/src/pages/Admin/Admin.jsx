@@ -207,27 +207,237 @@ function Admin() {
     const { theme, language, toggleTheme, toggleLanguage, translations: t } = useApp();
     const { user, logout } = useAuth();
     const app = useAppData();
-    const [remote, setRemote] = useState({ vehicles: [], reservations: [], payments: [], customers: [], invoices: [], inquiries: [], maintenance: [], locations: [] });
+    const [remote, setRemote] = useState({ vehicles: [], reservations: [], payments: [], customers: [], invoices: [], inquiries: [], maintenance: [], locations: [], reviews: [] });
     const [serverReady, setServerReady] = useState(false);
-    const [active,setActive]=useState("overview");
-    const [editor,setEditor]=useState(null);
-    const [toast,setToast]=useState("");
+    const [remoteErrors, setRemoteErrors] = useState([]);
+    const [active, setActive] = useState("overview");
+    const [editor, setEditor] = useState(null);
+    const [toast, setToast] = useState("");
+    const seedStarted = useRef(false);
+
     const refreshRemote = async () => {
-        const [v,r,p,c,i,q,m,site,locations] = await Promise.all([apiClient.adminVehicles(), apiClient.adminReservations(), apiClient.adminPayments(), apiClient.adminCustomers(), apiClient.adminInvoices(), apiClient.adminInquiries(), apiClient.adminMaintenance(), apiClient.adminSiteConfiguration(), apiClient.locations()]);
-        setRemote({ vehicles:v||[], reservations:r||[], payments:p||[], customers:c||[], invoices:i||[], inquiries:q||[], maintenance:m||[], locations:locations||[] });
-        if (site) { if (site.content) app.setContent(site.content); if (site.settings) app.setSettings(site.settings); }
-        setServerReady(true);
+        const keys = ["vehicles", "reservations", "payments", "customers", "invoices", "inquiries", "maintenance", "site", "locations", "reviews"];
+        const requests = [
+            apiClient.adminVehicles(), apiClient.adminReservations(), apiClient.adminPayments(),
+            apiClient.adminCustomers(), apiClient.adminInvoices(), apiClient.adminInquiries(),
+            apiClient.adminMaintenance(), apiClient.adminSiteConfiguration(),
+            apiClient.adminLocations(), apiClient.adminReviews(),
+        ];
+        const results = await Promise.allSettled(requests);
+        const next = {};
+        const errors = [];
+        let successful = 0;
+        results.forEach((result, index) => {
+            const key = keys[index];
+            if (result.status === "fulfilled") {
+                successful += 1;
+                if (key === "site") {
+                    const site = result.value || {};
+                    if (site.content) app.setContent(site.content);
+                    if (site.settings) app.setSettings(site.settings);
+                } else {
+                    next[key] = Array.isArray(result.value) ? result.value : [];
+                }
+            } else errors.push(key);
+        });
+        if (Object.keys(next).length) setRemote((current) => ({ ...current, ...next }));
+        setServerReady(successful > 0);
+        setRemoteErrors(errors);
+
+        // Persist the six vehicles already displayed by the public catalogue into the real database,
+        // but only when the backend is reachable and has no vehicle records yet.
+        if (results[0].status === "fulfilled" && Array.isArray(results[0].value) && results[0].value.length === 0 && !seedStarted.current) {
+            seedStarted.current = true;
+            const imports = seedVehicles.map((vehicle) => {
+                let imageUrl = vehicle.imageUrl || "";
+                if (!imageUrl && vehicle.image) {
+                    try { imageUrl = new URL(vehicle.image, PUBLIC_SITE_URL).href; } catch { imageUrl = ""; }
+                }
+                return apiClient.adminCreateVehicle({
+                    name: vehicle.name,
+                    slug: vehicle.slug,
+                    category: vehicle.category || "",
+                    transmission: vehicle.transmission || "",
+                    fuel: "",
+                    seats: Number(vehicle.seats),
+                    price_per_day: Number(vehicle.price),
+                    location: "Los Angeles",
+                    status: "ACTIVE",
+                    image_url: imageUrl,
+                    metadata_json: {
+                        categoryLabel: vehicle.categoryLabel || "",
+                        color: vehicle.color || "",
+                        luggage: vehicle.luggage ?? null,
+                        efficiency: vehicle.efficiency || "",
+                        description: "",
+                        features: [],
+                        gallery: [],
+                    },
+                });
+            });
+            const seedResults = await Promise.allSettled(imports);
+            const importedCount = seedResults.filter((result) => result.status === "fulfilled").length;
+            const refreshedVehicles = await apiClient.adminVehicles();
+            setRemote((current) => ({ ...current, vehicles: refreshedVehicles || [] }));
+            if (importedCount) flash(language === "es" ? "Catálogo sincronizado con la base de datos." : "Vehicle catalogue synchronized with the database.");
+        }
+        return { successful, errors };
     };
-    useEffect(() => { refreshRemote().catch(() => setServerReady(false)); }, []);
-    const flash=(message)=>{setToast(message);window.clearTimeout(window.__efToast);window.__efToast=window.setTimeout(()=>setToast(""),2400);};
-    const collections={vehicles:serverReady?remote.vehicles:[],reservations:serverReady?remote.reservations:[],payments:serverReady?remote.payments:[],customers:serverReady?remote.customers:[],locations:serverReady?remote.locations:[],support:serverReady?remote.inquiries:[],maintenance:serverReady?remote.maintenance:[]};
-    const titles=t.admin.modules;
-    const openEditor=(type,row)=>setEditor({type,row:row?{...row}:{id:`${type.slice(0,3).toUpperCase()}-${Date.now().toString().slice(-6)}`,vehicleId:"",startAt:"",endAt:"",reason:"",status:"ACTIVE",__new:true}});
-    const save=async(row)=>{const type=editor.type;const isNew=Boolean(row.__new);const payload={...row};delete payload.__new;try{if(type==="vehicles"){const serverPayload={name:payload.name||"Vehicle",slug:payload.slug||`vehicle-${Date.now()}`,category:payload.category||"",transmission:payload.transmission?.trim()||"",fuel:payload.fuel?.trim()||"",seats:Number(payload.seats),price_per_day:Number(payload.pricePerDay??payload.price),location:payload.location||"",status:payload.generalStatus||payload.status||"HIDDEN",image_url:payload.imageUrl||"",metadata_json:{...(payload.metadata||{}),year:payload.year??payload.metadata?.year,color:payload.color??payload.metadata?.color,luggage:payload.luggage??payload.metadata?.luggage,description:payload.description||"",features:Array.isArray(payload.features)?payload.features:String(payload.features||"").split(/[\n,]/).map((item)=>item.trim()).filter(Boolean),gallery:Array.isArray(payload.gallery)?payload.gallery:String(payload.gallery||"").split(/[\n,]/).map((item)=>item.trim()).filter(Boolean)}}; if(payload.id && !String(payload.id).startsWith("VEH-") && Number.isFinite(Number(payload.id))){await apiClient.adminUpdateVehicle(Number(payload.id),serverPayload)}else{await apiClient.adminCreateVehicle(serverPayload)} await refreshRemote();}else if(type==="maintenance"){if(isNew){await apiClient.adminCreateMaintenance({vehicle_id:Number(payload.vehicleId),start_at:payload.startAt,end_at:payload.endAt,reason:payload.reason});}else{await apiClient.adminUpdateMaintenance(payload.id,payload.status);}await refreshRemote();}else if(type==="reservations"){await apiClient.adminUpdateReservation(payload.id,payload.status);await refreshRemote();}else if(type==="support"){await apiClient.adminUpdateInquiryStatus(payload.id,payload.status);await refreshRemote();}else{app.updateRecord(type,payload.id,payload);}setEditor(null);flash(`${t.admin.saved} ${titles[type]||type}.`);}catch(error){flash(error.message||t.admin.saveFailed||"Save failed");}};
-    const remove=async(type,id)=>{try{if(type==="vehicles" && Number.isFinite(Number(id))){await apiClient.adminDeleteVehicle(Number(id));await refreshRemote();}else{app.deleteRecord(type,id);}flash(`${t.admin.deleted} ${id} ${serverReady?"":"local"}`);}catch(error){flash(error.message||"Delete failed");}};
-    return <div className="admin-app"><aside className="admin-sidebar"><div className="admin-brand"><img src="/frankey-rentalscars-logo.webp?v=4" alt="Frankey RentalsCars" width={900} height={180} style={{ width: "min(100%, 200px)", height: "auto", maxHeight: "none", aspectRatio: "900 / 180", objectFit: "contain", flex: "0 1 auto" }}/><div><small>{t.admin.console}</small></div></div><nav>{moduleDefs.map(([key,icon])=><button key={key} className={active===key?"is-active":""} type="button" onClick={()=>setActive(key)}><span>{icon}</span>{titles[key]}</button>)}</nav><a className="admin-back" href={PUBLIC_SITE_URL}>← {t.common.backToWebsite}</a></aside>
-        <main className="admin-main"><header className="admin-topbar"><div><span>ADMIN / {String(titles[active]||active).toUpperCase()}</span><h1>{titles[active]||active}</h1></div><div className="admin-topbar__actions"><span className="admin-status"><i /> {t.admin.status}</span><div className="admin-controls" aria-label={`${t.admin.console} controls`}><button type="button" className="admin-control" onClick={toggleLanguage} aria-label={t.common.changeLanguage || "Change language"}><span className="admin-control__label">{t.admin.language}</span><strong>{language.toUpperCase()}</strong></button><button type="button" className="admin-control admin-control--theme" onClick={toggleTheme} aria-label={t.common.changeTheme || "Change theme"}><span className="admin-control__icon">{theme==="light"?"☾":"☀"}</span><span>{theme==="light"?t.admin.dark:t.admin.light}</span></button></div><span className="admin-user">{user?.email}</span><button type="button" className="admin-logout" onClick={async()=>{await logout(); window.location.href=(window.__ECOFUSION_ADMIN_STANDALONE__ === true || window.__FRANKEY_ADMIN_STANDALONE__ === true) ? "/" : (window.__ECOFUSION_ADMIN_BASE__ || "/admin/login");}}>{t.common.signOut}</button><a href={PUBLIC_SITE_URL}>{t.common.viewSite}</a></div></header><div className="admin-content"><div className="admin-notice"><strong>{t.admin.noticeTitle}</strong><span>{serverReady ? (t.admin.serverConnected || "Connected to backend") : (t.admin.localMode || "Backend data unavailable; local view shown")}</span></div>
-            {active==="overview"&&<Overview t={t} remote={remote} serverReady={serverReady} onModule={setActive} language={language}/>} {["reviews","offers","gps"].includes(active)&&<section className="admin-panel"><div className="admin-panel__header"><div><span className="admin-kicker">{titles[active]}</span><h2>{language==="es"?"No conectado":"Not connected"}</h2><p>{language==="es"?"Este módulo heredado no tiene una API operativa. No se ofrecen acciones locales que aparenten guardar cambios.":"This legacy module has no operational API. Local actions that could look persistent are disabled."}</p></div></div></section>} {active==="locations"&&<p className="admin-notice">{language==="es"?"Ubicaciones en modo de solo lectura. El backend no ofrece operaciones administrativas para editarlas.":"Locations are read-only because the backend has no administrative write endpoint."}</p>} {collections[active]&&<CRUDTable t={t} title={titles[active]} rows={collections[active]} type={active} onAdd={["vehicles","maintenance"].includes(active)?()=>openEditor(active):undefined} allowDelete={active==="vehicles"} allowEdit={["vehicles","reservations","support","maintenance"].includes(active)} onEdit={(row)=>openEditor(active,row)} onDelete={(id)=>remove(active,id)}/>} {active==="content"&&<ContentManager t={t} app={app} flash={flash} language={language}/>} {active==="settings"&&<Settings t={t} settings={app.settings} setSettings={app.setSettings} flash={flash}/>} {toast&&<div className="admin-toast">{toast}</div>} {editor&&<Editor t={t} type={editor.type} row={editor.row} vehicles={remote.vehicles} language={language} onCancel={()=>setEditor(null)} onSave={save}/>}        </div></main></div>;
+
+    useEffect(() => {
+        refreshRemote().catch(() => { setServerReady(false); setRemoteErrors(["dashboard"]); });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    const flash = (message) => {
+        setToast(message);
+        window.clearTimeout(window.__efToast);
+        window.__efToast = window.setTimeout(() => setToast(""), 3000);
+    };
+    const collections = {
+        vehicles: remote.vehicles,
+        reservations: remote.reservations,
+        payments: remote.payments,
+        customers: remote.customers,
+        locations: remote.locations,
+        support: remote.inquiries,
+        maintenance: remote.maintenance,
+        reviews: remote.reviews,
+    };
+    const titles = t.admin.modules;
+    const openEditor = (type, row) => {
+        const defaults = type === "maintenance"
+            ? { vehicleId: "", startAt: "", endAt: "", reason: "", status: "ACTIVE" }
+            : type === "locations"
+                ? { code: "LOC-" + Date.now().toString().slice(-6), name: "", city: "", region: "", countryCode: "US", address: "", phone: "", timezone: "America/Los_Angeles", status: "ACTIVE" }
+                : { id: type.slice(0, 3).toUpperCase() + "-" + Date.now().toString().slice(-6), status: "PENDING" };
+        setEditor({ type, row: row ? { ...row } : { ...defaults, __new: true } });
+    };
+
+    const save = async (row) => {
+        const type = editor.type;
+        const isNew = Boolean(row.__new);
+        const payload = { ...row };
+        delete payload.__new;
+        try {
+            if (type === "vehicles") {
+                const serverPayload = {
+                    name: payload.name || "Vehicle",
+                    slug: payload.slug || "vehicle-" + Date.now(),
+                    category: payload.category || "",
+                    transmission: payload.transmission?.trim() || "",
+                    fuel: payload.fuel?.trim() || "",
+                    seats: Number(payload.seats),
+                    price_per_day: Number(payload.pricePerDay ?? payload.price),
+                    location: payload.location || "",
+                    status: payload.status || "HIDDEN",
+                    image_url: payload.imageUrl || "",
+                    metadata_json: {
+                        ...(payload.metadata || {}),
+                        year: payload.year ?? payload.metadata?.year ?? null,
+                        color: payload.color ?? payload.metadata?.color ?? "",
+                        luggage: payload.luggage ?? payload.metadata?.luggage ?? null,
+                        description: payload.description || "",
+                        features: Array.isArray(payload.features) ? payload.features : String(payload.features || "").split(/[\n,]/).map((item) => item.trim()).filter(Boolean),
+                        gallery: Array.isArray(payload.gallery) ? payload.gallery : String(payload.gallery || "").split(/[\n,]/).map((item) => item.trim()).filter(Boolean),
+                    },
+                };
+                if (!isNew && Number.isFinite(Number(payload.id))) await apiClient.adminUpdateVehicle(Number(payload.id), serverPayload);
+                else await apiClient.adminCreateVehicle(serverPayload);
+            } else if (type === "maintenance") {
+                if (isNew) await apiClient.adminCreateMaintenance({ vehicle_id: Number(payload.vehicleId), start_at: payload.startAt, end_at: payload.endAt, reason: payload.reason });
+                else await apiClient.adminUpdateMaintenance(payload.id, payload.status);
+            } else if (type === "reservations") {
+                await apiClient.adminUpdateReservation(payload.id, payload.status);
+            } else if (type === "support") {
+                await apiClient.adminUpdateInquiryStatus(payload.id, payload.status);
+            } else if (type === "reviews") {
+                await apiClient.adminUpdateReview(payload.id, payload.status);
+            } else if (type === "locations") {
+                const locationPayload = {
+                    code: payload.code,
+                    name: payload.name,
+                    city: payload.city || "",
+                    state_region: payload.region || "",
+                    country_code: (payload.countryCode || "US").toUpperCase(),
+                    address: payload.address || "",
+                    phone: payload.phone || "",
+                    timezone: payload.timezone || "America/Los_Angeles",
+                    active: payload.status === "ACTIVE",
+                };
+                if (isNew) await apiClient.adminCreateLocation(locationPayload);
+                else await apiClient.adminUpdateLocation(payload.id, locationPayload);
+            }
+            await refreshRemote();
+            setEditor(null);
+            flash((t.admin.saved || "Saved") + " " + (titles[type] || type) + ".");
+        } catch (error) {
+            flash(error.message || t.admin.saveFailed || "Save failed");
+        }
+    };
+
+    const remove = async (type, id) => {
+        try {
+            if (type === "vehicles" && Number.isFinite(Number(id))) {
+                await apiClient.adminDeleteVehicle(Number(id));
+                await refreshRemote();
+            } else if (type === "locations") {
+                flash(language === "es" ? "Desactiva la ubicación para retirarla de las reservas sin borrar historial." : "Deactivate a location to hide it from booking without deleting history.");
+                return;
+            } else if (type === "reviews") {
+                await apiClient.adminUpdateReview(id, "HIDDEN");
+                await refreshRemote();
+            }
+            flash((t.admin.deleted || "Updated") + " " + id);
+        } catch (error) {
+            flash(error.message || "Delete failed");
+        }
+    };
+
+    return <div className="admin-app">
+        <aside className="admin-sidebar">
+            <div className="admin-brand"><img src="/frankey-rentalscars-logo.webp?v=4" alt="Frankey RentalsCars" width={900} height={180} style={{ width: "min(100%, 200px)", height: "auto", maxHeight: "none", aspectRatio: "900 / 180", objectFit: "contain", flex: "0 1 auto" }}/><div><small>{t.admin.console}</small></div></div>
+            <nav>{moduleDefs.map(([key, icon]) => <button key={key} className={active === key ? "is-active" : ""} type="button" onClick={() => setActive(key)}><span>{icon}</span>{titles[key]}</button>)}</nav>
+            <a className="admin-back" href={PUBLIC_SITE_URL}>← {t.common.backToWebsite}</a>
+        </aside>
+        <main className="admin-main">
+            <header className="admin-topbar">
+                <div><span>ADMIN / {String(titles[active] || active).toUpperCase()}</span><h1>{titles[active] || active}</h1></div>
+                <div className="admin-topbar__actions">
+                    <span className="admin-status"><i /> {serverReady ? (language === "es" ? "Conectado" : "Connected") : (language === "es" ? "Conexión pendiente" : "Connecting")}</span>
+                    <div className="admin-controls" aria-label={t.admin.console + " controls"}>
+                        <button type="button" className="admin-control" onClick={toggleLanguage} aria-label={t.common.changeLanguage || "Change language"}><span className="admin-control__label">{t.admin.language}</span><strong>{language.toUpperCase()}</strong></button>
+                        <button type="button" className="admin-control admin-control--theme" onClick={toggleTheme} aria-label={t.common.changeTheme || "Change theme"}><span className="admin-control__icon">{theme === "light" ? "☾" : "☀"}</span><span>{theme === "light" ? t.admin.dark : t.admin.light}</span></button>
+                    </div>
+                    <span className="admin-user">{user?.email}</span>
+                    <button type="button" className="admin-logout" onClick={async () => { await logout(); window.location.href = (window.__ECOFUSION_ADMIN_STANDALONE__ === true || window.__FRANKEY_ADMIN_STANDALONE__ === true) ? "/" : (window.__ECOFUSION_ADMIN_BASE__ || "/admin/login"); }}>{t.common.signOut}</button>
+                    <a href={PUBLIC_SITE_URL}>{t.common.viewSite}</a>
+                </div>
+            </header>
+            <div className="admin-content">
+                <div className={remoteErrors.length ? "admin-notice admin-notice--warning" : "admin-notice"}>
+                    <strong>{t.admin.noticeTitle}</strong>
+                    <span>{remoteErrors.length
+                        ? (language === "es" ? "Algunos datos no cargaron: " + remoteErrors.join(", ") + ". El resto del panel sigue conectado." : "Some data could not load: " + remoteErrors.join(", ") + ". Other modules remain connected.")
+                        : (serverReady ? (t.admin.serverConnected || "Connected to backend") : (t.admin.localMode || "Connecting to backend…"))}</span>
+                </div>
+                {active === "overview" && <Overview t={t} remote={remote} serverReady={serverReady} onModule={setActive} language={language} />}
+                {active === "vehicles" && <CRUDTable t={t} title={titles.vehicles} rows={collections.vehicles} type="vehicles" onAdd={() => openEditor("vehicles")} onEdit={(row) => openEditor("vehicles", row)} onDelete={(id) => remove("vehicles", id)} allowEdit allowDelete />}
+                {active === "reservations" && <CRUDTable t={t} title={titles.reservations} rows={collections.reservations} type="reservations" onEdit={(row) => openEditor("reservations", row)} allowEdit allowDelete={false} />}
+                {active === "payments" && <CRUDTable t={t} title={titles.payments} rows={collections.payments} type="payments" allowEdit={false} allowDelete={false} />}
+                {active === "customers" && <CRUDTable t={t} title={titles.customers} rows={collections.customers} type="customers" allowEdit={false} allowDelete={false} />}
+                {active === "reviews" && <section className="admin-panel"><div className="admin-panel__header"><div><span className="admin-kicker">{language === "es" ? "OPINIONES DE CLIENTES" : "CUSTOMER REVIEWS"}</span><h2>{language === "es" ? "Revisión antes de publicar" : "Moderate before publishing"}</h2><p>{language === "es" ? "Las valoraciones pendientes no aparecen en la web hasta que las publiques." : "Pending reviews stay private until you publish them."}</p></div></div><CRUDTable t={t} title={titles.reviews} rows={collections.reviews} type="reviews" onEdit={(row) => openEditor("reviews", row)} allowEdit allowDelete={false}/></section>}
+                {active === "locations" && <section><p className="admin-notice">{language === "es" ? "Ubicaciones son zonas y puntos de recogida/devolución usados en el formulario de reserva. No es seguimiento GPS de vehículos." : "Locations are service and pickup/return points used in booking. This is not live GPS tracking."}</p><CRUDTable t={t} title={titles.locations} rows={collections.locations} type="locations" onAdd={() => openEditor("locations")} onEdit={(row) => openEditor("locations", row)} allowEdit allowDelete={false}/></section>}
+                {active === "offers" && <OffersManager t={t} app={app} flash={flash} language={language}/>}
+                {active === "support" && <section><p className="admin-notice">{language === "es" ? "Los mensajes enviados desde Contacto aparecen aquí para seguimiento. Actualiza su estado cuando los atiendas." : "Messages sent from Contact appear here for follow-up. Update the status as you handle them."}</p><CRUDTable t={t} title={titles.support} rows={collections.support} type="support" onEdit={(row) => openEditor("support", row)} allowEdit allowDelete={false}/></section>}
+                {active === "maintenance" && <section><p className="admin-notice">{language === "es" ? "Programa un periodo en el que un vehículo no estará disponible. El sistema evita solaparlo con reservas activas." : "Schedule a period when a vehicle is unavailable. The system prevents overlap with active reservations."}</p><CRUDTable t={t} title={titles.maintenance} rows={collections.maintenance} type="maintenance" onAdd={() => openEditor("maintenance")} onEdit={(row) => openEditor("maintenance", row)} allowEdit allowDelete={false}/></section>}
+                {active === "content" && <ContentManager t={t} app={app} flash={flash} language={language}/>}
+                {active === "settings" && <Settings t={t} settings={app.settings} setSettings={app.setSettings} flash={flash}/>}
+                {toast && <div className="admin-toast" role="status">{toast}</div>}
+                {editor && <Editor t={t} type={editor.type} row={editor.row} vehicles={remote.vehicles} language={language} onCancel={() => setEditor(null)} onSave={save}/>}
+            </div>
+        </main>
+    </div>;
 }
 
 export default Admin;
