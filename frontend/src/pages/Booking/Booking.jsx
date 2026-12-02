@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import PageShell from "../../components/PageShell/PageShell";
 import { useApp } from "../../context/AppContext";
 import { useAppData } from "../../context/AppDataContext";
@@ -42,6 +42,24 @@ function Booking() {
     const [identityRequired, setIdentityRequired] = useState(false);
     const [resolvedLocations, setResolvedLocations] = useState([]);
 
+    useEffect(() => {
+        let active = true;
+        const placeIds = [...new Set([pickupLocationId, returnLocationId]
+            .filter((value) => String(value).startsWith("google:"))
+            .map((value) => String(value).slice(7)))];
+        if (!placeIds.length) return undefined;
+        Promise.all(placeIds.map((placeId) => apiClient.resolveCaliforniaLocation(placeId)))
+            .then((rows) => {
+                if (active) setResolvedLocations(rows);
+            })
+            .catch(() => {
+                if (active) setError(language === "es"
+                    ? "No pudimos volver a verificar una dirección de California. Selecciónala nuevamente."
+                    : "We could not re-verify a California location. Please select it again.");
+            });
+        return () => { active = false; };
+    }, [pickupLocationId, returnLocationId, language]);
+
     const activeLocations = useMemo(
         () => [...(locations || []), ...resolvedLocations]
             .filter((location) => location?.active !== false && location?.id != null && location?.countryCode === "US" && location?.region === "California")
@@ -84,13 +102,13 @@ function Booking() {
             setError(language === "es" ? "Una de las sedes ya no está disponible. Actualiza la página y selecciona otra." : "One of the locations is no longer available. Refresh and choose another.");
             return;
         }
-        if (!Number.isSafeInteger(Number(pickupLocationId)) || !Number.isSafeInteger(Number(returnLocationId))) {
-            setError(language === "es" ? "Las sedes de California están visibles, pero el servicio de reservas aún no ha sincronizado sus identificadores. Inténtalo de nuevo en unos minutos." : "California pickup areas are visible, but the booking service has not synchronized their IDs yet. Please try again shortly.");
-            return;
-        }
 
         const pickupAt = `${pickupDate}T${pickupTime}:00`;
         const returnAt = `${returnDate}T${returnTime}:00`;
+        const pickupUsesGoogle = pickupLocationId.startsWith("google:");
+        const returnUsesGoogle = returnLocationId.startsWith("google:");
+        const pickupLocation = activeLocations.find((item) => String(item.id) === pickupLocationId);
+        const returnLocation = activeLocations.find((item) => String(item.id) === returnLocationId);
         setBusy(true);
         try {
             const identity = await apiClient.identityStatus();
@@ -107,8 +125,10 @@ function Booking() {
                 vehicle_id: Number(vehicle.id),
                 pickup_at: pickupAt,
                 return_at: returnAt,
-                pickup_location_id: Number(pickupLocationId),
-                return_location_id: Number(returnLocationId),
+                pickup_location_id: pickupUsesGoogle ? null : Number(pickupLocationId),
+                return_location_id: returnUsesGoogle ? null : Number(returnLocationId),
+                pickup_place_id: pickupUsesGoogle ? (pickupLocation?.placeId || pickupLocationId.slice(7)) : null,
+                return_place_id: returnUsesGoogle ? (returnLocation?.placeId || returnLocationId.slice(7)) : null,
                 currency: "USD",
                 notes: "",
             });
