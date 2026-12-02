@@ -1,6 +1,6 @@
 .vehicle-card{position:relative;isolation:isolate;min-width:0;height:570px;perspective:1400px}
 .vehicle-card.is-flipped{z-index:4}
-.vehicle-card__inner{position:relative;width:100%;height:100%;transform:rotateY(0);transform-style:preserve-3d;transition:transform 720ms cubic-bezier(.2,.72,.25,1)}
+.vehicle-card__inner{position:relative;width:100%;height:100%;transform:rotateY(0);transform-style:preserve-3d;transform-origin:center center;will-change:transform;transition:transform 680ms cubic-bezier(.22,.72,.2,1)}
 .vehicle-card.is-flipped .vehicle-card__inner{transform:rotateY(180deg)}
 .vehicle-card__face{position:absolute;inset:0;display:flex;flex-direction:column;width:100%;height:100%;min-width:0;padding:20px;overflow:hidden;border:1px solid var(--color-border);border-radius:22px;background:var(--color-card);color:var(--color-text);box-shadow:var(--shadow-card);backface-visibility:hidden;-webkit-backface-visibility:hidden}
 .vehicle-card__face--front{transform:rotateY(0) translateZ(1px)}
@@ -45,3 +45,13 @@
 .vehicle-card__offer-badge{display:inline-flex;align-self:flex-start;width:max-content;max-width:100%;padding:5px 8px;border-radius:999px;background:color-mix(in srgb,#1ca85b 14%,var(--color-card));color:#16894a;font-size:8px;font-weight:950;letter-spacing:.08em;text-transform:uppercase}
 .vehicle-card__price del{display:block;margin:2px 0;color:var(--color-text-secondary);font-size:11px;font-weight:650;text-decoration-thickness:1px}
 .vehicle-card__price del+strong{color:var(--color-primary)}
+
+
+/* Keep each face legible during the turn and avoid accidental clipping of the back side. */
+.vehicle-card{perspective:1350px;perspective-origin:50% 50%}
+.vehicle-card__inner{backface-visibility:visible;-webkit-backface-visibility:visible}
+.vehicle-card__face--front,.vehicle-card__face--back{transform-style:preserve-3d}
+.vehicle-card__details-toggle:active{transform:scale(.98)}
+@media(prefers-reduced-motion:reduce){
+    .vehicle-card__inner{transition:none}
+}
