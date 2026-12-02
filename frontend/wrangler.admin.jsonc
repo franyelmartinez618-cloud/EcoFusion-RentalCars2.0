@@ -37,5 +37,6 @@
         "period": 60
       }
     }
-  ]
+  ],
+  "preview_urls": false
 }
