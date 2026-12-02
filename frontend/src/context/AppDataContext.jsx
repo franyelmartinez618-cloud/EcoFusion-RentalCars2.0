@@ -171,7 +171,7 @@ function getInitialData() {
 // The standalone admin portal skips customer-only requests and loads only what its screens need.
 export function AppDataProvider({ children, adminMode = false }) {
     const [data, setData] = useState(getInitialData);
-    const [serverData, setServerData] = useState({ vehicles: [], locations: [], reservations: [], payments: [], customers: [], invoices: [] });
+    const [serverData, setServerData] = useState({ vehicles: [], locations: [], reservations: [], payments: [], customers: [], invoices: [], reviews: [] });
     const { user: authUser, loading: authLoading } = useAuth();
 
     const refreshServerData = async () => {
@@ -179,6 +179,7 @@ export function AppDataProvider({ children, adminMode = false }) {
             apiClient.vehicles(),
             apiClient.locations(),
             apiClient.siteConfiguration(),
+            apiClient.reviews(),
         ]);
         const accountResults = authUser?.role === "client"
             ? await Promise.allSettled([apiClient.myReservations(), apiClient.myPayments()])
@@ -199,6 +200,9 @@ export function AppDataProvider({ children, adminMode = false }) {
                 : [],
             customers: [],
             invoices: [],
+            reviews: publicResults[3].status === "fulfilled" && Array.isArray(publicResults[3].value)
+                ? publicResults[3].value
+                : [],
         });
         if (publicResults[2].status === "fulfilled") {
             const configuration = publicResults[2].value || {};
@@ -243,7 +247,7 @@ export function AppDataProvider({ children, adminMode = false }) {
     const value = useMemo(() => ({
         data,
         vehicles: adminMode ? data.vehicles : (serverData.vehicles.length ? serverData.vehicles : (data.vehicles.length ? data.vehicles : seedVehicles.map(normalizeVehicle))),
-        reviews: data.reviews,
+        reviews: adminMode ? data.reviews : serverData.reviews,
         content: data.content,
         locations: adminMode ? data.locations : (serverData.locations.length ? serverData.locations : data.locations),
         offers: data.offers,
