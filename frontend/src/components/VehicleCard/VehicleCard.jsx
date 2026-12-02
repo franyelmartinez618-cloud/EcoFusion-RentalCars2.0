@@ -17,7 +17,7 @@ function FeatureIcon({ kind }) {
     return <svg className="vehicle-card__feature-icon" viewBox="0 0 24 24" aria-hidden="true" {...common}>{paths[kind] || paths.seats}</svg>;
 }
 
-function VehicleCard({ vehicle, compact = false, index = 0 }) {
+function VehicleCard({ vehicle, compact = false }) {
     const { translations: t, language } = useApp();
     const { showToast } = useToast();
     const [flipped, setFlipped] = useState(false);
@@ -74,7 +74,7 @@ function VehicleCard({ vehicle, compact = false, index = 0 }) {
     };
 
     return (
-        <article data-flipped={flipped ? "true" : "false"} className={`vehicle-card reveal reveal--delay-${Math.min(index + 1, 4)} ${compact ? "vehicle-card--compact" : ""} ${flipped ? "is-flipped" : ""}`}>
+        <article data-flipped={flipped ? "true" : "false"} className={`vehicle-card ${compact ? "vehicle-card--compact" : ""} ${flipped ? "is-flipped" : ""}`}>
             <div className="vehicle-card__inner">
                 <section className="vehicle-card__face vehicle-card__face--front" aria-hidden={flipped} inert={flipped}>
                     <div className="vehicle-card__header">
