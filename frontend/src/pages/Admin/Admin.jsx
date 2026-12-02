@@ -142,12 +142,17 @@ function Settings({ t, settings, setSettings, flash, language }) {
 
 function PaymentsManager({ t, rows, language }) {
     const [squareConfigured, setSquareConfigured] = useState(null);
+    const [squareWebhookConfigured, setSquareWebhookConfigured] = useState(false);
     const [checking, setChecking] = useState(true);
     const es = language === "es";
     useEffect(() => {
         let active = true;
         apiClient.security()
-            .then((status) => active && setSquareConfigured(Boolean(status?.squareConfigured)))
+            .then((status) => {
+                if (!active) return;
+                setSquareConfigured(Boolean(status?.squareConfigured));
+                setSquareWebhookConfigured(Boolean(status?.squareWebhookConfigured));
+            })
             .catch(() => active && setSquareConfigured(false))
             .finally(() => active && setChecking(false));
         return () => { active = false; };
@@ -165,12 +170,14 @@ function PaymentsManager({ t, rows, language }) {
                 <article><span>{es ? "Pagos confirmados" : "Confirmed payments"}</span><strong>{paid.length}</strong></article>
                 <article><span>{es ? "Pendientes" : "Pending"}</span><strong>{pending.length}</strong></article>
             </div>
-            <div className={squareConfigured ? "admin-payment-connection is-ready" : "admin-payment-connection"}>
+            <div className={squareConfigured && squareWebhookConfigured ? "admin-payment-connection is-ready" : "admin-payment-connection"}>
                 <span className="admin-payment-connection__dot" />
-                <div><strong>{checking ? (es ? "Comprobando Square…" : "Checking Square…") : squareConfigured ? (es ? "Square configurado" : "Square configured") : (es ? "Square no está configurado" : "Square is not configured")}</strong>
-                    <p>{squareConfigured
-                        ? (es ? "El backend tiene las credenciales para crear enlaces de cobro. Comprueba que el webhook de Square apunte a la API para confirmar cada pago." : "The backend has credentials for hosted checkout. Ensure Square's webhook points to the API to confirm each payment.")
-                        : (es ? "No se puede cobrar en línea hasta configurar las credenciales privadas de Square en el backend. El panel no permite marcar pagos como recibidos manualmente." : "Online payments cannot be collected until private Square credentials are configured in the backend. The dashboard does not allow manual payment confirmation.")}</p>
+                <div><strong>{checking ? (es ? "Comprobando Square…" : "Checking Square…") : !squareConfigured ? (es ? "Checkout no configurado" : "Checkout not configured") : squareWebhookConfigured ? (es ? "Checkout y webhook configurados" : "Checkout and webhook configured") : (es ? "Falta configurar webhook" : "Webhook setup incomplete")}</strong>
+                    <p>{!squareConfigured
+                        ? (es ? "Faltan el Access Token y el Location ID privados de Square. No se pueden crear cobros en línea." : "Square's private Access Token and Location ID are missing. Online checkout cannot be created.")
+                        : !squareWebhookConfigured
+                            ? (es ? "El checkout puede crearse, pero falta la clave de firma o la URL del webhook. Los pagos no se confirmarán automáticamente hasta completar esa configuración." : "Checkout can be created, but the webhook signature key or notification URL is missing. Payments will not be confirmed automatically until configured.")
+                            : (es ? "Checkout y webhook aparecen configurados. Square notifica cada resultado a la API para confirmar pagos y generar facturas." : "Checkout and webhook appear configured. Square notifies the API of each result to confirm payments and create invoices.")}</p>
                 </div>
             </div>
             <div className="admin-payment-flow"><strong>{es ? "Flujo de pago" : "Payment flow"}</strong><span>{es ? "1. El cliente crea una reserva." : "1. Customer creates a reservation."}</span><span>{es ? "2. Desde su cuenta pulsa Pagar ahora y abre el checkout seguro de Square." : "2. From their account they select Pay now and open Square's secure checkout."}</span><span>{es ? "3. Square notifica el resultado; el sistema confirma la reserva y genera la factura." : "3. Square sends the result; the system confirms the reservation and creates the invoice."}</span></div>
