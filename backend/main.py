@@ -135,7 +135,7 @@ TERMS_VERSION = os.getenv("TERMS_VERSION", "2026-09-16").strip() or "2026-09-16"
 
 MAX_BODY_BYTES = 1024 * 1024
 MAX_DRIVER_DOCUMENT_BODY_BYTES = MAX_DRIVER_DOCUMENT_BYTES + (256 * 1024)
-MINIMUM_RENTAL_AGE = max(18, min(25, int(os.getenv("MINIMUM_RENTAL_AGE", "20"))))
+MINIMUM_RENTAL_AGE = max(20, min(25, int(os.getenv("MINIMUM_RENTAL_AGE", "20"))))
 
 ADMIN_SESSION_TTL = max(900, min(SESSION_TTL, int(os.getenv("ADMIN_SESSION_TTL_SECONDS", "900"))))
 ADMIN_BOOTSTRAP_TOKEN = os.getenv("ADMIN_BOOTSTRAP_TOKEN", "").strip()
@@ -4018,6 +4018,7 @@ async def create_booking_request(
             license_expires_at=license_expires_at,
             pickup_date=pickup_date,
             minimum_age=MINIMUM_RENTAL_AGE,
+            rental_end_date=return_at.date(),
         )
         raw_document = await document.read(MAX_DRIVER_DOCUMENT_BYTES + 1)
         metadata = validate_document(document.filename or "", document.content_type or "", raw_document)
@@ -5166,6 +5167,7 @@ async def decide_admin_booking_request(
             verification.license_expires_at,
             reservation.pickup_at.date(),
             MINIMUM_RENTAL_AGE,
+            rental_end_date=reservation.return_at.date(),
         )
     except ValueError as exc:
         raise HTTPException(409, "Los datos de edad o vigencia ya no cumplen los requisitos para la fecha de recogida.") from exc
@@ -5331,7 +5333,7 @@ def update_admin_reservation_status(
             .filter(
                 Reservation.vehicle_id == reservation.vehicle_id,
                 Reservation.id != reservation.id,
-                Reservation.status.in_(["PENDING", "CONFIRMED", "ACTIVE"]),
+                Reservation.status.in_(["PENDING", "PENDING_REVIEW", "PENDING_PAYMENT", "CONFIRMED", "ACTIVE"]),
                 Reservation.pickup_at < reservation.return_at,
                 Reservation.return_at > reservation.pickup_at,
             )
