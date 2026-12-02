@@ -94,7 +94,7 @@ export default {
       const rateKey = await getRequestRateKey(request);
       const isCustomerAuthAction = pathname.startsWith("/api/v1/auth/");
       const isContactAction = pathname === "/api/v1/contact";
-      const isBookingAction = pathname === "/api/v1/account/reservations";
+      const isBookingAction = ["/api/v1/account/reservations", "/api/v1/account/booking-requests"].includes(pathname);
       const ipRateKey = await digestRateKey(`ip:${request.headers.get("CF-Connecting-IP") || "unknown"}`);
 
       try {
