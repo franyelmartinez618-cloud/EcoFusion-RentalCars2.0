@@ -11,6 +11,7 @@ import uuid
 import threading
 import re
 from pathlib import Path
+from urllib.parse import urlparse
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Literal, Optional
@@ -222,6 +223,32 @@ PERSONA_IDENTITY_EVENT_STATUS = {
     "inquiry.declined": "failed",
     "inquiry.marked-for-review": "review",
 }
+
+PERSONA_API_VERSION = "2026-09-29"
+
+
+def persona_one_time_link(response_data: dict) -> str:
+    """Return only a secure one-time verification link hosted by Persona."""
+    meta = response_data.get("meta") if isinstance(response_data, dict) else {}
+    if not isinstance(meta, dict):
+        return ""
+
+    for key in ("one-time-link", "one-time-link-short"):
+        candidate = str(meta.get(key) or "").strip()
+        if not candidate:
+            continue
+        parsed = urlparse(candidate)
+        host = (parsed.hostname or "").lower()
+        allowed_host = (
+            host == "withpersona.com"
+            or host.endswith(".withpersona.com")
+            or host == "perso.na"
+            or host.endswith(".perso.na")
+        )
+        if parsed.scheme == "https" and allowed_host:
+            return candidate
+    return ""
+
 REQUIRE_IDENTITY_FOR_REGISTRATION = os.getenv(
     "REQUIRE_IDENTITY_FOR_REGISTRATION",
     "false",
@@ -4527,11 +4554,17 @@ def identity_status(
         "client",
     )
 
+    can_start = bool(PERSONA_API_KEY and PERSONA_TEMPLATE_ID)
+    approval_sync_configured = bool(PERSONA_WEBHOOK_SECRET)
     return {
         "status": u.identity_status,
         "provider": u.identity_provider,
         "inquiryId": u.identity_inquiry_id,
-        "configured": bool(PERSONA_API_KEY and PERSONA_TEMPLATE_ID and PERSONA_WEBHOOK_SECRET),
+        # A hosted session can start with the API key + inquiry template.
+        # Signed webhook delivery is separately required for automatic approval.
+        "configured": can_start,
+        "canStart": can_start,
+        "approvalSyncConfigured": approval_sync_configured,
     }
 
 
@@ -4551,110 +4584,123 @@ async def identity_start(
         sess,
     )
 
-    if (
-        not PERSONA_API_KEY
-        or not PERSONA_TEMPLATE_ID
-    ):
+    if not PERSONA_API_KEY or not PERSONA_TEMPLATE_ID:
         raise HTTPException(
             503,
-            "Identity verification is not configured",
+            {
+                "code": "IDENTITY_PROVIDER_NOT_CONFIGURED",
+                "message": "La verificación de identidad todavía no está disponible. Contacta al equipo de atención.",
+            },
         )
 
     if u.identity_status == "verified":
         return {
             "status": "verified",
             "url": None,
+            "approvalSyncConfigured": bool(PERSONA_WEBHOOK_SECRET),
         }
-
-    payload = {
-        "data": {
-            "attributes": {
-                "inquiry-template-id": (
-                    PERSONA_TEMPLATE_ID
-                ),
-                "reference-id": (
-                    f"ecofusion-user-{u.id}"
-                ),
-                "fields": {
-                    "name-first": (
-                        u.name.split(" ", 1)[0]
-                        if u.name
-                        else ""
-                    ),
-                    "name-last": (
-                        u.name.split(" ", 1)[-1]
-                        if u.name
-                        else ""
-                    ),
-                    "email-address": u.email,
-                },
-            }
-        }
-    }
-
-    if u.identity_inquiry_id:
-        endpoint = (
-            f"{PERSONA_BASE}"
-            f"/inquiries/"
-            f"{u.identity_inquiry_id}"
-            "/generate-one-time-link"
-        )
-
-        body = {}
-
-    else:
-        endpoint = (
-            f"{PERSONA_BASE}"
-            "/inquiries"
-        )
-
-        body = payload
 
     headers = {
-        "Authorization": (
-            f"Bearer {PERSONA_API_KEY}"
-        ),
+        "Authorization": f"Bearer {PERSONA_API_KEY}",
         "Content-Type": "application/json",
+        "Persona-Version": PERSONA_API_VERSION,
     }
+    inquiry_id = str(u.identity_inquiry_id or "").strip()
+    response_data = {}
 
-    async with httpx.AsyncClient(
-        timeout=20
-    ) as client:
-        resp = await client.post(
-            endpoint,
-            headers=headers,
-            json=body,
-        )
+    async with httpx.AsyncClient(timeout=20) as client:
+        if inquiry_id:
+            if not re.fullmatch(r"inq_[A-Za-z0-9]+", inquiry_id):
+                raise HTTPException(409, "El registro de verificación no es válido. Contacta al equipo de atención.")
+        else:
+            payload = {
+                "data": {
+                    "attributes": {
+                        "inquiry-template-id": PERSONA_TEMPLATE_ID,
+                        "reference-id": f"ecofusion-user-{u.id}",
+                        "fields": {
+                            "name-first": u.name.split(" ", 1)[0] if u.name else "",
+                            "name-last": u.name.split(" ", 1)[-1] if u.name else "",
+                            "email-address": u.email,
+                        },
+                    }
+                }
+            }
+            create_response = await client.post(
+                f"{PERSONA_BASE}/inquiries",
+                headers=headers,
+                json=payload,
+            )
+            if create_response.status_code >= 300:
+                raise HTTPException(
+                    502,
+                    {
+                        "code": "IDENTITY_PROVIDER_START_FAILED",
+                        "message": "No pudimos iniciar la verificación segura. Inténtalo de nuevo.",
+                    },
+                )
+            try:
+                response_data = create_response.json()
+            except ValueError as exc:
+                raise HTTPException(502, "El proveedor no devolvió una respuesta válida.") from exc
 
-    if resp.status_code >= 300:
+            inquiry = response_data.get("data") or {}
+            inquiry_id = str(inquiry.get("id") or "").strip()
+            if not re.fullmatch(r"inq_[A-Za-z0-9]+", inquiry_id):
+                raise HTTPException(
+                    502,
+                    {
+                        "code": "IDENTITY_PROVIDER_INQUIRY_MISSING",
+                        "message": "No pudimos crear tu proceso de verificación. Inténtalo de nuevo.",
+                    },
+                )
+
+            # Save the inquiry before generating the link. If link generation
+            # fails, the customer can retry against the same inquiry safely.
+            u.identity_inquiry_id = inquiry_id
+            u.identity_provider = "persona"
+            u.identity_status = "pending"
+            s.commit()
+
+    one_time_link = persona_one_time_link(response_data)
+    if not one_time_link:
+        async with httpx.AsyncClient(timeout=20) as client:
+            link_response = await client.post(
+                f"{PERSONA_BASE}/inquiries/{inquiry_id}/generate-one-time-link",
+                headers=headers,
+                json={},
+            )
+        if link_response.status_code >= 300:
+            raise HTTPException(
+                502,
+                {
+                    "code": "IDENTITY_PROVIDER_LINK_FAILED",
+                    "message": "Creamos tu proceso, pero no pudimos abrir el enlace seguro. Pulsa continuar para intentarlo otra vez.",
+                },
+            )
+        try:
+            one_time_link = persona_one_time_link(link_response.json())
+        except ValueError:
+            one_time_link = ""
+
+    if not one_time_link:
         raise HTTPException(
             502,
-            "Identity provider could not start verification",
+            {
+                "code": "IDENTITY_PROVIDER_LINK_MISSING",
+                "message": "El proveedor no devolvió un enlace seguro. Inténtalo de nuevo.",
+            },
         )
 
-    data = resp.json()
-
-    inquiry = data.get(
-        "data",
-        {},
-    )
-
-    u.identity_inquiry_id = (
-        inquiry.get("id")
-        or u.identity_inquiry_id
-    )
-
+    u.identity_inquiry_id = inquiry_id
     u.identity_provider = "persona"
     u.identity_status = "pending"
-
     s.commit()
 
     return {
         "status": "pending",
-        "url": (
-            data.get("meta", {})
-            .get("one-time-link")
-        ),
+        "url": one_time_link,
+        "approvalSyncConfigured": bool(PERSONA_WEBHOOK_SECRET),
     }
 
 

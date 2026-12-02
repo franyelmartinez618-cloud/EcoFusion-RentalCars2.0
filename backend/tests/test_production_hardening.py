@@ -6,6 +6,7 @@ from main import (
     api_requires_edge_key,
     ensure_contact_verification_columns,
     ensure_reservation_location_columns,
+    persona_one_time_link,
 )
 
 
@@ -59,6 +60,28 @@ class ProductionMigrationTests(unittest.TestCase):
             self.assertIn(("return_location_id",), indexes)
         finally:
             engine.dispose()
+
+
+    def test_persona_one_time_link_accepts_official_https_hosts(self):
+        self.assertEqual(
+            persona_one_time_link({"meta": {"one-time-link": "https://inquiry.withpersona.com/verify?code=abc"}}),
+            "https://inquiry.withpersona.com/verify?code=abc",
+        )
+        self.assertEqual(
+            persona_one_time_link({"meta": {"one-time-link-short": "https://perso.na/verify?code=abc"}}),
+            "https://perso.na/verify?code=abc",
+        )
+
+    def test_persona_one_time_link_rejects_non_persona_or_insecure_urls(self):
+        self.assertEqual(
+            persona_one_time_link({"meta": {"one-time-link": "http://withpersona.com/verify?code=abc"}}),
+            "",
+        )
+        self.assertEqual(
+            persona_one_time_link({"meta": {"one-time-link": "https://example.com/verify?code=abc"}}),
+            "",
+        )
+        self.assertEqual(persona_one_time_link({}), "")
 
     def test_direct_api_paths_require_private_edge_header_except_health_and_signed_webhooks(self):
         self.assertTrue(api_requires_edge_key("/api/v1/auth/me"))

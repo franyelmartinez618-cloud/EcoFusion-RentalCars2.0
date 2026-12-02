@@ -8,6 +8,8 @@ import "./Account.css";
 import IdentityVerification from "../../components/IdentityVerification";
 import { apiClient } from "../../services/api";
 
+const ACCOUNT_TAB_KEYS = ["overview", "reservations", "payments", "reviews", "profile", "identity"];
+
 function statusClass(status = "") { return `account-status account-status--${status.toLowerCase().replace(/[^a-z]+/g, "-")}`; }
 
 function Avatar({ name = "Usuario", photoURL = "" }) { const [failed,setFailed] = useState(false); const initials = name.trim().split(/\s+/).slice(0,2).map((x)=>x[0]).join("").toUpperCase() || "US"; return photoURL && !failed ? <img className="account-avatar account-avatar--photo" src={photoURL} alt="Foto de perfil" referrerPolicy="no-referrer" onError={()=>setFailed(true)} /> : <div className="account-avatar">{initials}</div>; }
@@ -35,10 +37,26 @@ function Account() {
     }, [user?.id]);
     const [active, setActive] = useState(() => {
         const params = new URLSearchParams(window.location.search);
-        return params.get("tab") || (params.has("payment") ? "payments" : "overview");
+        const requested = params.get("tab");
+        return ACCOUNT_TAB_KEYS.includes(requested) ? requested : (params.has("payment") ? "payments" : "overview");
     });
+    useEffect(() => {
+        const syncTabFromUrl = () => {
+            const requested = new URLSearchParams(window.location.search).get("tab");
+            if (ACCOUNT_TAB_KEYS.includes(requested)) setActive(requested);
+        };
+        window.addEventListener("popstate", syncTabFromUrl);
+        return () => window.removeEventListener("popstate", syncTabFromUrl);
+    }, []);
+    const selectTab = (tab) => {
+        setActive(tab);
+        const url = new URL(window.location.href);
+        if (tab === "overview") url.searchParams.delete("tab");
+        else url.searchParams.set("tab", tab);
+        window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+    };
     const profile = user || account.currentUser || { name: "Customer", email: "", phone: "" };
-    const tabs = [["overview", t.accountPage.overview], ["reservations", t.accountPage.reservations], ["payments", t.accountPage.payments], ["reviews", language === "es" ? "Mis valoraciones" : "My reviews"], ["profile", t.accountPage.profile]];
+    const tabs = [["overview", t.accountPage.overview], ["reservations", t.accountPage.reservations], ["payments", t.accountPage.payments], ["reviews", language === "es" ? "Mis valoraciones" : "My reviews"], ["profile", t.accountPage.profile], ["identity", t.identity.title]];
     const myReservations = useMemo(() => serverLoading ? cachedReservations.filter((r) => r.customer === profile.name) : serverReservations, [serverLoading, cachedReservations, serverReservations, profile.name]);
     const myPayments = useMemo(() => serverLoading ? cachedPayments.filter((p) => p.customer === profile.name) : serverPayments, [serverLoading, cachedPayments, serverPayments, profile.name]);
     const next = myReservations.find((r) => ["CONFIRMED", "ACTIVE", "PAYMENT_PENDING"].includes(r.status));
@@ -47,13 +65,14 @@ function Account() {
             <div className="account-hero"><div><span className="page-hero__eyebrow">{t.accountPage.eyebrow}</span><h1>{t.accountPage.accountTitle}</h1><p>{t.accountPage.description}</p></div><Link className="button button--primary" to="/vehicles">{t.accountPage.bookAnother} <span>→</span></Link></div>
             {profile.registrationRequired && <div className="account-setup-reminder"><div><strong>{language === "es" ? "Termina de configurar tu cuenta" : "Finish setting up your account"}</strong><p>{language === "es" ? "Puedes consultar tu cuenta ahora. Para reservar debes completar el perfil, verificar el teléfono y aceptar los términos." : "You can use your account now. To book, complete your profile, verify your phone and accept the terms."}</p></div><Link className="button button--primary" to="/complete-account">{language === "es" ? "Completar registro" : "Complete registration"} →</Link></div>}
             <div className="account-layout">
-                <aside className="account-sidebar"><div className="account-profile"><Avatar name={profile.name} photoURL={firebaseUser?.photoURL} /><strong>{profile.name}</strong><span>{profile.email}</span><button type="button" className="account-link-button" onClick={async()=>{await logout();navigate("/sign-in")}}>{t.common.signOut}</button></div><nav>{tabs.map(([key,label]) => <button key={key} className={active===key?"is-active":""} type="button" onClick={()=>setActive(key)}>{label}<span>→</span></button>)}</nav></aside>
+                <aside className="account-sidebar"><div className="account-profile"><Avatar name={profile.name} photoURL={firebaseUser?.photoURL} /><strong>{profile.name}</strong><span>{profile.email}</span><button type="button" className="account-link-button" onClick={async()=>{await logout();navigate("/sign-in")}}>{t.common.signOut}</button></div><nav aria-label={language === "es" ? "Menú de cuenta" : "Account menu"}>{tabs.map(([key,label]) => <button key={key} className={active===key?"is-active":""} type="button" role="tab" aria-selected={active===key} onClick={()=>selectTab(key)}>{label}<span aria-hidden="true">→</span></button>)}</nav></aside>
                 <main className="account-main">
                     {active === "overview" && <Overview t={t} user={profile} next={next} payments={myPayments} reservations={myReservations} serverLoading={serverLoading} />}
                     {active === "reservations" && <Reservations t={t} reservations={myReservations} vehicles={vehicles} language={language} paymentAvailable={paymentAvailable} />}
                     {active === "payments" && <Payments t={t} payments={myPayments} language={language} />}
                     {active === "reviews" && <CustomerReviews reservations={myReservations} language={language} />}
-                    {active === "profile" && <><Profile t={t} user={profile} firebaseUser={firebaseUser} linkGoogle={linkGoogle} /><IdentityVerification /></>}
+                    {active === "profile" && <Profile t={t} user={profile} firebaseUser={firebaseUser} linkGoogle={linkGoogle} />}
+                    {active === "identity" && <IdentityVerification />}
                 </main>
             </div>
         </div></section>
