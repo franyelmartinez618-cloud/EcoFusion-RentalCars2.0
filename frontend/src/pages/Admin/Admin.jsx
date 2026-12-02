@@ -4,6 +4,7 @@ import { useApp } from "../../context/AppContext";
 import { useAppData } from "../../context/AppDataContext";
 import { useAuth } from "../../context/AuthContext";
 import { apiClient } from "../../services/api";
+import NotificationBell from "../../components/NotificationBell/NotificationBell";
 import "./Admin.css";
 
 const PUBLIC_SITE_URL = "https://frankey-rentalscars.frankeyrcs.workers.dev/";
@@ -49,7 +50,6 @@ function Editor({ t, type, row, onCancel, onSave, vehicles = [], language }) {
 
 
 function Overview({ t, remote, serverReady, onModule, language }) {
-    if (!serverReady) return <section className="admin-panel"><div className="admin-panel__header"><div><span className="admin-kicker">{t.admin.modules.overview}</span><h2>{t.admin.serverConnected || "Backend unavailable"}</h2><p>{t.admin.localMode || "Live dashboard data could not be loaded."}</p></div></div></section>;
     const pendingReservations = remote.reservations.filter((row) => row.status === "PENDING").length;
     const now = Date.now();
     const overlapsNow = (start, end) => {
@@ -195,10 +195,37 @@ function Admin() {
     const [remote, setRemote] = useState({ vehicles: [], reservations: [], payments: [], invoices: [], inquiries: [], maintenance: [], reviews: [] });
     const [serverReady, setServerReady] = useState(false);
     const [remoteErrors, setRemoteErrors] = useState([]);
-    const [active, setActive] = useState("overview");
+    const [active, setActive] = useState(() => new URLSearchParams(window.location.search).get("section") || "overview");
     const [editor, setEditor] = useState(null);
     const [toast, setToast] = useState("");
     const seedStarted = useRef(false);
+    useEffect(() => {
+        let idleTimer;
+        let signedOut = false;
+        let lastRenewal = 0;
+        const destination = () => (window.__ECOFUSION_ADMIN_STANDALONE__ === true || window.__FRANKEY_ADMIN_STANDALONE__ === true) ? "/" : (window.__ECOFUSION_ADMIN_BASE__ || "/admin/login");
+        const expire = async () => {
+            if (signedOut) return;
+            signedOut = true;
+            try { await logout(); } finally { window.location.replace(destination()); }
+        };
+        const recordActivity = () => {
+            window.clearTimeout(idleTimer);
+            idleTimer = window.setTimeout(expire, 15 * 60 * 1000);
+            if (Date.now() - lastRenewal >= 60 * 1000) {
+                lastRenewal = Date.now();
+                apiClient.adminActivity().catch(expire);
+            }
+        };
+        const events = ["pointerdown", "keydown", "scroll", "touchstart", "click"];
+        events.forEach((name) => window.addEventListener(name, recordActivity, { passive: true }));
+        recordActivity();
+        return () => {
+            window.clearTimeout(idleTimer);
+            events.forEach((name) => window.removeEventListener(name, recordActivity));
+        };
+    }, [logout]);
+
 
     const refreshRemote = async () => {
         const keys = ["vehicles", "reservations", "payments", "invoices", "inquiries", "maintenance", "site", "reviews"];
@@ -286,6 +313,7 @@ function Admin() {
         maintenance: remote.maintenance,
         reviews: remote.reviews,
     };
+    const activeErrorKey = active === "content" ? "site" : active === "support" ? "inquiries" : active;
     const titles = t.admin.modules;
     const openEditor = (type, row) => {
         const defaults = type === "maintenance"
@@ -378,18 +406,19 @@ rs-logo.webp?v=4" alt="Frankey RentalsCars" width={900} height={180} style={{ wi
                         <button type="button" className="admin-control" onClick={toggleLanguage} aria-label={t.common.changeLanguage || "Change language"}><span className="admin-control__label">{t.admin.language}</span><strong>{language.toUpperCase()}</strong></button>
                         <button type="button" className="admin-control admin-control--theme" onClick={toggleTheme} aria-label={t.common.changeTheme || "Change theme"}><span className="admin-control__icon">{theme === "light" ? "☾" : "☀"}</span><span>{theme === "light" ? t.admin.dark : t.admin.light}</span></button>
                     </div>
+                    <NotificationBell language={language} compact />
+                    <button type="button" className="admin-control admin-refresh-control" onClick={() => refreshRemote()} title={language === "es" ? "Actualizar datos" : "Refresh data"}>↻</button>
                     <span className="admin-user">{user?.email}</span>
                     <button type="button" className="admin-logout" onClick={async () => { await logout(); window.location.href = (window.__ECOFUSION_ADMIN_STANDALONE__ === true || window.__FRANKEY_ADMIN_STANDALONE__ === true) ? "/" : (window.__ECOFUSION_ADMIN_BASE__ || "/admin/login"); }}>{t.common.signOut}</button>
                     <a href={PUBLIC_SITE_URL}>{t.common.viewSite}</a>
                 </div>
             </header>
             <div className="admin-content">
-                <div className={remoteErrors.length ? "admin-notice admin-notice--warning" : "admin-notice"}>
-                    <strong>{t.admin.noticeTitle}</strong>
-                    <span>{remoteErrors.length
-                        ? (language === "es" ? "Algunos datos no cargaron: " + remoteErrors.join(", ") + ". El resto del panel sigue conectado." : "Some data could not load: " + remoteErrors.join(", ") + ". Other modules remain connected.")
-                        : (serverReady ? (t.admin.serverConnected || "Connected to backend") : (t.admin.localMode || "Connecting to backend…"))}</span>
-                </div>
+                {remoteErrors.includes(activeErrorKey) && <div className="admin-module-warning" role="alert">
+                    <span>{language === "es" ? "No se pudieron cargar los datos de esta sección." : "This section's data could not be loaded."}</span>
+                    <button type="button" onClick={() => refreshRemote()}>{language === "es" ? "Reintentar" : "Retry"}</button>
+                </div>}
+                {!serverReady && <div className="admin-module-warning" role="status">{language === "es" ? "Conectando con los datos del negocio…" : "Connecting to business data…"}</div>}
                 {active === "overview" && <Overview t={t} remote={remote} serverReady={serverReady} onModule={setActive} language={language} />}
                 {active === "vehicles" && <CRUDTable t={t} title={titles.vehicles} rows={collections.vehicles} type="vehicles" onAdd={() => openEditor("vehicles")} onEdit={(row) => openEditor("vehicles", row)} onDelete={(id) => remove("vehicles", id)} allowEdit allowDelete />}
                 {active === "reservations" && <CRUDTable t={t} title={titles.reservations} rows={collections.reservations} type="reservations" onEdit={(row) => openEditor("reservations", row)} allowEdit allowDelete={false} />}
