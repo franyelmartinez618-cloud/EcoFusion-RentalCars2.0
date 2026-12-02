@@ -11,3 +11,16 @@
 @media(max-width:760px){.identity-checklist{grid-template-columns:1fr}}
 
 .account-avatar--photo{object-fit:cover;border-radius:50%;background:var(--color-chip)}
+
+.account-review-intro,.account-review-empty{margin:0 0 18px;color:var(--color-text-secondary);font-size:12px;line-height:1.65}
+.account-review-list{display:grid;gap:14px}
+.account-review-item{display:grid;gap:12px;padding:17px;border:1px solid var(--color-border);border-radius:15px;background:var(--color-surface)}
+.account-review-item__head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.account-review-item__head>div{display:grid;gap:4px}
+.account-review-item__head strong{font-size:14px}
+.account-review-item__head span{color:var(--color-text-secondary);font-size:10px}
+.account-review-item__stars{color:#c99126;letter-spacing:.12em}
+.account-review-item>p{font-size:12px;line-height:1.6}
+.account-review-rating,.account-review-comment{display:grid;gap:7px;color:var(--color-text-secondary);font-size:11px;font-weight:750}
+.account-review-rating select,.account-review-comment textarea{width:100%;min-height:40px;padding:10px 12px;border:1px solid var(--color-border);border-radius:10px;background:var(--color-input);color:var(--color-text);font:inherit}
+.account-review-comment textarea{resize:vertical;min-height:96px}

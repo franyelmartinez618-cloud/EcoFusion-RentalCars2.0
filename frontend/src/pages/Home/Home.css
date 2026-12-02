@@ -207,3 +207,20 @@
 .home-fleet-grid > .vehicle-card.is-flipped { z-index: 5; }
 @media (max-width: 1050px) { .home-fleet-grid > .vehicle-card { height: 560px; } }
 @media (max-width: 680px) { .home-fleet-grid > .vehicle-card { height: 565px; } }
+
+
+/* Public offers and approved customer reviews. */
+.home-offers__grid,.home-reviews__grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.home-offer-card,.home-review-card{min-width:0;padding:22px;border:1px solid var(--color-border);border-radius:18px;background:var(--color-card);box-shadow:var(--shadow-card)}
+.home-offer-card>span{display:inline-flex;margin-bottom:12px;padding:5px 9px;border-radius:999px;background:var(--color-primary-light);color:var(--color-primary);font-size:9px;font-weight:900;letter-spacing:.1em}
+.home-offer-card h3{font-size:18px;line-height:1.25}
+.home-offer-card p{margin:10px 0 14px;color:var(--color-text-secondary);font-size:12px;line-height:1.6}
+.home-offer-card a{color:var(--color-primary);font-size:11px;font-weight:850;text-decoration:none}
+.home-offers__note{margin-top:12px;color:var(--color-text-secondary);font-size:10px;line-height:1.5}
+.home-review-card{display:flex;flex-direction:column;gap:13px}
+.home-review-card__stars{color:#c99126;font-size:16px;letter-spacing:.12em}
+.home-review-card blockquote{flex:1;color:var(--color-text);font-size:13px;line-height:1.7}
+.home-review-card>div:last-child{display:grid;gap:4px;padding-top:12px;border-top:1px solid var(--color-border)}
+.home-review-card>div:last-child strong{font-size:12px}
+.home-review-card>div:last-child span{color:var(--color-text-secondary);font-size:10px}
+@media(max-width:760px){.home-offers__grid,.home-reviews__grid{grid-template-columns:1fr}}

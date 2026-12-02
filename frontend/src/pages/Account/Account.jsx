@@ -13,7 +13,7 @@ function statusClass(status = "") { return `account-status account-status--${sta
 function Avatar({ name = "Usuario", photoURL = "" }) { const [failed,setFailed] = useState(false); const initials = name.trim().split(/\s+/).slice(0,2).map((x)=>x[0]).join("").toUpperCase() || "US"; return photoURL && !failed ? <img className="account-avatar account-avatar--photo" src={photoURL} alt="Foto de perfil" referrerPolicy="no-referrer" onError={()=>setFailed(true)} /> : <div className="account-avatar">{initials}</div>; }
 
 function Account() {
-    const { translations: t } = useApp();
+    const { translations: t, language } = useApp();
     const { user, logout, firebaseUser, linkGoogle } = useAuth();
     const { account, reservations: cachedReservations, payments: cachedPayments, vehicles } = useAppData();
     const [serverReservations, setServerReservations] = useState([]);
@@ -30,7 +30,7 @@ function Account() {
     }, [user?.id]);
     const [active, setActive] = useState("overview");
     const profile = user || account.currentUser || { name: "Customer", email: "", phone: "" };
-    const tabs = [["overview", t.accountPage.overview], ["reservations", t.accountPage.reservations], ["payments", t.accountPage.payments], ["profile", t.accountPage.profile]];
+    const tabs = [["overview", t.accountPage.overview], ["reservations", t.accountPage.reservations], ["payments", t.accountPage.payments], ["reviews", language === "es" ? "Mis valoraciones" : "My reviews"], ["profile", t.accountPage.profile]];
     const myReservations = useMemo(() => serverLoading ? cachedReservations.filter((r) => r.customer === profile.name) : serverReservations, [serverLoading, cachedReservations, serverReservations, profile.name]);
     const myPayments = useMemo(() => serverLoading ? cachedPayments.filter((p) => p.customer === profile.name) : serverPayments, [serverLoading, cachedPayments, serverPayments, profile.name]);
     const next = myReservations.find((r) => ["CONFIRMED", "ACTIVE", "PAYMENT_PENDING"].includes(r.status));
@@ -43,11 +43,76 @@ function Account() {
                     {active === "overview" && <Overview t={t} user={profile} next={next} payments={myPayments} reservations={myReservations} serverLoading={serverLoading} logout={logout} />}
                     {active === "reservations" && <Reservations t={t} reservations={myReservations} vehicles={vehicles} />}
                     {active === "payments" && <Payments t={t} payments={myPayments} />}
+                    {active === "reviews" && <CustomerReviews reservations={myReservations} language={language} />}
                     {active === "profile" && <><Profile t={t} user={profile} firebaseUser={firebaseUser} linkGoogle={linkGoogle} /><IdentityVerification /></>}
                 </main>
             </div>
         </div></section>
     </PageShell>;
+}
+
+
+function CustomerReviews({ reservations, language }) {
+    const es = language === "es";
+    const [reviews, setReviews] = useState([]);
+    const [drafts, setDrafts] = useState({});
+    const [loading, setLoading] = useState(true);
+    const [sending, setSending] = useState("");
+    const [notice, setNotice] = useState({});
+    useEffect(() => {
+        let active = true;
+        apiClient.myReviews()
+            .then((rows) => active && setReviews(Array.isArray(rows) ? rows : []))
+            .catch(() => active && setNotice({ error: es ? "No pudimos cargar tus valoraciones." : "Your reviews could not be loaded." }))
+            .finally(() => active && setLoading(false));
+        return () => { active = false; };
+    }, [es]);
+    const completed = reservations.filter((reservation) => reservation.status === "COMPLETED");
+    const existing = new Map(reviews.map((review) => [String(review.reservationId), review]));
+    const submit = async (reservation) => {
+        const draft = drafts[reservation.id] || { rating: 5, quote: "" };
+        setNotice({});
+        setSending(reservation.id);
+        try {
+            await apiClient.createReview({ reservation_id: reservation.id, rating: Number(draft.rating), quote: draft.quote });
+            const rows = await apiClient.myReviews();
+            setReviews(Array.isArray(rows) ? rows : []);
+            setNotice({ success: es ? "Valoración enviada. Aparecerá en Inicio cuando sea aprobada." : "Review sent. It will appear on Home after approval." });
+            setDrafts((current) => ({ ...current, [reservation.id]: { rating: 5, quote: "" } }));
+        } catch (error) {
+            setNotice({ error: error.message || (es ? "No pudimos enviar tu valoración." : "We could not submit your review.") });
+        } finally {
+            setSending("");
+        }
+    };
+    return <section className="account-panel">
+        <div className="account-panel__header"><div><span className="account-kicker">{es ? "OPINIONES" : "CUSTOMER FEEDBACK"}</span><h2>{es ? "Valora tus viajes" : "Rate your trips"}</h2></div></div>
+        <p className="account-review-intro">{es ? "Después de que una reserva quede finalizada, podrás dejar una valoración. Todas las opiniones se revisan antes de publicarse en Inicio." : "After a reservation is completed, you can leave a review. Every review is moderated before it appears on Home."}</p>
+        {loading && <p role="status">{es ? "Cargando valoraciones…" : "Loading reviews…"}</p>}
+        {!loading && completed.length === 0 && <p className="account-review-empty">{es ? "Todavía no tienes viajes finalizados. Cuando completes tu primer alquiler, aquí aparecerá la opción para valorarlo." : "You have no completed trips yet. After your first rental is completed, you can review it here."}</p>}
+        <div className="account-review-list">
+            {completed.map((reservation) => {
+                const review = existing.get(String(reservation.id));
+                const draft = drafts[reservation.id] || { rating: 5, quote: "" };
+                return <article className="account-review-item" key={reservation.id}>
+                    <div className="account-review-item__head"><div><strong>{reservation.vehicle}</strong><span>{reservation.id}</span></div>{review && <span className={statusClass(review.status)}>{review.status === "PUBLISHED" ? (es ? "Publicada" : "Published") : review.status === "PENDING" ? (es ? "En revisión" : "Pending review") : (es ? "No publicada" : "Not published")}</span>}</div>
+                    {review ? <><div className="account-review-item__stars">{"★".repeat(review.rating)}{"☆".repeat(5 - review.rating)}</div><p>{review.quote}</p></> : <>
+                        <label className="account-review-rating">{es ? "Tu puntuación" : "Your rating"}
+                            <select value={draft.rating} onChange={(event) => setDrafts((current) => ({ ...current, [reservation.id]: { ...draft, rating: Number(event.target.value) } }))}>
+                                {[5,4,3,2,1].map((value) => <option key={value} value={value}>{value} {es ? (value === 1 ? "estrella" : "estrellas") : (value === 1 ? "star" : "stars")}</option>)}
+                            </select>
+                        </label>
+                        <label className="account-review-comment">{es ? "Cuéntanos cómo fue tu experiencia" : "Tell us about your experience"}
+                            <textarea minLength={10} maxLength={1200} rows={4} value={draft.quote} onChange={(event) => setDrafts((current) => ({ ...current, [reservation.id]: { ...draft, quote: event.target.value } }))} placeholder={es ? "Comparte tu opinión sobre el vehículo y el servicio…" : "Share your experience with the vehicle and service…"} />
+                        </label>
+                        <button type="button" className="button button--primary" disabled={sending === reservation.id || draft.quote.trim().length < 10} onClick={() => submit(reservation)}>{sending === reservation.id ? (es ? "Enviando…" : "Sending…") : (es ? "Enviar valoración" : "Submit review")}</button>
+                    </>}
+                </article>;
+            })}
+        </div>
+        {notice.error && <p className="auth-error" role="alert">{notice.error}</p>}
+        {notice.success && <p className="auth-success" role="status">{notice.success}</p>}
+    </section>;
 }
 
 function Overview({ t, user, next, payments, reservations, serverLoading, logout }) {

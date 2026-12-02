@@ -901,6 +901,22 @@ class SiteConfiguration(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
 
+class CustomerReview(Base):
+    """A real customer rating tied to one completed rental, moderated before publication."""
+
+    __tablename__ = "customer_reviews"
+
+    id: Mapped[int] = mapped_column(DB_BIGINT, primary_key=True, autoincrement=True)
+    public_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    user_id: Mapped[int] = mapped_column(DB_BIGINT, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    reservation_id: Mapped[int] = mapped_column(DB_BIGINT, ForeignKey("reservations.id", ondelete="CASCADE"), unique=True, index=True)
+    rating: Mapped[int] = mapped_column(Integer)
+    quote: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="PENDING", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+
 # DEDICATED ADMIN CREDENTIAL SECURITY
 # ============================================================
 
@@ -1505,6 +1521,28 @@ class MaintenanceStatusPatch(BaseModel):
 class SiteConfigurationPatch(BaseModel):
     content: Optional[dict] = None
     settings: Optional[dict] = None
+
+
+class LocationAdminPayload(BaseModel):
+    code: str = Field(min_length=2, max_length=40, pattern=r"^[A-Za-z0-9_-]{2,40}$")
+    name: str = Field(min_length=2, max_length=120)
+    city: str = Field(default="", max_length=100)
+    state_region: str = Field(default="", max_length=100)
+    country_code: str = Field(default="US", min_length=2, max_length=2, pattern=r"^[A-Za-z]{2}$")
+    address: str = Field(default="", max_length=250)
+    phone: str = Field(default="", max_length=40)
+    timezone: str = Field(default="America/Los_Angeles", min_length=3, max_length=64)
+    active: bool = True
+
+
+class CustomerReviewCreate(BaseModel):
+    reservation_id: str = Field(min_length=4, max_length=64)
+    rating: int = Field(ge=1, le=5)
+    quote: str = Field(min_length=10, max_length=1200)
+
+
+class ReviewStatusPatch(BaseModel):
+    status: Literal["PUBLISHED", "HIDDEN", "REJECTED"]
 
 
 class ReservationStatusPatch(BaseModel):
@@ -2454,6 +2492,75 @@ def list_locations(s: DBSession = Depends(db)):
         }
         for row in rows
     ]
+
+
+@app.get("/api/v1/admin/locations")
+def admin_locations(request: Request, s: DBSession = Depends(db)):
+    require_auth(request, s, "admin")
+    rows = s.query(Location).order_by(Location.country_code.asc(), Location.city.asc(), Location.name.asc()).all()
+    return [{
+        "id": row.id,
+        "code": row.code,
+        "name": row.name,
+        "city": row.city,
+        "region": row.state_region,
+        "countryCode": row.country_code,
+        "address": row.address,
+        "phone": row.phone,
+        "timezone": row.timezone,
+        "status": "ACTIVE" if row.active else "INACTIVE",
+        "active": row.active,
+    } for row in rows]
+
+
+@app.post("/api/v1/admin/locations")
+def create_admin_location(payload: LocationAdminPayload, request: Request, s: DBSession = Depends(db)):
+    sess, user = require_auth(request, s, "admin")
+    require_csrf(request, sess)
+    code = payload.code.strip().upper()
+    if s.query(Location).filter(Location.code == code).first():
+        raise HTTPException(409, "Location code already exists")
+    row = Location(
+        code=code,
+        name=payload.name.strip(),
+        city=payload.city.strip(),
+        state_region=payload.state_region.strip(),
+        country_code=payload.country_code.upper(),
+        address=payload.address.strip(),
+        phone=payload.phone.strip(),
+        timezone=payload.timezone.strip(),
+        active=payload.active,
+    )
+    s.add(row)
+    s.flush()
+    audit(s, request, user.id, "create", "locations", row.id)
+    s.commit()
+    return {"ok": True, "id": row.id, "code": row.code}
+
+
+@app.patch("/api/v1/admin/locations/{location_id}")
+def update_admin_location(location_id: int, payload: LocationAdminPayload, request: Request, s: DBSession = Depends(db)):
+    sess, user = require_auth(request, s, "admin")
+    require_csrf(request, sess)
+    row = s.query(Location).filter(Location.id == location_id).with_for_update().first()
+    if not row:
+        raise HTTPException(404, "Location not found")
+    code = payload.code.strip().upper()
+    duplicate = s.query(Location.id).filter(Location.code == code, Location.id != row.id).first()
+    if duplicate:
+        raise HTTPException(409, "Location code already exists")
+    row.code = code
+    row.name = payload.name.strip()
+    row.city = payload.city.strip()
+    row.state_region = payload.state_region.strip()
+    row.country_code = payload.country_code.upper()
+    row.address = payload.address.strip()
+    row.phone = payload.phone.strip()
+    row.timezone = payload.timezone.strip()
+    row.active = payload.active
+    audit(s, request, user.id, "update", "locations", row.id)
+    s.commit()
+    return {"ok": True, "id": row.id, "status": "ACTIVE" if row.active else "INACTIVE"}
 
 
 @app.get("/api/v1/admin/vehicles")
@@ -4030,9 +4137,143 @@ def admin_customers(
             "status": c.status,
             "role": u.role,
             "identityStatus": u.identity_status,
+            "createdAt": c.created_at.isoformat(),
         }
         for c, u in rows
     ]
+
+
+# ============================================================
+# CUSTOMER REVIEWS
+# ============================================================
+
+def _review_public_payload(review: CustomerReview, customer: Customer, reservation: Reservation, vehicle: Vehicle):
+    first = (customer.first_name or "").strip()
+    last_initial = (customer.last_name or "").strip()[:1]
+    display_name = f"{first} {last_initial}.".strip() if last_initial else (first or "Cliente")
+    return {
+        "id": review.public_id,
+        "name": display_name,
+        "vehicle": vehicle.name,
+        "rating": review.rating,
+        "quote": review.quote,
+        "createdAt": review.created_at.isoformat(),
+    }
+
+
+@app.get("/api/v1/reviews")
+def public_reviews(s: DBSession = Depends(db)):
+    rows = (
+        s.query(CustomerReview, Customer, Reservation, Vehicle)
+        .join(Customer, Customer.user_id == CustomerReview.user_id)
+        .join(Reservation, Reservation.id == CustomerReview.reservation_id)
+        .join(Vehicle, Vehicle.id == Reservation.vehicle_id)
+        .filter(CustomerReview.status == "PUBLISHED")
+        .order_by(CustomerReview.created_at.desc())
+        .limit(12)
+        .all()
+    )
+    return [_review_public_payload(review, customer, reservation, vehicle) for review, customer, reservation, vehicle in rows]
+
+
+@app.get("/api/v1/account/reviews")
+def my_reviews(request: Request, s: DBSession = Depends(db)):
+    _, user = require_auth(request, s, "client")
+    rows = (
+        s.query(CustomerReview, Reservation, Vehicle)
+        .join(Reservation, Reservation.id == CustomerReview.reservation_id)
+        .join(Vehicle, Vehicle.id == Reservation.vehicle_id)
+        .filter(CustomerReview.user_id == user.id)
+        .order_by(CustomerReview.created_at.desc())
+        .all()
+    )
+    return [{
+        "id": review.public_id,
+        "reservationId": reservation.public_id,
+        "vehicle": vehicle.name,
+        "rating": review.rating,
+        "quote": review.quote,
+        "status": review.status,
+        "createdAt": review.created_at.isoformat(),
+    } for review, reservation, vehicle in rows]
+
+
+@app.post("/api/v1/account/reviews")
+def create_customer_review(payload: CustomerReviewCreate, request: Request, s: DBSession = Depends(db)):
+    sess, user = require_auth(request, s, "client")
+    require_csrf(request, sess)
+    customer = s.query(Customer).filter(Customer.user_id == user.id).first()
+    if not customer:
+        raise HTTPException(409, "Completa tu registro FRANKEY antes de valorar una reserva.")
+    reservation = (
+        s.query(Reservation)
+        .filter(
+            Reservation.public_id == payload.reservation_id,
+            Reservation.customer_id == customer.id,
+        )
+        .with_for_update()
+        .first()
+    )
+    if not reservation:
+        raise HTTPException(404, "No encontramos esa reserva en tu cuenta.")
+    if reservation.status != "COMPLETED":
+        raise HTTPException(409, "Solo puedes valorar un viaje finalizado.")
+    if s.query(CustomerReview.id).filter(CustomerReview.reservation_id == reservation.id).first():
+        raise HTTPException(409, "Ya enviaste una valoración para este viaje.")
+    quote = payload.quote.strip()
+    if len(quote) < 10:
+        raise HTTPException(422, "Cuéntanos un poco más sobre tu experiencia.")
+    row = CustomerReview(
+        public_id=f"REV-{uuid.uuid4().hex[:12].upper()}",
+        user_id=user.id,
+        reservation_id=reservation.id,
+        rating=payload.rating,
+        quote=quote,
+        status="PENDING",
+    )
+    s.add(row)
+    s.flush()
+    audit(s, request, user.id, "create", "customer_reviews", row.public_id)
+    s.commit()
+    return {"ok": True, "id": row.public_id, "status": row.status}
+
+
+@app.get("/api/v1/admin/reviews")
+def admin_reviews(request: Request, s: DBSession = Depends(db)):
+    require_auth(request, s, "admin")
+    rows = (
+        s.query(CustomerReview, Customer, Reservation, Vehicle)
+        .join(Customer, Customer.user_id == CustomerReview.user_id)
+        .join(Reservation, Reservation.id == CustomerReview.reservation_id)
+        .join(Vehicle, Vehicle.id == Reservation.vehicle_id)
+        .order_by(CustomerReview.created_at.desc())
+        .all()
+    )
+    return [{
+        "id": review.public_id,
+        "name": f"{customer.first_name} {customer.last_name}".strip(),
+        "email": customer.email,
+        "vehicle": vehicle.name,
+        "reservation": reservation.public_id,
+        "rating": review.rating,
+        "quote": review.quote,
+        "status": review.status,
+        "createdAt": review.created_at.isoformat(),
+    } for review, customer, reservation, vehicle in rows]
+
+
+@app.patch("/api/v1/admin/reviews/{review_id}")
+def update_admin_review(review_id: str, payload: ReviewStatusPatch, request: Request, s: DBSession = Depends(db)):
+    sess, user = require_auth(request, s, "admin")
+    require_csrf(request, sess)
+    row = s.query(CustomerReview).filter(CustomerReview.public_id == review_id).with_for_update().first()
+    if not row:
+        raise HTTPException(404, "Review not found")
+    previous = row.status
+    row.status = payload.status
+    audit(s, request, user.id, "update", "customer_reviews", row.public_id, {"previousStatus": previous, "status": row.status})
+    s.commit()
+    return {"ok": True, "id": row.public_id, "status": row.status}
 
 
 # ============================================================

@@ -7,6 +7,7 @@ import {
     signInWithEmailAndPassword,
     getRedirectResult,
     signInWithRedirect,
+    signInWithPopup,
     linkWithPopup,
     linkWithPhoneNumber,
     signOut,
@@ -197,6 +198,34 @@ export function AuthProvider({ children }) {
         try {
             sessionStorage.setItem(TAB_AUTH_MARKER, "1");
         } catch {}
+    }, []);
+
+    const completeGoogleExchange = useCallback(async (firebaseAccount, mode) => {
+        let backendUser;
+        if (mode === "register") {
+            backendUser = await exchangeOnce(firebaseAccount, firebaseAccount.displayName || "", "register");
+        } else {
+            try {
+                backendUser = await exchangeOnce(firebaseAccount, "", "login");
+            } catch (exchangeError) {
+                if (exchangeError?.code !== "REGISTRATION_REQUIRED") throw exchangeError;
+                backendUser = await exchangeOnce(firebaseAccount, firebaseAccount.displayName || "", "register");
+            }
+        }
+        markTabAuthenticated();
+        setFirebaseUser(firebaseAccount);
+        userRef.current = backendUser;
+        setUser(backendUser);
+        setAuthError("");
+        return backendUser;
+    }, [exchangeOnce, markTabAuthenticated]);
+
+    const startGoogleRedirect = useCallback(async (mode) => {
+        sessionStorage.setItem("ecofusion-auth-return", window.location.pathname + window.location.search);
+        sessionStorage.setItem(GOOGLE_REDIRECT_MODE, mode);
+        sessionStorage.setItem(GOOGLE_REDIRECT_PENDING, "1");
+        await signInWithRedirect(auth, googleProvider);
+        return { redirecting: true };
     }, []);
 
     useEffect(() => {
@@ -448,19 +477,15 @@ export function AuthProvider({ children }) {
 
         const attempt = (async () => {
             try {
-                sessionStorage.setItem(
-                    "ecofusion-auth-return",
-                    window.location.pathname + window.location.search,
-                );
-                sessionStorage.setItem(GOOGLE_REDIRECT_MODE, "login");
-                sessionStorage.setItem(GOOGLE_REDIRECT_PENDING, "1");
-                await signInWithRedirect(auth, googleProvider);
-                return { redirecting: true };
-            } catch (error) {
                 try {
-                    sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING);
-                    sessionStorage.removeItem(GOOGLE_REDIRECT_MODE);
-                } catch {}
+                    const credential = await signInWithPopup(auth, googleProvider);
+                    return await completeGoogleExchange(credential.user, "login");
+                } catch (error) {
+                    const popupUnavailable = ["auth/popup-blocked", "auth/operation-not-supported-in-this-environment", "auth/web-storage-unsupported"].includes(error?.code);
+                    if (!popupUnavailable) throw error;
+                    return await startGoogleRedirect("login");
+                }
+            } catch (error) {
                 googleFlowRef.current = false;
                 explicitAuthFlowRef.current = false;
                 throw new Error(firebaseError(error, latestTranslations.current));
@@ -472,7 +497,7 @@ export function AuthProvider({ children }) {
 
         googleAttemptRef.current = attempt;
         return attempt;
-    }, []);
+    }, [completeGoogleExchange, startGoogleRedirect]);
 
     const registerGoogle = useCallback(async () => {
         ensureConfigured();
@@ -484,27 +509,26 @@ export function AuthProvider({ children }) {
 
         const attempt = (async () => {
             try {
-                // Start registration from a clean Firebase identity.
                 await signOut(auth).catch(() => {});
                 sessionOwnedRef.current = false;
-                try {
-                    sessionStorage.removeItem(TAB_AUTH_MARKER);
-                } catch {}
+                try { sessionStorage.removeItem(TAB_AUTH_MARKER); } catch {}
                 userRef.current = null;
                 setUser(null);
                 setFirebaseUser(null);
 
-                sessionStorage.setItem(GOOGLE_REDIRECT_MODE, "register");
-                sessionStorage.setItem(GOOGLE_REDIRECT_PENDING, "1");
-                await signInWithRedirect(auth, googleProvider);
-                return { redirecting: true };
-            } catch (error) {
                 try {
-                    sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING);
-                    sessionStorage.removeItem(GOOGLE_REDIRECT_MODE);
-                } catch {}
+                    const credential = await signInWithPopup(auth, googleProvider);
+                    const backendUser = await completeGoogleExchange(credential.user, "register");
+                    return { user: backendUser };
+                } catch (error) {
+                    const popupUnavailable = ["auth/popup-blocked", "auth/operation-not-supported-in-this-environment", "auth/web-storage-unsupported"].includes(error?.code);
+                    if (!popupUnavailable) throw error;
+                    return await startGoogleRedirect("register");
+                }
+            } catch (error) {
                 await signOut(auth).catch(() => {});
                 setFirebaseUser(null);
+                userRef.current = null;
                 setUser(null);
                 googleFlowRef.current = false;
                 explicitAuthFlowRef.current = false;
@@ -516,7 +540,7 @@ export function AuthProvider({ children }) {
 
         registerGoogleAttemptRef.current = attempt;
         return attempt;
-    }, []);
+    }, [completeGoogleExchange, startGoogleRedirect]);
 
     const linkGoogle = useCallback(async () => {
         ensureConfigured();
