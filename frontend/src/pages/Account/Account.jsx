@@ -133,39 +133,60 @@ function Reservations({ t, reservations, language = "es" }) {
     const es = language === "es";
     const [payingId, setPayingId] = useState("");
     const [paymentError, setPaymentError] = useState("");
-    const [paymentInfo, setPaymentInfo] = useState("");
     const startCheckout = async (reservation) => {
         setPayingId(reservation.id);
         setPaymentError("");
-        setPaymentInfo("");
         try {
             const result = await apiClient.checkout(reservation.id);
-            if (!result?.checkoutUrl) throw new Error(es ? "Square no devolvió un enlace de pago." : "Square did not return a checkout link.");
+            if (!result?.checkoutUrl) throw new Error("PAYMENT_NOT_AVAILABLE");
             window.location.assign(result.checkoutUrl);
         } catch (error) {
-            setPaymentError(error.status === 503
-                ? (es ? "Los pagos en línea aún no están configurados. Contacta al equipo de soporte." : "Online payments are not configured yet. Contact support.")
+            setPaymentError(error.code === "PAYMENT_NOT_AVAILABLE" || error.status === 503
+                ? (es ? "Tu solicitud está aprobada. El enlace de pago todavía no está disponible; te avisaremos cuando puedas continuar." : "Your request is approved. The payment link is not available yet; we'll notify you when you can continue.")
                 : error.status === 409
-                    ? (es ? "Esta reserva ya está pagada o no admite otro pago." : "This reservation is already paid or cannot accept another payment.")
-                    : (error.message || (es ? "No pudimos abrir el pago. Inténtalo de nuevo." : "We could not open checkout. Please try again.")));
+                    ? (es ? "Esta solicitud todavía no puede recibir un pago." : "This request is not ready for payment.")
+                    : (es ? "No pudimos abrir el pago. Inténtalo de nuevo más tarde." : "We couldn't open the payment. Please try again later."));
             setPayingId("");
         }
     };
     const formatDate = (value) => value ? new Date(value).toLocaleDateString(es ? "es-CO" : "en-US", { year: "numeric", month: "short", day: "numeric" }) : "";
     const money = (value, currency = "USD") => new Intl.NumberFormat(es ? "es-CO" : "en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(Number(value || 0));
+    const statusLabel = (status) => ({
+        PENDING_REVIEW: es ? "En revisión" : "Under review",
+        PENDING_PAYMENT: es ? "Aprobada · pago pendiente" : "Approved · payment pending",
+        REJECTED: es ? "No aprobada" : "Not approved",
+        CONFIRMED: es ? "Confirmada" : "Confirmed",
+        ACTIVE: es ? "En curso" : "In progress",
+        COMPLETED: es ? "Finalizada" : "Completed",
+        CANCELLED: es ? "Cancelada" : "Cancelled",
+        PENDING: es ? "Pendiente" : "Pending",
+    }[String(status || "").toUpperCase()] || String(status || "—").replaceAll("_", " "));
     return <section className="account-panel">
-        <div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.reservationsKicker}</span><h2>{t.accountPage.reservations}</h2><p>{es ? "Revisa tus solicitudes y paga de forma segura cuando el checkout esté habilitado." : "Review your requests and pay securely when checkout is enabled."}</p></div><Link className="button button--primary" to="/vehicles">{t.accountPage.bookVehicle}</Link></div>
-        {paymentError && <p className="account-checkout-message account-checkout-message--error" role="alert">{paymentError}</p>}
-        {paymentInfo && <p className="account-checkout-message" role="status">{paymentInfo}</p>}
-        {reservations.length === 0 ? <p className="account-review-empty">{es ? "Todavía no tienes reservas." : "You have no reservations yet."}</p> :
+        <div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.reservationsKicker}</span><h2>{t.accountPage.reservations}</h2><p>{es ? "Consulta el estado de tus solicitudes. El pago solo estará disponible después de la aprobación." : "Track your requests. Payment is only available after approval."}</p></div><Link className="button button--primary" to="/vehicles">{t.accountPage.bookVehicle}</Link></div>
+        {paymentError && <p className="account-checkout-message" role="status">{paymentError}</p>}
+        {reservations.length === 0 ? <p className="account-review-empty">{es ? "Todavía no tienes solicitudes de alquiler." : "You don't have any rental requests yet."}</p> :
             <div className="account-list">{reservations.map((r) => {
                 const status = String(r.status || "").toUpperCase();
-                const canPay = ["PENDING", "PAYMENT_PENDING"].includes(status);
                 const dateRange = r.dates || [formatDate(r.pickupAt), formatDate(r.returnAt)].filter(Boolean).join(" – ");
+                const reviewPending = status === "PENDING_REVIEW";
+                const rejected = status === "REJECTED";
+                const approvedAwaitingPayment = status === "PENDING_PAYMENT";
+                const canCreateCheckout = approvedAwaitingPayment && !r.checkoutUrl;
+                const canUseCheckout = ["PENDING", "PENDING_PAYMENT"].includes(status) && Boolean(r.checkoutUrl);
                 return <article className="account-list-row account-reservation-row" key={r.id}>
-                    <div><strong>{r.vehicle}</strong><span>{r.id} · {dateRange}</span></div>
-                    <div className="account-reservation-row__total"><strong>{money(r.total, r.currency)}</strong><span className={statusClass(r.status)}>{status.replaceAll("_", " ")}</span></div>
-                    {canPay && <button type="button" className="button button--primary account-pay-now" disabled={payingId === r.id} onClick={() => startCheckout(r)}>{payingId === r.id ? (es ? "Abriendo pago…" : "Opening checkout…") : (es ? "Pagar ahora" : "Pay now")} →</button>}
+                    <div className="account-reservation-row__details">
+                        <strong>{r.vehicle}</strong>
+                        <span>{r.id} · {dateRange}</span>
+                        {reviewPending && <small>{es ? "Estamos comprobando tu identificación y licencia. No se ha realizado ningún cobro." : "We're reviewing your identity document and driver's license. No payment has been taken."}</small>}
+                        {rejected && <small className="account-reservation-row__reason">{r.reviewMessage || (es ? "El equipo no pudo aprobar esta solicitud. Revisa las notificaciones de tu cuenta." : "The team could not approve this request. Check your account notifications.")}</small>}
+                        {approvedAwaitingPayment && !r.checkoutUrl && <small>{es ? "Tu solicitud fue aprobada. Te avisaremos cuando el enlace de pago esté disponible." : "Your request was approved. We'll notify you when the payment link is available."}</small>}
+                    </div>
+                    <div className="account-reservation-row__total">
+                        <strong>{money(r.total, r.currency)}</strong>
+                        <span className={statusClass(r.status)}>{statusLabel(status)}</span>
+                    </div>
+                    {canUseCheckout && <a className="button button--primary account-pay-now" href={r.checkoutUrl} target="_blank" rel="noopener noreferrer">{es ? "Pagar ahora" : "Pay now"} →</a>}
+                    {canCreateCheckout && <button type="button" className="button button--primary account-pay-now" disabled={payingId === r.id} onClick={() => startCheckout(r)}>{payingId === r.id ? (es ? "Preparando pago…" : "Preparing payment…") : (es ? "Obtener enlace de pago" : "Get payment link")} →</button>}
                 </article>;
             })}</div>}
     </section>;
