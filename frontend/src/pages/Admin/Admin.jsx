@@ -127,7 +127,7 @@ function PaymentsManager({ t, rows, language }) {
     const statusLabel = (status) => ({ PAID: es ? "Pagado" : "Paid", PENDING: es ? "Pendiente" : "Pending", FAILED: es ? "Fallido" : "Failed", CANCELED: es ? "Cancelado" : "Canceled" }[String(status || "").toUpperCase()] || status || "—");
     return <section className="admin-payments">
         <div className="admin-panel">
-            <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "COBROS Y TRANSACCIONES" : "CHECKOUT AND TRANSACTIONS"}</span><h2>{t.admin.modules.payments}</h2><p>{es ? "Consulta los pagos creados por reservas. El estado final se actualiza mediante la confirmación firmada de Square." : "Review payments created from reservations. Final status is updated by Square's signed webhook."}</p></div></div>
+            <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "COBROS Y TRANSACCIONES" : "CHECKOUT AND TRANSACTIONS"}</span><h2>{t.admin.modules.payments}</h2><p>{es ? "Consulta los pagos de tus reservas. Los importes se actualizan cuando Square confirma cada operación." : "Review payments for your reservations. Amounts update when Square confirms each transaction."}</p></div></div>
             <div className="admin-payment-stats">
                 <article><span>{es ? "Total recibido" : "Total received"}</span><strong>{money(totalPaid)}</strong></article>
                 <article><span>{es ? "Pagos confirmados" : "Confirmed payments"}</span><strong>{paid.length}</strong></article>
