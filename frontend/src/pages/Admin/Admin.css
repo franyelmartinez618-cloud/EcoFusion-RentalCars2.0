@@ -586,3 +586,11 @@ html[data-theme="dark"] .admin-app .admin-button--primary{
     .admin-brand > .admin-brand__mark-image{flex-basis:44px!important;width:44px!important;height:44px!important;min-width:44px!important}
     .admin-brand > .admin-brand__label{font-size:12px!important}
 }
+
+.admin-brand{gap:8px!important}
+.admin-brand > .admin-brand__mark-image{flex-basis:40px!important;width:40px!important;height:40px!important;min-width:40px!important;max-width:40px!important}
+.admin-brand > .admin-brand__label{font-size:12px!important;line-height:1.25!important;max-width:100px!important}
+@media(max-width:860px){
+    .admin-brand > .admin-brand__mark-image{flex-basis:38px!important;width:38px!important;height:38px!important;min-width:38px!important}
+    .admin-brand > .admin-brand__label{font-size:11px!important}
+}
