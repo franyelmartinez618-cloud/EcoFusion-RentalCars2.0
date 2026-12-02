@@ -49,7 +49,7 @@ function Editor({ t, type, row, onCancel, onSave, vehicles = [], language }) {
 }
 
 
-function Overview({ t, remote, serverReady, onModule, language }) {
+function Overview({ t, remote, remoteErrors = [], onModule, language }) {
     const pendingReservations = remote.reservations.filter((row) => row.status === "PENDING").length;
     const now = Date.now();
     const overlapsNow = (start, end) => {
@@ -65,15 +65,15 @@ function Overview({ t, remote, serverReady, onModule, language }) {
     const available = activeVehicles.filter((row) => !unavailableIds.has(String(row.id)) && !maintenanceIds.has(String(row.id))).length;
     const pendingInquiries = remote.inquiries.filter((row) => row.status === "PENDING").length;
     const cards = [
-        ["vehicles", remote.vehicles.length, "vehicles"],
-        [language === "es" ? "Disponibles" : "Available", available, "vehicles"],
-        [language === "es" ? "Reservados" : "Reserved", confirmedIds.size, "reservations"],
-        [language === "es" ? "En mantenimiento" : "In maintenance", maintenanceIds.size, "maintenance"],
-        [language === "es" ? "No publicados" : "Hidden", remote.vehicles.filter((row) => row.status !== "ACTIVE").length, "vehicles"],
-        [language === "es" ? "Reservas pendientes" : "Pending reservations", pendingReservations, "reservations"],
-        [language === "es" ? "Consultas pendientes" : "Pending inquiries", pendingInquiries, "support"],
+        ["vehicles", remote.vehicles.length, "vehicles", remoteErrors.includes("vehicles")],
+        [language === "es" ? "Disponibles" : "Available", available, "vehicles", ["vehicles", "reservations", "maintenance"].some((key) => remoteErrors.includes(key))],
+        [language === "es" ? "Reservados" : "Reserved", confirmedIds.size, "reservations", remoteErrors.includes("reservations")],
+        [language === "es" ? "En mantenimiento" : "In maintenance", maintenanceIds.size, "maintenance", remoteErrors.includes("maintenance")],
+        [language === "es" ? "No publicados" : "Hidden", remote.vehicles.filter((row) => row.status !== "ACTIVE").length, "vehicles", remoteErrors.includes("vehicles")],
+        [language === "es" ? "Reservas pendientes" : "Pending reservations", pendingReservations, "reservations", remoteErrors.includes("reservations")],
+        [language === "es" ? "Consultas pendientes" : "Pending inquiries", pendingInquiries, "support", remoteErrors.includes("inquiries")],
     ];
-    return <div className="admin-stat-grid">{cards.map(([label, value, module]) => <button className="admin-stat" key={label} type="button" onClick={() => onModule(module)}><span>{label}</span><strong>{value}</strong><small>{t.admin.manage} →</small></button>)}</div>;
+    return <div className="admin-stat-grid">{cards.map(([label, value, module, failed]) => <button className={"admin-stat" + (failed ? " admin-stat--unavailable" : "")} key={label} type="button" onClick={() => onModule(module)}><span>{label}</span><strong>{failed ? "—" : value}</strong><small>{failed ? (language === "es" ? "No disponible · Reintentar" : "Unavailable · Retry") : t.admin.manage + " →"}</small></button>)}</div>;
 }
 
 function ContentManager({ t, app, flash, language }) {
@@ -214,7 +214,9 @@ function Admin() {
             idleTimer = window.setTimeout(expire, 15 * 60 * 1000);
             if (Date.now() - lastRenewal >= 60 * 1000) {
                 lastRenewal = Date.now();
-                apiClient.adminActivity().catch(expire);
+                apiClient.adminActivity().catch((error) => {
+                    if ([401, 403].includes(Number(error?.status))) expire();
+                });
             }
         };
         const events = ["pointerdown", "keydown", "scroll", "touchstart", "click"];
@@ -417,7 +419,7 @@ function Admin() {
                     <button type="button" onClick={() => refreshRemote()}>{language === "es" ? "Reintentar" : "Retry"}</button>
                 </div>}
                 {!serverReady && <div className="admin-module-warning" role="status">{language === "es" ? "Conectando con los datos del negocio…" : "Connecting to business data…"}</div>}
-                {active === "overview" && <Overview t={t} remote={remote} serverReady={serverReady} onModule={setActive} language={language} />}
+                {active === "overview" && <Overview t={t} remote={remote} remoteErrors={remoteErrors} onModule={setActive} language={language} />}
                 {active === "vehicles" && <CRUDTable t={t} title={titles.vehicles} rows={collections.vehicles} type="vehicles" onAdd={() => openEditor("vehicles")} onEdit={(row) => openEditor("vehicles", row)} onDelete={(id) => remove("vehicles", id)} allowEdit allowDelete />}
                 {active === "reservations" && <CRUDTable t={t} title={titles.reservations} rows={collections.reservations} type="reservations" onEdit={(row) => openEditor("reservations", row)} allowEdit allowDelete={false} />}
                 {active === "payments" && <PaymentsManager t={t} rows={collections.payments} language={language} />}
