@@ -3,6 +3,7 @@ import { useApp } from "../../context/AppContext";
 import { useAppData } from "../../context/AppDataContext";
 import { navigate } from "../../utils/router";
 import { useToast } from "../../context/ToastContext";
+import { getCaliforniaToday } from "../../utils/rentalDates";
 import "./BookingSearch.css";
 
 function normalizeSearch(value) {
@@ -116,6 +117,7 @@ function BookingSearch() {
     const [returnTime, setReturnTime] = useState("10:00");
 
     const locationOptions = useMemo(() => locations.filter((location) => location && location.id && location.name), [locations]);
+    const minimumDate = useMemo(getCaliforniaToday, []);
 
     const submit = (event) => {
         event.preventDefault();
@@ -125,6 +127,10 @@ function BookingSearch() {
         }
         if (!pickupLocation || (!sameLocation && !returnLocation) || !pickupDate || !returnDate || !pickupTime || !returnTime) {
             showToast(t.homeUi.bookingInvalid, "error");
+            return;
+        }
+        if (pickupDate < minimumDate) {
+            showToast(language === "es" ? "La recogida debe programarse para hoy o una fecha futura en California." : "Pickup must be today or a future date in California.", "error");
             return;
         }
         if (`${returnDate}T${returnTime}` <= `${pickupDate}T${pickupTime}`) {
@@ -155,8 +161,8 @@ function BookingSearch() {
         <form className="booking-search__form" onSubmit={submit}>
             <LocationCombobox id="pickup-location" label={t.booking.pickupLocation} locations={locationOptions} value={pickupLocation} onChange={setPickupLocation} placeholder={locationOptions.length ? t.booking.selectLocation : "No hay sedes activas configuradas"} />
             <LocationCombobox id="return-location" label={t.booking.returnLocation} locations={locationOptions} value={sameLocation ? pickupLocation : returnLocation} onChange={setReturnLocation} disabled={sameLocation} placeholder={t.booking.selectLocation} />
-            <label className="booking-field"><span>{t.booking.pickupDate}</span><input type="date" value={pickupDate} onChange={(e)=>setPickupDate(e.target.value)} /></label>
-            <label className="booking-field"><span>{t.booking.returnDate}</span><input type="date" min={pickupDate || undefined} value={returnDate} onChange={(e)=>setReturnDate(e.target.value)} required /></label>
+            <label className="booking-field"><span>{t.booking.pickupDate}</span><input type="date" min={minimumDate} value={pickupDate} onChange={(e)=>setPickupDate(e.target.value)} required /></label>
+            <label className="booking-field"><span>{t.booking.returnDate}</span><input type="date" min={pickupDate || minimumDate} value={returnDate} onChange={(e)=>setReturnDate(e.target.value)} required /></label>
             <label className="booking-field"><span>{language === "es" ? "Hora de recogida" : "Pickup time"}</span><input type="time" value={pickupTime} onChange={(e)=>setPickupTime(e.target.value)} required /></label>
             <label className="booking-field"><span>{language === "es" ? "Hora de devolución" : "Return time"}</span><input type="time" value={returnTime} onChange={(e)=>setReturnTime(e.target.value)} required /></label>
             <button className="booking-search__button" type="submit">{t.booking.search}<span>→</span></button>
