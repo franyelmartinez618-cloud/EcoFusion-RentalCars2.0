@@ -68,7 +68,6 @@ export default {
             if (!isAdminRoute && !isAdminSessionRoute && !isNotificationRoute) {
                 return secureResponse(new Response("Not Found", { status: 404 }), { noStore: true });
             }
-            const ip = request.headers.get("CF-Connecting-IP") || "unknown";
             const rateKey = await getRequestRateKey(request);
             try {
                 if (!(await allowRequest(env, "ADMIN_API_LIMITER", rateKey))) return rateLimitResponse();
