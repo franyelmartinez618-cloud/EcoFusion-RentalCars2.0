@@ -25,6 +25,7 @@ export default function AdminLogin() {
     const [notice, setNotice] = useState("");
     const [rotatedRecoveryCode, setRotatedRecoveryCode] = useState("");
     const [busy, setBusy] = useState(false);
+    const [website, setWebsite] = useState("");
 
     useEffect(() => {
         if (user?.role === "admin") navigate(adminPanelPath());
@@ -40,7 +41,7 @@ export default function AdminLogin() {
             await logout();
             await api("/admin/auth/login", {
                 method: "POST",
-                body: JSON.stringify({ username: username.trim(), password }),
+                body: JSON.stringify({ username: username.trim(), password, website }),
             });
             const loggedInUser = await refreshSession();
             if (loggedInUser?.role !== "admin") {
@@ -99,7 +100,7 @@ export default function AdminLogin() {
                 <div className="auth-brand">
                     <img
                         className="admin-login-logo"
-                        src="/frankey-rentalscars-logo.svg?v=7"
+                        src="/frankey-corporate-logo.webp?v=1"
                         alt="Frankey RentalsCars"
                         width={900}
                         height={180}
