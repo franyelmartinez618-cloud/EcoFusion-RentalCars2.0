@@ -50,8 +50,6 @@ function BookingSearch() {
         const search = {
             pickupLocationId: pickupLocation,
             returnLocationId: sameLocation ? pickupLocation : returnLocation,
-            pickupLocationName: selectedPickup?.name || "",
-            returnLocationName: selectedReturn?.name || "",
             pickupDate,
             returnDate,
             pickupTime,
