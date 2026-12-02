@@ -2012,22 +2012,7 @@ def exchange_firebase(
                     "Administrator accounts must use the separate administrator sign-in.",
                 )
             customer = s.query(Customer).filter_by(user_id=candidate.id).first()
-            consent = s.query(UserConsent).filter_by(user_id=candidate.id).first()
-            registration_complete = bool(
-                customer
-                and customer.status == "ACTIVE"
-                and consent
-                and consent.privacy_version == PRIVACY_VERSION
-                and consent.terms_version == TERMS_VERSION
-                and candidate.name.strip()
-                and candidate.phone.strip()
-                and candidate.phone_verified
-                and (
-                    not REQUIRE_IDENTITY_FOR_REGISTRATION
-                    or candidate.identity_status == "verified"
-                )
-            )
-            if registration_complete:
+            if customer and customer.status == "ACTIVE":
                 raise HTTPException(
                     409,
                     {
@@ -2179,17 +2164,7 @@ def complete_customer_registration(
         raise HTTPException(403, "Administrator accounts must use the separate administrator sign-in.")
     if candidate is not None:
         existing_customer = s.query(Customer).filter_by(user_id=candidate.id).first()
-        existing_consent = s.query(UserConsent).filter_by(user_id=candidate.id).first()
-        already_complete = bool(
-            existing_customer
-            and existing_customer.status == "ACTIVE"
-            and existing_consent
-            and existing_consent.privacy_version == PRIVACY_VERSION
-            and existing_consent.terms_version == TERMS_VERSION
-            and candidate.phone_verified
-            and candidate.name.strip()
-        )
-        if already_complete:
+        if existing_customer and existing_customer.status == "ACTIVE":
             s.rollback()
             raise HTTPException(
                 409,
