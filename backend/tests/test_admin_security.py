@@ -38,10 +38,10 @@ class AdminCredentialSecurityTests(unittest.TestCase):
         self.assertEqual(MAX_ADMIN_ACCOUNTS, 5)
 
     def test_registration_email_code_hash_is_salted_to_the_firebase_identity(self):
-        first = registration_email_code_hash("firebase-user-1", "salt-a", "123456")
-        same = registration_email_code_hash("firebase-user-1", "salt-a", "123456")
-        other_salt = registration_email_code_hash("firebase-user-1", "salt-b", "123456")
-        other_user = registration_email_code_hash("firebase-user-2", "salt-a", "123456")
+        first = registration_email_code_hash("firebase-user-1", "11" * 16, "123456")
+        same = registration_email_code_hash("firebase-user-1", "11" * 16, "123456")
+        other_salt = registration_email_code_hash("firebase-user-1", "22" * 16, "123456")
+        other_user = registration_email_code_hash("firebase-user-2", "11" * 16, "123456")
         self.assertEqual(first, same)
         self.assertNotEqual(first, other_salt)
         self.assertNotEqual(first, other_user)
