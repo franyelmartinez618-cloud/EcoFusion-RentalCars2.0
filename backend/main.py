@@ -1869,11 +1869,12 @@ def send_customer_notification_email(s: DBSession, user_id: int, title: str, mes
 
 
 def send_admin_push_notifications(s: DBSession, title: str, message: str, link: str = "") -> None:
-    """Deliver web-push to opted-in admin browsers, including closed admin tabs."""
+    """Deliver admin alerts to subscriptions created by either legacy or unified device settings."""
     if not (webpush and VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY):
         return
 
-    subscriptions = (
+    subscriptions = []
+    legacy_rows = (
         s.query(AdminPushSubscription)
         .join(User, User.id == AdminPushSubscription.user_id)
         .join(AdminCredential, AdminCredential.user_id == User.id)
@@ -1881,13 +1882,29 @@ def send_admin_push_notifications(s: DBSession, title: str, message: str, link: 
         .limit(MAX_ADMIN_ACCOUNTS * 5)
         .all()
     )
+    subscriptions.extend(("legacy", row) for row in legacy_rows)
+
+    unified_rows = (
+        s.query(UserPushSubscription)
+        .join(User, User.id == UserPushSubscription.user_id)
+        .join(AdminCredential, AdminCredential.user_id == User.id)
+        .filter(User.role == "admin", User.active.is_(True))
+        .limit(MAX_ADMIN_ACCOUNTS * 5)
+        .all()
+    )
+    subscriptions.extend(("unified", row) for row in unified_rows)
+
     payload = json.dumps({
         "title": str(title)[:140],
         "body": str(message)[:240],
-        "url": link if isinstance(link, str) and link.startswith("/") else "/panel",
+        "url": link if isinstance(link, str) and link.startswith("/") else "/panel?section=notifications",
     })
     removed = False
-    for subscription in subscriptions:
+    seen_endpoints = set()
+    for source, subscription in subscriptions:
+        if subscription.endpoint in seen_endpoints:
+            continue
+        seen_endpoints.add(subscription.endpoint)
         try:
             webpush(
                 subscription_info={
