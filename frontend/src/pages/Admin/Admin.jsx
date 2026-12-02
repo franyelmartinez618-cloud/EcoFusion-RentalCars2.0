@@ -261,7 +261,7 @@ function Admin() {
                     fuel: "",
                     seats: Number(vehicle.seats),
                     price_per_day: Number(vehicle.price),
-                    location: "Los Angeles",
+                    location: "",
                     status: "ACTIVE",
                     image_url: imageUrl,
                     metadata_json: {
