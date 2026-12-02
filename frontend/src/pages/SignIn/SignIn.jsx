@@ -37,18 +37,17 @@ export default function SignIn() {
     const [busy, setBusy] = useState(false);
 
     const finish = (result) => {
-        if (result?.registrationRequired) {
+        const account = result?.user || result;
+        if (result?.registrationRequired && !account?.role) {
             try {
                 if (result.email) sessionStorage.setItem("ecofusion-registration-email", result.email);
-                sessionStorage.setItem("ecofusion-registration-notice", t.account.registrationRequiredNotice);
             } catch {}
-            navigate("/account");
+            navigate("/register");
             return;
         }
-        const account = result?.user || result;
         if (!account) return;
         if (account.role !== "client") throw new Error(t.account.clientOnly);
-        navigate("/account");
+        navigate(account.registrationRequired ? "/complete-account" : "/account");
     };
 
     const run = async (fn) => {
