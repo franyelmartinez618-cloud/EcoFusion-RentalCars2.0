@@ -53,6 +53,8 @@ class ProductionMigrationTests(unittest.TestCase):
             columns = {item["name"] for item in inspect(engine).get_columns("reservations")}
             self.assertIn("pickup_location_id", columns)
             self.assertIn("return_location_id", columns)
+            self.assertIn("pickup_place_id", columns)
+            self.assertIn("return_place_id", columns)
             indexes = {
                 tuple(item.get("column_names") or [])
                 for item in inspect(engine).get_indexes("reservations")
