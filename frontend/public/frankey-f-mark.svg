@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">FRANKEY F mark</title>
+  <defs>
+    <linearGradient id="f-mark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#43bf82"/>
+      <stop offset=".62" stop-color="#8fca75"/>
+      <stop offset="1" stop-color="#d0a56b"/>
+    </linearGradient>
+  </defs>
+  <path d="M13 8h40v12H26v8h23v12H26v16H13V8Z" fill="url(#f-mark)"/>
+  <path d="M8 49c9-7 17-8 26-6 7 2 12 1 21-4" fill="none" stroke="#d0a56b" stroke-width="3.5" stroke-linecap="round"/>
+</svg>
