@@ -11,7 +11,6 @@ import {
     linkWithPopup,
     linkWithPhoneNumber,
     signOut,
-    updateProfile,
     RecaptchaVerifier,
     signInWithPhoneNumber,
 } from "firebase/auth";
@@ -92,6 +91,10 @@ function csrf() {
 function firebaseError(error, t) {
     const map = {
         "auth/email-already-in-use": t.account.authErrors.emailExists,
+        "auth/account-exists-with-different-credential": t.account.authErrors.accountExists || t.account.authErrors.emailExists,
+        "ACCOUNT_EXISTS": t.account.authErrors.accountExists || t.account.authErrors.emailExists,
+        "EMAIL_NOT_VERIFIED": t.account.authErrors.emailNotVerified || "Verifica tu correo electrónico antes de continuar.",
+        "PHONE_NOT_VERIFIED": t.account.authErrors.phoneNotVerified || "Verifica tu número de teléfono antes de continuar.",
         "auth/invalid-credential": t.account.authErrors.invalidCredential,
         "auth/wrong-password": t.account.authErrors.invalidCredential,
         "auth/user-not-found": t.account.authErrors.invalidCredential,
@@ -131,6 +134,35 @@ async function exchangeFirebaseSession(firebaseUser, profileName = "", mode = "l
         }),
     });
     return data.user;
+}
+
+async function checkFirebaseRegistration(firebaseUser) {
+    if (!firebaseUser) throw new Error("Authentication was not completed.");
+    const idToken = await firebaseUser.getIdToken(true);
+    return req("/auth/firebase", {
+        method: "POST",
+        body: JSON.stringify({ id_token: idToken, mode: "check" }),
+    });
+}
+
+function createRegistrationDraft(firebaseUser) {
+    const provider = firebaseUser?.providerData?.[0]?.providerId || "unknown";
+    const phone = firebaseUser?.phoneNumber || "";
+    return {
+        id: null,
+        name: firebaseUser?.displayName || "",
+        email: firebaseUser?.email || "",
+        phone,
+        phoneVerified: Boolean(phone),
+        role: "client",
+        provider,
+        registrationStatus: "registration_required",
+        registrationRequired: true,
+        registrationDraft: true,
+        accountActive: false,
+        customerStatus: "",
+        profileRequired: true,
+    };
 }
 
 export function AuthProvider({ children }) {
@@ -187,6 +219,17 @@ export function AuthProvider({ children }) {
         return promise;
     }, []);
 
+    const activateRegistrationDraft = useCallback((firebaseAccount) => {
+        const draft = createRegistrationDraft(firebaseAccount);
+        sessionOwnedRef.current = false;
+        try { sessionStorage.removeItem(TAB_AUTH_MARKER); } catch {}
+        setFirebaseUser(firebaseAccount);
+        userRef.current = draft;
+        setUser(draft);
+        setAuthError("");
+        return draft;
+    }, []);
+
     const ensureConfigured = () => {
         if (!firebaseConfigured) {
             throw new Error(`Firebase is not configured. Missing: ${missing.join(", ")}`);
@@ -203,22 +246,26 @@ export function AuthProvider({ children }) {
     const completeGoogleExchange = useCallback(async (firebaseAccount, mode) => {
         let backendUser;
         if (mode === "register") {
-            backendUser = await exchangeOnce(firebaseAccount, firebaseAccount.displayName || "", "register");
-        } else {
-            try {
-                backendUser = await exchangeOnce(firebaseAccount, "", "login");
-            } catch (exchangeError) {
-                if (exchangeError?.code !== "REGISTRATION_REQUIRED") throw exchangeError;
-                backendUser = await exchangeOnce(firebaseAccount, firebaseAccount.displayName || "", "register");
-            }
+            await checkFirebaseRegistration(firebaseAccount);
+            backendUser = activateRegistrationDraft(firebaseAccount);
+            return backendUser;
         }
+
+        try {
+            backendUser = await exchangeOnce(firebaseAccount, "", "login");
+        } catch (exchangeError) {
+            if (exchangeError?.code !== "REGISTRATION_REQUIRED") throw exchangeError;
+            backendUser = activateRegistrationDraft(firebaseAccount);
+            return backendUser;
+        }
+
         markTabAuthenticated();
         setFirebaseUser(firebaseAccount);
         userRef.current = backendUser;
         setUser(backendUser);
         setAuthError("");
         return backendUser;
-    }, [exchangeOnce, markTabAuthenticated]);
+    }, [activateRegistrationDraft, exchangeOnce, markTabAuthenticated]);
 
     const startGoogleRedirect = useCallback(async (mode) => {
         sessionStorage.setItem("ecofusion-auth-return", window.location.pathname + window.location.search);
