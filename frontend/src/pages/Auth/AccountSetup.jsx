@@ -9,12 +9,13 @@ import "../SimplePages.css";
 import "./AccountSetup.css";
 
 export default function AccountSetup() {
-  const { user, firebaseUser, refreshSession, logout, startPhoneVerification, confirmPhoneVerification } = useAuth();
+  const { user, firebaseUser, refreshSession, logout, startPhoneVerification, confirmPhoneVerification, completeRegistration } = useAuth();
   const { translations: t } = useApp();
   const [step, setStep] = useState(1);
   const [name, setName] = useState(user?.name || firebaseUser?.displayName || "");
-  const [phone, setPhone] = useState(user?.phone || "");
-  const [phoneCountry, setPhoneCountry] = useState("US");
+  const [phone, setPhone] = useState(user?.phone || firebaseUser?.phoneNumber || "");
+  const [phoneCountry, setPhoneCountry] = useState(getPhoneCountryFromNumber(user?.phone || firebaseUser?.phoneNumber || "") || "US");
+  const isDraftRegistration = Boolean(user?.registrationDraft);
   const [verificationCode, setVerificationCode] = useState("");
   const [codeSent, setCodeSent] = useState(false);
   const [privacy, setPrivacy] = useState(false);
@@ -33,8 +34,12 @@ export default function AccountSetup() {
       setError(t.homeUi.setupPhoneError);
       return false;
     }
-    await apiClient.updateProfile(name, normalizePhoneNumber(phone, phoneCountry));
-    await refreshSession();
+    if (!isDraftRegistration) {
+      await apiClient.updateProfile(name, normalizePhoneNumber(phone, phoneCountry));
+      await refreshSession();
+    }
+    // New registrations keep profile fields only in this form until the final
+    // step. Nothing is written to the FRANKEY customer database yet.
     return true;
   };
 
@@ -80,6 +85,18 @@ export default function AccountSetup() {
       setError(t.homeUi.setupInvalidConsent);
       return false;
     }
+    if (isDraftRegistration) {
+      // The final endpoint verifies the Firebase email/Google identity and the
+      // phone claim, then atomically creates the customer, consent and session.
+      await completeRegistration({
+        profileName: name.trim(),
+        phone: normalizePhoneNumber(phone, phoneCountry),
+        privacyVersion: "2026-09-16",
+        termsVersion: "2026-09-16",
+        marketingOptIn: marketing,
+      });
+      return true;
+    }
     await apiClient.consent({
       privacy_version: "2026-09-16",
       terms_version: "2026-09-16",
@@ -94,7 +111,14 @@ export default function AccountSetup() {
     setError("");
     setMessage("");
     try {
-      if (await saveProfile()) setStep(2);
+      if (await saveProfile()) {
+        if (isDraftRegistration && (user?.phoneVerified || firebaseUser?.phoneNumber)) {
+          setPhone(firebaseUser?.phoneNumber || phone);
+          setStep(3);
+        } else {
+          setStep(2);
+        }
+      }
     } catch (err) {
       setError(err.message || t.homeUi.setupFailure);
     } finally {
