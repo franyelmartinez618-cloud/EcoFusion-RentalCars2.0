@@ -216,6 +216,12 @@ PERSONA_WEBHOOK_SECRET = os.getenv(
 ).strip()
 
 PERSONA_BASE = "https://api.withpersona.com/api/v1"
+PERSONA_IDENTITY_EVENT_STATUS = {
+    "inquiry.completed": "pending",
+    "inquiry.approved": "verified",
+    "inquiry.declined": "failed",
+    "inquiry.marked-for-review": "review",
+}
 REQUIRE_IDENTITY_FOR_REGISTRATION = os.getenv(
     "REQUIRE_IDENTITY_FOR_REGISTRATION",
     "false",
@@ -4143,6 +4149,8 @@ async def create_checkout(
             404,
             "Reservation not found",
         )
+    if r.status != "CONFIRMED":
+        raise HTTPException(409, "Payment is available only after the rental request is approved.")
 
     # Reuse an existing pending checkout instead of creating one on every
     # retry. The reservation row lock prevents two requests from racing here.
@@ -4704,12 +4712,7 @@ async def persona_webhook(
     )
 
     # Completing submission is not the same as passing identity review.
-    mapping = {
-        "inquiry.completed": "pending",
-        "inquiry.approved": "verified",
-        "inquiry.declined": "failed",
-        "inquiry.marked-for-review": "review",
-    }
+    mapping = PERSONA_IDENTITY_EVENT_STATUS
 
     if (
         inquiry_id
@@ -4724,7 +4727,9 @@ async def persona_webhook(
         )
 
         if u:
-            u.identity_status = mapping[name]
+            # An out-of-order "completed" delivery must never undo an approval.
+            if u.identity_status != "verified" or mapping[name] == "verified":
+                u.identity_status = mapping[name]
             customer = s.query(Customer).filter_by(user_id=u.id).first()
             consent = s.query(UserConsent).filter_by(user_id=u.id).first()
             if (
