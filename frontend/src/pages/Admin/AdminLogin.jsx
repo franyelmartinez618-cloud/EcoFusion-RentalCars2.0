@@ -13,7 +13,7 @@ function adminPanelPath() {
 }
 
 export default function AdminLogin() {
-    const { translations: t, theme } = useApp();
+    const { translations: t } = useApp();
     const { user, refreshSession, logout } = useAuth();
     const [mode, setMode] = useState("login");
     const [username, setUsername] = useState("");
@@ -100,11 +100,11 @@ export default function AdminLogin() {
                 <div className="auth-brand">
                     <img
                         className="admin-login-logo"
-                        src={theme === "dark" ? "/frankey-rentals-logo-inverse.svg?v=2" : "/frankey-rentalscars-logo.svg?v=2"}
+                        src="/frankey-selected-logo.webp?v=2"
                         alt="Frankey RentalsCars"
-                        width={900}
-                        height={180}
-                        style={{ width: "min(100%, 200px)", height: "auto", maxHeight: "none", aspectRatio: "900 / 180", objectFit: "contain" }}
+                        width={640}
+                        height={213}
+                        style={{ width: "min(100%, 200px)", height: "auto", maxHeight: "none", aspectRatio: "640 / 213", objectFit: "contain" }}
                     />
                     <div><small>Acceso privado de administración</small></div>
                 </div>
