@@ -24,7 +24,7 @@ export default function SignIn() {
 
     useEffect(() => {
         if (currentUser?.role === "client") {
-            navigate("/account");
+            navigate(currentUser.registrationRequired ? "/complete-account" : "/account");
         }
     }, [currentUser]);
     const [method, setMethod] = useState("email");
