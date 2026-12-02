@@ -119,6 +119,8 @@ export default {
 
       const target = new URL(pathname + url.search, BACKEND_ORIGIN);
       const headers = new Headers(request.headers);
+      headers.delete("X-Frankey-Edge-Key");
+      if (env.EDGE_GATE_SECRET) headers.set("X-Frankey-Edge-Key", env.EDGE_GATE_SECRET);
       headers.set("X-Forwarded-Host", url.host);
       headers.set("X-Forwarded-Proto", "https");
 
