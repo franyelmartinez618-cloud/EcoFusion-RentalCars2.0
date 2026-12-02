@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { useAuth } from "./AuthContext";
 import { vehicles as seedVehicles } from "../data";
 import { adminSeed } from "../utils/adminData";
 import { apiClient } from "../services/api";
@@ -171,29 +172,36 @@ function getInitialData() {
 export function AppDataProvider({ children, adminMode = false }) {
     const [data, setData] = useState(getInitialData);
     const [serverData, setServerData] = useState({ vehicles: [], locations: [], reservations: [], payments: [], customers: [], invoices: [] });
+    const { user: authUser, loading: authLoading } = useAuth();
+
     const refreshServerData = async () => {
-        // App-wide data loading must never call administrator-only endpoints.
-        const results = await Promise.allSettled([
+        const publicResults = await Promise.allSettled([
             apiClient.vehicles(),
             apiClient.locations(),
-            apiClient.myReservations(),
-            apiClient.myPayments(),
             apiClient.siteConfiguration(),
         ]);
+        const accountResults = authUser?.role === "client"
+            ? await Promise.allSettled([apiClient.myReservations(), apiClient.myPayments()])
+            : [];
+
         setServerData({
-            vehicles: results[0].status === "fulfilled" && Array.isArray(results[0].value)
-                ? results[0].value.map(normalizeRemoteVehicle)
+            vehicles: publicResults[0].status === "fulfilled" && Array.isArray(publicResults[0].value)
+                ? publicResults[0].value.map(normalizeRemoteVehicle)
                 : [],
-            locations: results[1].status === "fulfilled" && Array.isArray(results[1].value)
-                ? results[1].value
+            locations: publicResults[1].status === "fulfilled" && Array.isArray(publicResults[1].value)
+                ? publicResults[1].value
                 : [],
-            reservations: results[2].status === "fulfilled" ? results[2].value : [],
-            payments: results[3].status === "fulfilled" ? results[3].value : [],
+            reservations: accountResults[0]?.status === "fulfilled" && Array.isArray(accountResults[0].value)
+                ? accountResults[0].value
+                : [],
+            payments: accountResults[1]?.status === "fulfilled" && Array.isArray(accountResults[1].value)
+                ? accountResults[1].value
+                : [],
             customers: [],
             invoices: [],
         });
-        if (results[4].status === "fulfilled") {
-            const configuration = results[4].value || {};
+        if (publicResults[2].status === "fulfilled") {
+            const configuration = publicResults[2].value || {};
             setData((current) => ({
                 ...current,
                 content: { ...current.content, ...(configuration.content || {}) },
@@ -202,16 +210,15 @@ export function AppDataProvider({ children, adminMode = false }) {
         }
     };
     useEffect(() => {
-        if (adminMode) return undefined;
-        // Defer the initial customer-data fetch until after the effect commits.
+        if (adminMode || authLoading) return undefined;
         let active = true;
         Promise.resolve().then(() => {
             if (active) refreshServerData();
         });
         return () => { active = false; };
-        // refreshServerData intentionally runs once when the provider changes modes.
+        // Re-fetch when auth initialization completes or a customer signs in/out.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [adminMode]);
+    }, [adminMode, authLoading, authUser?.id, authUser?.role]);
 
     useEffect(() => {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -235,10 +242,10 @@ export function AppDataProvider({ children, adminMode = false }) {
 
     const value = useMemo(() => ({
         data,
-        vehicles: adminMode ? data.vehicles : serverData.vehicles,
+        vehicles: adminMode ? data.vehicles : (serverData.vehicles.length ? serverData.vehicles : (data.vehicles.length ? data.vehicles : seedVehicles.map(normalizeVehicle))),
         reviews: data.reviews,
         content: data.content,
-        locations: adminMode ? data.locations : serverData.locations,
+        locations: adminMode ? data.locations : (serverData.locations.length ? serverData.locations : data.locations),
         offers: data.offers,
         support: data.support,
         settings: data.settings,
