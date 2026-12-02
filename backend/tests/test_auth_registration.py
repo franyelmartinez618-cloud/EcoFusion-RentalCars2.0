@@ -33,13 +33,15 @@ class FakeSession:
         return FakeQuery(self.values[model])
 
 
-def make_user(*, provider="password", email="customer@example.com", name="Jane Customer", phone="+14155552671", phone_verified=True):
+def make_user(*, provider="password", email="customer@example.com", name="Jane Customer", phone="+14155552671", phone_verified=True, contact_verified=False):
     return SimpleNamespace(
         id=42,
         name=name,
         email=email,
         phone=phone,
         phone_verified=phone_verified,
+        contact_verified=contact_verified,
+        contact_verification_method="email" if contact_verified else "",
         provider=provider,
         identity_status="verified" if REQUIRE_IDENTITY_FOR_REGISTRATION else "not_started",
     )
@@ -100,6 +102,18 @@ class CustomerRegistrationStateTests(unittest.TestCase):
 
         self.assertFalse(profile_required)
         self.assertEqual(status, "phone_verification_required")
+
+    def test_email_verified_contact_can_be_active_without_claiming_phone_verification(self):
+        user = make_user(phone_verified=False, contact_verified=True)
+        _, _, privacy_required, profile_required, status = _user_registration_state(
+            FakeSession(customer=make_customer(), consent=make_consent()), user
+        )
+
+        self.assertFalse(privacy_required)
+        self.assertFalse(profile_required)
+        self.assertFalse(user.phone_verified)
+        self.assertEqual(status, "active")
+
 
 
 if __name__ == "__main__":
