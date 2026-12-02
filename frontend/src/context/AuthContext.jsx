@@ -148,7 +148,7 @@ function createRegistrationDraft(firebaseUser) {
     const provider = firebaseUser?.providerData?.[0]?.providerId || "unknown";
     const phone = firebaseUser?.phoneNumber || "";
     let savedName = "";
-    try { savedName = sessionStorage.getItem("ecofusion-registration-name") || ""; } catch {}
+    try { savedName = sessionStorage.getItem("ecofusion-registration-name") || ""; } catch { /* Best-effort cleanup when browser storage or the SDK is unavailable. */ }
     return {
         id: null,
         name: firebaseUser?.displayName || savedName,
@@ -185,7 +185,9 @@ export function AuthProvider({ children }) {
     }, [user]);
 
     const latestTranslations = useRef(t);
-    latestTranslations.current = t;
+    useEffect(() => {
+        latestTranslations.current = t;
+    }, [t]);
 
     const recaptchaRef = useRef(null);
     const confirmationRef = useRef(null);
@@ -201,7 +203,7 @@ export function AuthProvider({ children }) {
     const clearRecaptcha = useCallback(() => {
         try {
             if (recaptchaRef.current) recaptchaRef.current.clear();
-        } catch {}
+        } catch { /* Best-effort cleanup when browser storage or the SDK is unavailable. */ }
         recaptchaRef.current = null;
     }, []);
 
@@ -223,7 +225,7 @@ export function AuthProvider({ children }) {
     const activateRegistrationDraft = useCallback((firebaseAccount) => {
         const draft = createRegistrationDraft(firebaseAccount);
         sessionOwnedRef.current = false;
-        try { sessionStorage.removeItem(TAB_AUTH_MARKER); } catch {}
+        try { sessionStorage.removeItem(TAB_AUTH_MARKER); } catch { /* Best-effort cleanup when browser storage or the SDK is unavailable. */ }
         setFirebaseUser(firebaseAccount);
         userRef.current = draft;
         setUser(draft);
@@ -241,7 +243,7 @@ export function AuthProvider({ children }) {
         sessionOwnedRef.current = true;
         try {
             sessionStorage.setItem(TAB_AUTH_MARKER, "1");
-        } catch {}
+        } catch { /* Best-effort cleanup when browser storage or the SDK is unavailable. */ }
     }, []);
 
     const completeGoogleExchange = useCallback(async (firebaseAccount, mode) => {
@@ -285,12 +287,11 @@ export function AuthProvider({ children }) {
         try {
             pending = sessionStorage.getItem(GOOGLE_REDIRECT_PENDING) === "1";
             mode = sessionStorage.getItem(GOOGLE_REDIRECT_MODE) || "login";
-        } catch {}
+        } catch { /* Best-effort cleanup when browser storage or the SDK is unavailable. */ }
         if (!pending) return undefined;
 
         googleFlowRef.current = true;
         explicitAuthFlowRef.current = true;
-        setLoading(true);
 
         const restoreGoogleSession = async () => {
             try {
@@ -304,7 +305,7 @@ export function AuthProvider({ children }) {
                 if (!mounted) return;
             } catch (error) {
                 if (!mounted) return;
-                await signOut(auth).catch(() => {});
+                await signOut(auth).catch(() => undefined);
                 sessionOwnedRef.current = false;
                 setFirebaseUser(null);
                 userRef.current = null;
@@ -318,7 +319,7 @@ export function AuthProvider({ children }) {
                 try {
                     sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING);
                     sessionStorage.removeItem(GOOGLE_REDIRECT_MODE);
-                } catch {}
+                } catch { /* Best-effort cleanup when browser storage or the SDK is unavailable. */ }
                 googleFlowRef.current = false;
                 explicitAuthFlowRef.current = false;
                 if (mounted) setLoading(false);
@@ -361,8 +362,12 @@ export function AuthProvider({ children }) {
             let googleRedirectPending = false;
             try {
                 googleRedirectPending = sessionStorage.getItem(GOOGLE_REDIRECT_PENDING) === "1";
-            } catch {}
-            if (googleRedirectPending || explicitAuthFlowRef.current || googleFlowRef.current || phoneFlowRef.current) {
+            } catch { /* Best-effort cleanup when browser storage or the SDK is unavailable. */ }
+            if (googleRedirectPending) {
+                if (nextFirebaseUser) setFirebaseUser(nextFirebaseUser);
+                return;
+            }
+            if (explicitAuthFlowRef.current || googleFlowRef.current || phoneFlowRef.current) {
                 if (nextFirebaseUser) setFirebaseUser(nextFirebaseUser);
                 setLoading(false);
                 return;
@@ -382,7 +387,7 @@ export function AuthProvider({ children }) {
                     setLoading(false);
                     return;
                 }
-            } catch {}
+            } catch { /* Best-effort cleanup when browser storage or the SDK is unavailable. */ }
 
             // There is no active EcoFusion session. If Firebase also has no user,
             // this is a genuine signed-out state. Do not call /auth/logout here:
@@ -458,7 +463,7 @@ export function AuthProvider({ children }) {
             // Firebase's user-not-found case means no provisional identity exists.
             // Send the visitor to the registration form without creating any record.
             if (error?.code === "auth/user-not-found" || error?.code === "auth/account-not-found") {
-                await signOut(auth).catch(() => {});
+                await signOut(auth).catch(() => undefined);
                 setFirebaseUser(null);
                 userRef.current = null;
                 setUser(null);
@@ -467,7 +472,7 @@ export function AuthProvider({ children }) {
                     email: email.trim(),
                 };
             }
-            throw new Error(firebaseError(error, latestTranslations.current));
+            throw new Error(firebaseError(error, latestTranslations.current), { cause: error });
         } finally {
             explicitAuthFlowRef.current = false;
         }
@@ -483,7 +488,7 @@ export function AuthProvider({ children }) {
             try {
                 sessionStorage.setItem("ecofusion-registration-name", name.trim());
                 sessionStorage.setItem("ecofusion-registration-email", email.trim());
-            } catch {}
+            } catch { /* Best-effort cleanup when browser storage or the SDK is unavailable. */ }
             // Firebase keeps this provisional identity only so it can verify
             // ownership of the email. No FRANKEY User/Customer/profile is written
             // until the user completes profile, phone verification and consent.
@@ -491,7 +496,7 @@ export function AuthProvider({ children }) {
             await signOut(auth);
             return { needsVerification: true, registrationCreated: false };
         } catch (error) {
-            throw new Error(firebaseError(error, latestTranslations.current));
+            throw new Error(firebaseError(error, latestTranslations.current), { cause: error });
         } finally {
             explicitAuthFlowRef.current = false;
         }
@@ -519,7 +524,7 @@ export function AuthProvider({ children }) {
             } catch (error) {
                 googleFlowRef.current = false;
                 explicitAuthFlowRef.current = false;
-                throw new Error(firebaseError(error, latestTranslations.current));
+                throw new Error(firebaseError(error, latestTranslations.current), { cause: error });
             } finally {
                 googleBusyRef.current = false;
                 googleAttemptRef.current = null;
@@ -540,9 +545,9 @@ export function AuthProvider({ children }) {
 
         const attempt = (async () => {
             try {
-                await signOut(auth).catch(() => {});
+                await signOut(auth).catch(() => undefined);
                 sessionOwnedRef.current = false;
-                try { sessionStorage.removeItem(TAB_AUTH_MARKER); } catch {}
+                try { sessionStorage.removeItem(TAB_AUTH_MARKER); } catch { /* Best-effort cleanup when browser storage or the SDK is unavailable. */ }
                 userRef.current = null;
                 setUser(null);
                 setFirebaseUser(null);
@@ -557,13 +562,13 @@ export function AuthProvider({ children }) {
                     return await startGoogleRedirect("register");
                 }
             } catch (error) {
-                await signOut(auth).catch(() => {});
+                await signOut(auth).catch(() => undefined);
                 setFirebaseUser(null);
                 userRef.current = null;
                 setUser(null);
                 googleFlowRef.current = false;
                 explicitAuthFlowRef.current = false;
-                throw new Error(firebaseError(error, latestTranslations.current));
+                throw new Error(firebaseError(error, latestTranslations.current), { cause: error });
             } finally {
                 registerGoogleAttemptRef.current = null;
             }
@@ -586,7 +591,7 @@ export function AuthProvider({ children }) {
             setUser(backendUser);
             return result.user;
         } catch (error) {
-            throw new Error(firebaseError(error, latestTranslations.current));
+            throw new Error(firebaseError(error, latestTranslations.current), { cause: error });
         }
     }, [exchangeOnce]);
 
@@ -620,7 +625,7 @@ export function AuthProvider({ children }) {
         } catch (error) {
             clearRecaptcha();
             confirmationRef.current = null;
-            throw new Error(firebaseError(error, latestTranslations.current));
+            throw new Error(firebaseError(error, latestTranslations.current), { cause: error });
         } finally {
             phoneFlowRef.current = false;
             explicitAuthFlowRef.current = false;
@@ -660,7 +665,7 @@ export function AuthProvider({ children }) {
         } catch (error) {
             clearRecaptcha();
             confirmationRef.current = null;
-            throw new Error(firebaseError(error, latestTranslations.current));
+            throw new Error(firebaseError(error, latestTranslations.current), { cause: error });
         } finally {
             phoneFlowRef.current = false;
             explicitAuthFlowRef.current = false;
@@ -731,6 +736,7 @@ export function AuthProvider({ children }) {
                         syncError instanceof ApiRequestError
                             ? syncError.message
                             : firebaseError(syncError, latestTranslations.current),
+                        { cause: syncError },
                     );
                 }
             }
@@ -739,6 +745,7 @@ export function AuthProvider({ children }) {
                 error instanceof ApiRequestError
                     ? error.message
                     : firebaseError(error, latestTranslations.current),
+                { cause: error },
             );
         } finally {
             phoneFlowRef.current = false;
@@ -758,7 +765,7 @@ export function AuthProvider({ children }) {
             if (mode === "register") {
                 await checkFirebaseRegistration(credential.user);
                 if (profileName.trim()) {
-                    try { sessionStorage.setItem("ecofusion-registration-name", profileName.trim()); } catch {}
+                    try { sessionStorage.setItem("ecofusion-registration-name", profileName.trim()); } catch { /* Best-effort cleanup when browser storage or the SDK is unavailable. */ }
                 }
                 backendUser = activateRegistrationDraft(credential.user);
             } else {
@@ -785,12 +792,12 @@ export function AuthProvider({ children }) {
             return backendUser;
         } catch (error) {
             if (mode === "register" && error?.code === "ACCOUNT_EXISTS") {
-                await signOut(auth).catch(() => {});
+                await signOut(auth).catch(() => undefined);
                 setFirebaseUser(null);
                 userRef.current = null;
                 setUser(null);
             }
-            throw new Error(firebaseError(error, latestTranslations.current));
+            throw new Error(firebaseError(error, latestTranslations.current), { cause: error });
         } finally {
             explicitAuthFlowRef.current = false;
         }
@@ -822,7 +829,7 @@ export function AuthProvider({ children }) {
             sessionStorage.removeItem("ecofusion-registration-name");
             sessionStorage.removeItem("ecofusion-registration-email");
             sessionStorage.removeItem("ecofusion-registration-notice");
-        } catch {}
+        } catch { /* Best-effort cleanup when browser storage or the SDK is unavailable. */ }
         markTabAuthenticated();
         setFirebaseUser(firebaseAccount);
         userRef.current = completedUser;
@@ -851,7 +858,7 @@ export function AuthProvider({ children }) {
             await req("/auth/logout", {
                 method: "POST",
                 headers: { "X-CSRF-Token": csrf() },
-            }).catch(() => {});
+            }).catch(() => undefined);
 
             if (auth) await signOut(auth);
         } finally {
@@ -859,7 +866,7 @@ export function AuthProvider({ children }) {
             try {
                 sessionStorage.removeItem(TAB_AUTH_MARKER);
                 sessionStorage.removeItem("ecofusion-registration-name");
-            } catch {}
+            } catch { /* Best-effort cleanup when browser storage or the SDK is unavailable. */ }
             userRef.current = null;
             setUser(null);
             setFirebaseUser(null);
