@@ -1,0 +1,74 @@
+import unittest
+
+from sqlalchemy import create_engine, inspect, text
+
+from main import (
+    api_requires_edge_key,
+    ensure_contact_verification_columns,
+    ensure_reservation_location_columns,
+)
+
+
+class ProductionMigrationTests(unittest.TestCase):
+    def test_contact_columns_are_added_and_existing_verified_phone_is_preserved(self):
+        engine = create_engine("sqlite://")
+        try:
+            with engine.begin() as connection:
+                connection.execute(text(
+                    "CREATE TABLE users (id INTEGER PRIMARY KEY, phone_verified BOOLEAN NOT NULL DEFAULT 0)"
+                ))
+                connection.execute(text(
+                    "INSERT INTO users (id, phone_verified) VALUES (1, 1)"
+                ))
+
+            ensure_contact_verification_columns(engine)
+            ensure_contact_verification_columns(engine)
+
+            columns = {item["name"] for item in inspect(engine).get_columns("users")}
+            self.assertIn("phone_verified", columns)
+            self.assertIn("contact_verified", columns)
+            self.assertIn("contact_verification_method", columns)
+            with engine.connect() as connection:
+                row = connection.execute(text(
+                    "SELECT phone_verified, contact_verified, contact_verification_method FROM users WHERE id = 1"
+                )).one()
+            self.assertEqual(bool(row.phone_verified), True)
+            self.assertEqual(bool(row.contact_verified), True)
+        finally:
+            engine.dispose()
+
+    def test_reservation_location_columns_are_added_idempotently(self):
+        engine = create_engine("sqlite://")
+        try:
+            with engine.begin() as connection:
+                connection.execute(text(
+                    "CREATE TABLE reservations (id INTEGER PRIMARY KEY)"
+                ))
+
+            ensure_reservation_location_columns(engine)
+            ensure_reservation_location_columns(engine)
+
+            columns = {item["name"] for item in inspect(engine).get_columns("reservations")}
+            self.assertIn("pickup_location_id", columns)
+            self.assertIn("return_location_id", columns)
+            indexes = {
+                tuple(item.get("column_names") or [])
+                for item in inspect(engine).get_indexes("reservations")
+            }
+            self.assertIn(("pickup_location_id",), indexes)
+            self.assertIn(("return_location_id",), indexes)
+        finally:
+            engine.dispose()
+
+    def test_direct_api_paths_require_private_edge_header_except_health_and_signed_webhooks(self):
+        self.assertTrue(api_requires_edge_key("/api/v1/auth/me"))
+        self.assertTrue(api_requires_edge_key("/api/v1/account/reservations"))
+        self.assertTrue(api_requires_edge_key("/api/v1/admin/auth/login"))
+        self.assertFalse(api_requires_edge_key("/api/v1/health"))
+        self.assertFalse(api_requires_edge_key("/api/v1/webhooks/square"))
+        self.assertFalse(api_requires_edge_key("/api/v1/webhooks/persona"))
+        self.assertFalse(api_requires_edge_key("/"))
+
+
+if __name__ == "__main__":
+    unittest.main()
