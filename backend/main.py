@@ -1061,12 +1061,13 @@ def bootstrap_admin_from_environment():
 
     session = SessionLocal()
     try:
-        # Never reset or replace an administrator automatically.
-        if session.query(AdminCredential).first():
-            print("One-time admin bootstrap skipped: an administrator is already configured.")
+        # Add only the explicitly requested username. Existing administrators
+        # remain untouched; an exact username collision is a no-op.
+        if session.query(AdminCredential).filter_by(username=username).first():
+            print(f"One-time admin bootstrap skipped: username {username} is already configured.")
             return
         if session.query(User).filter_by(firebase_uid=f"local-admin:{username}").first():
-            print("One-time admin bootstrap skipped: the requested local admin identity already exists.")
+            print(f"One-time admin bootstrap skipped: identity for {username} already exists.")
             return
 
         clock = now()
