@@ -11,7 +11,7 @@ import uuid
 import threading
 import re
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Literal, Optional
 
@@ -21,7 +21,7 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).with_name(".env"))
 
-from fastapi import FastAPI, Request, Response, HTTPException, Depends, BackgroundTasks
+from fastapi import FastAPI, Request, Response, HTTPException, Depends, BackgroundTasks, File, Form, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
@@ -36,6 +36,8 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     Numeric,
+    Date,
+    LargeBinary,
     ForeignKey,
     JSON,
     select,
@@ -43,7 +45,7 @@ from sqlalchemy import (
     or_,
     func,
 )
-from sqlalchemy.dialects.mysql import BIGINT
+from sqlalchemy.dialects.mysql import BIGINT, MEDIUMBLOB
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
@@ -56,6 +58,7 @@ from sqlalchemy.orm import (
 # Preserve MySQL's unsigned BIGINT while allowing SQLite's INTEGER rowid
 # behavior for autoincrement primary keys in local development/tests.
 DB_BIGINT = BIGINT(unsigned=True).with_variant(Integer, "sqlite")
+DB_DOCUMENT_BLOB = MEDIUMBLOB().with_variant(LargeBinary(), "sqlite")
 
 try:
     import firebase_admin
@@ -73,6 +76,14 @@ except Exception:
     webpush = None
 
 logger = logging.getLogger(__name__)
+
+from app.services.driver_documents import (
+    MAX_DRIVER_DOCUMENT_BYTES,
+    decrypt_document,
+    encrypt_document,
+    validate_document,
+    validate_driver_dates,
+)
 
 
 # ============================================================
@@ -123,6 +134,8 @@ PRIVACY_VERSION = os.getenv("PRIVACY_POLICY_VERSION", "2026-09-16").strip() or "
 TERMS_VERSION = os.getenv("TERMS_VERSION", "2026-09-16").strip() or "2026-09-16"
 
 MAX_BODY_BYTES = 1024 * 1024
+MAX_DRIVER_DOCUMENT_BODY_BYTES = MAX_DRIVER_DOCUMENT_BYTES + (256 * 1024)
+MINIMUM_RENTAL_AGE = max(18, min(25, int(os.getenv("MINIMUM_RENTAL_AGE", "20"))))
 
 ADMIN_SESSION_TTL = max(900, min(SESSION_TTL, int(os.getenv("ADMIN_SESSION_TTL_SECONDS", "900"))))
 ADMIN_BOOTSTRAP_TOKEN = os.getenv("ADMIN_BOOTSTRAP_TOKEN", "").strip()
@@ -702,6 +715,49 @@ class Reservation(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime,
         default=lambda: datetime.now(timezone.utc),
+    )
+
+
+class DriverVerification(Base):
+    """One private document-review task attached to a single rental request."""
+
+    __tablename__ = "driver_verifications"
+
+    id: Mapped[int] = mapped_column(DB_BIGINT, primary_key=True, autoincrement=True)
+    public_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    reservation_id: Mapped[int] = mapped_column(
+        DB_BIGINT,
+        ForeignKey("reservations.id", ondelete="CASCADE"),
+        unique=True,
+        index=True,
+    )
+    user_id: Mapped[int] = mapped_column(
+        DB_BIGINT,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+    )
+    date_of_birth: Mapped[date] = mapped_column(Date)
+    identity_expires_at: Mapped[date] = mapped_column(Date)
+    license_expires_at: Mapped[date] = mapped_column(Date)
+    age_at_pickup: Mapped[int] = mapped_column(Integer)
+    original_filename: Mapped[str] = mapped_column(String(140))
+    content_type: Mapped[str] = mapped_column(String(100))
+    file_size: Mapped[int] = mapped_column(Integer)
+    content_sha256: Mapped[str] = mapped_column(String(64))
+    encrypted_file: Mapped[bytes] = mapped_column(DB_DOCUMENT_BLOB)
+    status: Mapped[str] = mapped_column(String(24), default="PENDING", index=True)
+    review_note: Mapped[str] = mapped_column(Text, default="")
+    reviewed_by: Mapped[Optional[int]] = mapped_column(
+        DB_BIGINT,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
     )
 
 
