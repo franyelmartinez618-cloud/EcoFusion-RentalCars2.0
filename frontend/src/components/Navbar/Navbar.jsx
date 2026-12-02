@@ -142,7 +142,7 @@ export default function Navbar() {
                                     {onboarding && <Link to="/complete-account" className="navbar__account-setup-link" onClick={closeMenu}>{t.nav.completeRegistration}</Link>}
                                     <button type="button" className="navbar__signout-icon" onClick={handleLogout} aria-label={t.common.signOut}>↗</button>
                                 </>
-                            )}                            )}
+                            )}
                         </div>
                     </div>
 
