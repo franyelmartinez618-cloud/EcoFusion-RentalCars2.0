@@ -69,6 +69,7 @@ jobs:
           src/services/api.js
           src/services/firebase.js
           src/services/identity.js
+          src/services/paymentAdapter.js
           worker/index.js
           worker/admin-index.js
           public/admin-push-sw.js
