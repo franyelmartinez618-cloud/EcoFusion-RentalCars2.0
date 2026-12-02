@@ -103,12 +103,16 @@ export default {
       const isCustomerAuthAction = pathname.startsWith("/api/v1/auth/");
       const isContactAction = pathname === "/api/v1/contact";
       const isBookingAction = pathname === "/api/v1/account/reservations";
+      const ipRateKey = await digestRateKey(`ip:${request.headers.get("CF-Connecting-IP") || "unknown"}`);
 
       try {
         if (!(await allowRequest(env, "API_RATE_LIMITER", rateKey))) return rateLimitedResponse();
         if (isCustomerAuthAction && !(await allowRequest(env, "AUTH_RATE_LIMITER", rateKey))) return rateLimitedResponse();
-        if (isContactAction && !(await allowRequest(env, "CONTACT_RATE_LIMITER", rateKey))) return rateLimitedResponse();
-        if (isBookingAction && !(await allowRequest(env, "BOOKING_RATE_LIMITER", rateKey))) return rateLimitedResponse();
+        if (isContactAction && !(await allowRequest(env, "CONTACT_RATE_LIMITER", ipRateKey))) return rateLimitedResponse();
+        if (isBookingAction) {
+          if (!(await allowRequest(env, "BOOKING_RATE_LIMITER", rateKey))) return rateLimitedResponse();
+          if (!(await allowRequest(env, "BOOKING_IP_LIMITER", ipRateKey))) return rateLimitedResponse();
+        }
       } catch {
         return rateLimitUnavailableResponse();
       }
