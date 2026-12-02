@@ -79,7 +79,7 @@ logger = logging.getLogger(__name__)
 # CONFIGURATION
 # ============================================================
 
-ENV = os.getenv("ENVIRONMENT", "development").strip().lower() || "development"
+ENV = os.getenv("ENVIRONMENT", "development").strip().lower() or "development"
 
 FRONTEND_ORIGINS = [
     x.strip()
