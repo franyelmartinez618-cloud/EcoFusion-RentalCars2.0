@@ -268,16 +268,16 @@ export default function AccountSetup() {
                     type="button"
                     className={verificationMethod === "email" ? "registration-contact-method is-selected" : "registration-contact-method"}
                     onClick={() => { setVerificationMethod("email"); setCodeSent(false); setVerificationCode(""); setError(""); setMessage(""); }}
-                    disabled={busy || !isDraftRegistration || !emailCodeAvailable}
+                    disabled={busy || !isDraftRegistration}
                     aria-describedby="email-verification-availability"
                   >
                     <strong>{language === "es" ? "Código por correo" : "Email code"}</strong>
                     <span>{user?.email || firebaseUser?.email}</span>
                   </button>
                 </div>
-                {verificationMethod === "email" && !emailCodeAvailable && (
+                {!emailCodeAvailable && (
                   <p id="email-verification-availability" className="registration-hint">
-                    {language === "es" ? "El envío de códigos por correo estará disponible cuando se conecte el proveedor de correo transaccional." : "Email codes will be available once the transactional email provider is connected."}
+                    {language === "es" ? "La opción de correo ya está preparada, pero falta conectar el proveedor de correo transaccional." : "Email verification is ready in the app, but the transactional email provider still needs to be connected."}
                   </p>
                 )}
                 {verificationMethod === "email" && !isDraftRegistration && (
