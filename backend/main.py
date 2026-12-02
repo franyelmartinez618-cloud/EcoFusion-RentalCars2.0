@@ -3467,6 +3467,13 @@ def admin_auth_recovery_email_complete(
         s.commit()
         raise HTTPException(400, "El código enviado al correo no es válido.")
 
+    other_binding = s.query(AdminRecoveryEmail).filter(
+        AdminRecoveryEmail.email == challenge.email,
+        AdminRecoveryEmail.user_id != admin_user.id,
+    ).first()
+    if other_binding:
+        raise HTTPException(409, "Ese correo ya está vinculado a otro administrador.")
+
     binding = s.query(AdminRecoveryEmail).filter_by(user_id=admin_user.id).with_for_update().first()
     if binding is None:
         binding = AdminRecoveryEmail(user_id=admin_user.id, email=challenge.email, verified_at=clock, updated_at=clock)
