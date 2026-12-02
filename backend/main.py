@@ -2627,7 +2627,7 @@ def complete_customer_registration(
                     "message": "Verifica tu teléfono por SMS o elige la confirmación por correo.",
                 },
             )
-                if re.sub(r"\D", "", verified_phone) != re.sub(r"\D", "", submitted_phone):
+        if re.sub(r"\D", "", verified_phone) != re.sub(r"\D", "", submitted_phone):
             raise HTTPException(403, "El teléfono verificado no coincide con el número del perfil.")
         phone = verified_phone[:40]
     else:
