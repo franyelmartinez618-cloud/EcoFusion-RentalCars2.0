@@ -4371,20 +4371,47 @@ def create_reservation(
             "Return date must be after pickup date",
         )
 
-    if payload.pickup_location_id is not None:
+    if payload.pickup_location_id is not None and payload.pickup_place_id:
+        raise HTTPException(422, "Choose one pickup location source.")
+    if payload.return_location_id is not None and payload.return_place_id:
+        raise HTTPException(422, "Choose one return location source.")
+
+    pickup_location_id = payload.pickup_location_id
+    pickup_place_id = payload.pickup_place_id
+    return_location_id = payload.return_location_id
+    return_place_id = payload.return_place_id
+
+    if pickup_location_id is None and not pickup_place_id:
+        raise HTTPException(422, "Choose a pickup location in California.")
+    if return_location_id is None and not return_place_id:
+        return_location_id = pickup_location_id
+        return_place_id = pickup_place_id
+
+    if pickup_location_id is not None:
         pickup_location = s.query(Location).filter(
-            Location.id == payload.pickup_location_id,
+            Location.id == pickup_location_id,
             Location.active.is_(True),
+            Location.country_code == "US",
+            Location.state_region == "California",
         ).first()
         if not pickup_location:
-            raise HTTPException(422, "Pickup location is not available")
-    if payload.return_location_id is not None:
+            raise HTTPException(422, "Pickup location is not available in California.")
+    if return_location_id is not None:
         return_location = s.query(Location).filter(
-            Location.id == payload.return_location_id,
+            Location.id == return_location_id,
             Location.active.is_(True),
+            Location.country_code == "US",
+            Location.state_region == "California",
         ).first()
         if not return_location:
-            raise HTTPException(422, "Return location is not available")
+            raise HTTPException(422, "Return location is not available in California.")
+
+    # Revalidate Google Place IDs at booking time. Only the IDs are saved;
+    # names and formatted addresses returned by Google remain transient.
+    if pickup_place_id:
+        verify_california_google_place(pickup_place_id)
+    if return_place_id:
+        verify_california_google_place(return_place_id)
 
     # Lock the selected vehicle row until this booking transaction commits.
     # This serializes competing reservations for the same vehicle on MySQL/TiDB.
@@ -4470,8 +4497,10 @@ def create_reservation(
         public_id=f"RS-{uuid.uuid4().hex[:10].upper()}",
         customer_id=c.id,
         vehicle_id=vehicle.id,
-        pickup_location_id=payload.pickup_location_id,
-        return_location_id=payload.return_location_id or payload.pickup_location_id,
+        pickup_location_id=pickup_location_id,
+        return_location_id=return_location_id,
+        pickup_place_id=pickup_place_id,
+        return_place_id=return_place_id,
         pickup_at=payload.pickup_at,
         return_at=payload.return_at,
         status="PENDING",
