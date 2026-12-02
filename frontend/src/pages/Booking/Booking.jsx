@@ -31,6 +31,10 @@ function Booking() {
     const [returnDate, setReturnDate] = useState(saved.returnDate || "");
     const [pickupTime, setPickupTime] = useState(saved.pickupTime || "10:00");
     const [returnTime, setReturnTime] = useState(saved.returnTime || "10:00");
+    const [today] = useState(() => {
+        const date = new Date();
+        return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    });
     const [busy, setBusy] = useState(false);
     const [reservation, setReservation] = useState(null);
     const [error, setError] = useState("");
@@ -149,9 +153,9 @@ function Booking() {
                                     </select>
                                 </label>
                                 <div className="booking-flow__dates">
-                                    <label>{language === "es" ? "Fecha de recogida" : "Pickup date"}<input type="date" value={pickupDate} onChange={(event) => setPickupDate(event.target.value)} required /></label>
+                                    <label>{language === "es" ? "Fecha de recogida" : "Pickup date"}<input type="date" min={today} value={pickupDate} onChange={(event) => { setPickupDate(event.target.value); if (returnDate && event.target.value > returnDate) setReturnDate(""); }} required /></label>
                                     <label>{language === "es" ? "Hora de recogida" : "Pickup time"}<input type="time" value={pickupTime} onChange={(event) => setPickupTime(event.target.value)} required /></label>
-                                    <label>{language === "es" ? "Fecha de devolución" : "Return date"}<input type="date" min={pickupDate || undefined} value={returnDate} onChange={(event) => setReturnDate(event.target.value)} required /></label>
+                                    <label>{language === "es" ? "Fecha de devolución" : "Return date"}<input type="date" min={pickupDate || today} value={returnDate} onChange={(event) => setReturnDate(event.target.value)} required /></label>
                                     <label>{language === "es" ? "Hora de devolución" : "Return time"}<input type="time" value={returnTime} onChange={(event) => setReturnTime(event.target.value)} required /></label>
                                 </div>
                                 {!user && <p className="booking-flow__notice">{language === "es" ? "Tendrás que iniciar sesión para confirmar la reserva." : "You must sign in to confirm this booking."}</p>}
