@@ -672,13 +672,28 @@ export function AuthProvider({ children }) {
         const requestedPhone = phoneVerificationNumberRef.current;
 
         const syncVerifiedPhone = async (firebaseUser) => {
-            const idToken = await firebaseUser.getIdToken(true);
+            await firebaseUser.getIdToken(true);
+
+            if (userRef.current?.registrationDraft) {
+                const draft = {
+                    ...userRef.current,
+                    phone: firebaseUser.phoneNumber || requestedPhone,
+                    phoneVerified: true,
+                };
+                setFirebaseUser(firebaseUser);
+                userRef.current = draft;
+                setUser(draft);
+                confirmationRef.current = null;
+                phoneVerificationNumberRef.current = "";
+                clearRecaptcha();
+                return draft;
+            }
+
             const data = await req("/auth/phone/verify", {
                 method: "POST",
                 headers: { "X-CSRF-Token": csrf() },
-                body: JSON.stringify({ id_token: idToken }),
+                body: JSON.stringify({ id_token: await firebaseUser.getIdToken(true) }),
             });
-
             markTabAuthenticated();
             setFirebaseUser(firebaseUser);
             userRef.current = data.user;
@@ -735,25 +750,27 @@ export function AuthProvider({ children }) {
             const credential = await confirmationRef.current.confirm(code.trim());
             let backendUser;
 
-            try {
-                backendUser = await exchangeOnce(credential.user, profileName, mode);
-            } catch (error) {
-                if (mode === "login" && error?.code === "REGISTRATION_REQUIRED") {
-                    await signOut(auth).catch(() => {});
-                    setFirebaseUser(null);
-                    setUser(null);
+            if (mode === "register") {
+                await checkFirebaseRegistration(credential.user);
+                backendUser = activateRegistrationDraft(credential.user);
+            } else {
+                try {
+                    backendUser = await exchangeOnce(credential.user, profileName, "login");
+                } catch (error) {
+                    if (error?.code !== "REGISTRATION_REQUIRED") throw error;
+                    backendUser = activateRegistrationDraft(credential.user);
                     return {
                         registrationRequired: true,
-                        email: error.data?.email || "",
+                        email: backendUser.email || "",
+                        user: backendUser,
                     };
                 }
-                throw error;
+                markTabAuthenticated();
+                setFirebaseUser(credential.user);
+                userRef.current = backendUser;
+                setUser(backendUser);
             }
 
-            markTabAuthenticated();
-            setFirebaseUser(credential.user);
-            userRef.current = backendUser;
-            setUser(backendUser);
             confirmationRef.current = null;
             phoneVerificationNumberRef.current = "";
             clearRecaptcha();
@@ -763,7 +780,37 @@ export function AuthProvider({ children }) {
         } finally {
             explicitAuthFlowRef.current = false;
         }
-    }, [clearRecaptcha, exchangeOnce, markTabAuthenticated]);
+    }, [activateRegistrationDraft, clearRecaptcha, exchangeOnce, markTabAuthenticated]);
+
+    const completeRegistration = useCallback(async ({
+        profileName,
+        phone,
+        privacyVersion,
+        termsVersion,
+        marketingOptIn = false,
+    }) => {
+        const firebaseAccount = auth?.currentUser || firebaseUser;
+        if (!firebaseAccount) throw new Error("Inicia sesión de nuevo para completar el registro.");
+        const idToken = await firebaseAccount.getIdToken(true);
+        const data = await req("/auth/registration/complete", {
+            method: "POST",
+            body: JSON.stringify({
+                id_token: idToken,
+                profile_name: profileName,
+                phone,
+                privacy_version: privacyVersion,
+                terms_version: termsVersion,
+                marketing_opt_in: Boolean(marketingOptIn),
+            }),
+        });
+        const completedUser = data.user;
+        markTabAuthenticated();
+        setFirebaseUser(firebaseAccount);
+        userRef.current = completedUser;
+        setUser(completedUser);
+        setAuthError("");
+        return completedUser;
+    }, [firebaseUser, markTabAuthenticated]);
 
     const refreshSession = useCallback(async () => {
         try {
@@ -820,6 +867,7 @@ export function AuthProvider({ children }) {
         confirmPhoneCode,
         startPhoneVerification,
         confirmPhoneVerification,
+        completeRegistration,
         refreshSession,
         logout,
     }), [
@@ -837,6 +885,7 @@ export function AuthProvider({ children }) {
         confirmPhoneCode,
         startPhoneVerification,
         confirmPhoneVerification,
+        completeRegistration,
         refreshSession,
         logout,
     ]);
