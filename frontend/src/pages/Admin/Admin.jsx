@@ -400,7 +400,7 @@ function Admin() {
 
     return <div className="admin-app">
         <aside className="admin-sidebar">
-            <div className="admin-brand"><img src="/frankey-corporate-logo.webp?v=1" alt="Frankey RentalsCars" width={520} height={173} style={{ width: "min(100%, 200px)", height: "auto", maxHeight: "none", aspectRatio: "520 / 173", objectFit: "contain", flex: "0 1 auto" }}/><div><small>{t.admin.console}</small></div></div>
+            <div className="admin-brand"><img src="/frankey-rentals-logo-inverse.svg?v=2" alt="Frankey RentalsCars" width={390} height={84} style={{ width: "min(100%, 200px)", height: "auto", maxHeight: "none", aspectRatio: "390 / 84", objectFit: "contain", flex: "0 1 auto" }}/><div><small>{t.admin.console}</small></div></div>
             <nav>{moduleDefs.map(([key, icon]) => <button key={key} className={active === key ? "is-active" : ""} type="button" onClick={() => setActive(key)}><span>{icon}</span>{titles[key]}</button>)}</nav>
             <a className="admin-back" href={PUBLIC_SITE_URL}>← {t.common.backToWebsite}</a>
         </aside>
