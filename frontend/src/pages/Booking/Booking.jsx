@@ -100,12 +100,12 @@ function Booking() {
             setError(es ? "Debes tener al menos 20 años en la fecha de recogida." : "You must be at least 20 on the pickup date.");
             return;
         }
-        if (identityExpiresAt < pickupDate) {
-            setError(es ? "Tu identificación debe estar vigente hasta la fecha de recogida." : "Your identity document must remain valid through pickup.");
+        if (identityExpiresAt < returnDate) {
+            setError(es ? "Tu identificación debe estar vigente hasta la fecha de devolución." : "Your identity document must remain valid through the return date.");
             return;
         }
-        if (licenseExpiresAt < pickupDate) {
-            setError(es ? "Tu licencia de conducir debe estar vigente hasta la fecha de recogida." : "Your driver's license must remain valid through pickup.");
+        if (licenseExpiresAt < returnDate) {
+            setError(es ? "Tu licencia de conducir debe estar vigente hasta la fecha de devolución." : "Your driver's license must remain valid through the return date.");
             return;
         }
         const extension = documentFile.name.toLowerCase().split(".").pop();
@@ -197,6 +197,7 @@ function Booking() {
                                 <DriverDocumentsForm
                                     language={language}
                                     pickupDate={pickupDate}
+                                    returnDate={returnDate}
                                     dateOfBirth={dateOfBirth}
                                     setDateOfBirth={setDateOfBirth}
                                     identityExpiresAt={identityExpiresAt}
