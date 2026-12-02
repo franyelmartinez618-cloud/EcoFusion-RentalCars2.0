@@ -2,6 +2,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import secrets
 import time
@@ -25,6 +26,8 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy import (
     create_engine,
+    inspect,
+    text,
     String,
     Text,
     Integer,
@@ -61,6 +64,14 @@ except Exception:
     firebase_auth = None
     credentials = None
     firebase_app_check = None
+
+try:
+    from pywebpush import WebPushException, webpush
+except Exception:
+    WebPushException = Exception
+    webpush = None
+
+logger = logging.getLogger(__name__)
 
 
 # ============================================================
@@ -113,6 +124,18 @@ MAX_BODY_BYTES = 1024 * 1024
 
 ADMIN_SESSION_TTL = max(900, min(SESSION_TTL, int(os.getenv("ADMIN_SESSION_TTL_SECONDS", "900"))))
 ADMIN_BOOTSTRAP_TOKEN = os.getenv("ADMIN_BOOTSTRAP_TOKEN", "").strip()
+MAX_ADMIN_ACCOUNTS = 5
+SENDER_API_TOKEN = os.getenv("SENDER_API_TOKEN", "").strip()
+SENDER_FROM_EMAIL = os.getenv("SENDER_FROM_EMAIL", "").strip()
+SENDER_FROM_NAME = os.getenv("SENDER_FROM_NAME", "Frankey RentalsCars").strip() or "Frankey RentalsCars"
+ADMIN_NOTIFICATION_EMAILS = [
+    item.strip().lower()
+    for item in os.getenv("ADMIN_NOTIFICATION_EMAILS", "").split(",")
+    if item.strip()
+]
+VAPID_PUBLIC_KEY = os.getenv("VAPID_PUBLIC_KEY", "").strip()
+VAPID_PRIVATE_KEY = os.getenv("VAPID_PRIVATE_KEY", "").strip()
+VAPID_SUBJECT = os.getenv("VAPID_SUBJECT", "mailto:notifications@frankey-rentalscars.com").strip()
 
 
 # ============================================================
@@ -277,6 +300,9 @@ class User(Base):
         Boolean,
         default=False,
     )
+
+    contact_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    contact_verification_method: Mapped[str] = mapped_column(String(20), default="")
 
     role: Mapped[str] = mapped_column(
         String(20),
@@ -881,6 +907,32 @@ class UserNotification(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
 
 
+class RegistrationEmailCode(Base):
+    __tablename__ = "registration_email_codes"
+
+    id: Mapped[int] = mapped_column(DB_BIGINT, primary_key=True, autoincrement=True)
+    firebase_uid: Mapped[str] = mapped_column(String(191), unique=True, index=True)
+    email: Mapped[str] = mapped_column(String(254), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64))
+    code_salt: Mapped[str] = mapped_column(String(64))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    sent_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class AdminPushSubscription(Base):
+    __tablename__ = "admin_push_subscriptions"
+
+    id: Mapped[int] = mapped_column(DB_BIGINT, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(DB_BIGINT, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    endpoint: Mapped[str] = mapped_column(String(2048), unique=True)
+    p256dh: Mapped[str] = mapped_column(String(256))
+    auth: Mapped[str] = mapped_column(String(256))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
 class ContactInquiry(Base):
     __tablename__ = "contact_inquiries"
 
@@ -1015,6 +1067,20 @@ def enforce_admin_ip_rate_limit(request: Request) -> None:
 Base.metadata.create_all(engine)
 
 
+def ensure_contact_verification_columns():
+    """Add the contact-channel fields to databases created by older releases."""
+    columns = {column["name"] for column in inspect(engine).get_columns("users")}
+    with engine.begin() as connection:
+        if "contact_verified" not in columns:
+            connection.execute(text("ALTER TABLE users ADD COLUMN contact_verified BOOLEAN NOT NULL DEFAULT 0"))
+        if "contact_verification_method" not in columns:
+            connection.execute(text("ALTER TABLE users ADD COLUMN contact_verification_method VARCHAR(20) NOT NULL DEFAULT ''"))
+        connection.execute(text("UPDATE users SET contact_verified = 1 WHERE phone_verified = 1"))
+
+
+ensure_contact_verification_columns()
+
+
 def ensure_california_service_areas():
     """Create bookable California city and county service areas once."""
     service_areas = [
@@ -1093,6 +1159,9 @@ def bootstrap_admin_from_environment():
     try:
         # Add only the explicitly requested username. Existing administrators
         # remain untouched; an exact username collision is a no-op.
+        if session.query(AdminCredential).count() >= MAX_ADMIN_ACCOUNTS:
+            print("Admin bootstrap skipped: the five administrator seats are already occupied.")
+            return
         if session.query(AdminCredential).filter_by(username=username).first():
             print(f"One-time admin bootstrap skipped: username {username} is already configured.")
             return
@@ -1541,6 +1610,7 @@ class RegistrationCompletePayload(BaseModel):
     id_token: str = Field(min_length=20, max_length=5000)
     profile_name: str = Field(min_length=2, max_length=160)
     phone: str = Field(min_length=8, max_length=40)
+    verification_method: Literal["phone", "email"] = "phone"
     privacy_version: str = Field(min_length=1, max_length=40)
     terms_version: str = Field(min_length=1, max_length=40)
     marketing_opt_in: bool = False
@@ -1559,6 +1629,19 @@ class AdminLoginPayload(BaseModel):
 class AdminBootstrapPayload(BaseModel):
     username: str = Field(min_length=3, max_length=80, pattern=r"^[A-Za-z0-9._-]{3,80}$")
     password: str = Field(min_length=14, max_length=128)
+
+
+class RegistrationEmailCodeRequest(BaseModel):
+    id_token: str = Field(min_length=20, max_length=5000)
+
+
+class RegistrationEmailCodeVerify(RegistrationEmailCodeRequest):
+    code: str = Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
+
+
+class AdminPushSubscriptionPayload(BaseModel):
+    endpoint: str = Field(min_length=20, max_length=2048)
+    keys: dict = Field()
 
 
 class AdminRecoveryPayload(BaseModel):
@@ -1747,14 +1830,16 @@ def _user_registration_state(s: DBSession, u: User):
         or consent_row.terms_version != TERMS_VERSION
     )
 
-    # Phone-only accounts are valid when the phone is the verified Firebase
-    # sign-in identity. Email/password and Google accounts must have an email.
+    # A customer can verify either their phone or their email as the
+    # registration contact channel. The original phone_verified flag remains
+    # specific to phone and is never set by an email code.
     profile_required = (
         not u.name.strip()
         or (not u.email.strip() and u.provider != "phone")
         or not u.phone.strip()
     )
-    phone_required = bool(u.phone.strip()) and not bool(u.phone_verified)
+    contact_verified = bool(getattr(u, "contact_verified", False) or u.phone_verified)
+    phone_required = bool(u.phone.strip()) and not contact_verified
 
     if not customer:
         status = "registration_required"
@@ -1780,6 +1865,8 @@ def _auth_user_payload(s: DBSession, u: User):
         "email": u.email,
         "phone": u.phone,
         "phoneVerified": bool(u.phone_verified),
+        "contactVerified": bool(getattr(u, "contact_verified", False) or u.phone_verified),
+        "contactVerificationMethod": getattr(u, "contact_verification_method", "") or ("phone" if u.phone_verified else ""),
         "role": u.role,
         "provider": u.provider,
         "identityStatus": u.identity_status,
