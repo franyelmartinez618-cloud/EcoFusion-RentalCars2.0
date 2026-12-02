@@ -22,7 +22,7 @@ function Account() {
     const [serverLoading, setServerLoading] = useState(true);
     useEffect(() => {
         let active = true;
-        Promise.all([apiClient.myReservations(), apiClient.myPayments(), apiClient.paymentOptions()]).then(([rs, ps, options]) => {
+        Promise.all([apiClient.myReservations(), apiClient.myPayments(), apiClient.paymentOptions().catch(() => ({ onlinePaymentAvailable: false }))]).then(([rs, ps, options]) => {
             if (active) {
                 setServerReservations(rs || []);
                 setServerPayments(ps || []);
