@@ -8,7 +8,7 @@ function decodeApplicationServerKey(value) {
     return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
 
-export default function DevicePushPrompt({ language = "es" }) {
+export default function DevicePushPrompt({ language = "es", compact = false }) {
     const es = language === "es";
     const [state, setState] = useState("checking");
     const [busy, setBusy] = useState(false);
@@ -73,7 +73,7 @@ export default function DevicePushPrompt({ language = "es" }) {
     if (["checking", "enabled", "unsupported", "unconfigured"].includes(state)) return null;
 
     return (
-        <section className="device-push-prompt" aria-live="polite">
+        <section className={"device-push-prompt" + (compact ? " device-push-prompt--compact" : "")} aria-live="polite">
             {state === "ready" && <>
                 <div>
                     <strong>{es ? "Recibe avisos en este dispositivo" : "Get alerts on this device"}</strong>
