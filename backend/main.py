@@ -2013,8 +2013,8 @@ def exchange_firebase(
                     403,
                     "Administrator accounts must use the separate administrator sign-in.",
                 )
-            customer = s.query(Customer).filter_by(user_id=candidate.id).first()
-            if customer and customer.status == "ACTIVE":
+            customer, _, _, _, registration_status = _user_registration_state(s, candidate)
+            if customer and customer.status == "ACTIVE" and registration_status == "active":
                 raise HTTPException(
                     409,
                     {
@@ -2063,8 +2063,12 @@ def exchange_firebase(
         )
     if not login_candidate.active:
         raise HTTPException(403, "Esta cuenta está desactivada. Contacta con soporte.")
-    login_customer = s.query(Customer).filter_by(user_id=login_candidate.id).first()
-    if login_customer is None or login_customer.status != "ACTIVE":
+    login_customer, _, _, _, login_registration_status = _user_registration_state(s, login_candidate)
+    if (
+        login_customer is None
+        or login_customer.status != "ACTIVE"
+        or login_registration_status != "active"
+    ):
         raise HTTPException(
             409,
             {
@@ -2201,8 +2205,12 @@ def complete_customer_registration(
     if candidate is not None and candidate.role == "admin":
         raise HTTPException(403, "Administrator accounts must use the separate administrator sign-in.")
     if candidate is not None:
-        existing_customer = s.query(Customer).filter_by(user_id=candidate.id).first()
-        if existing_customer and existing_customer.status == "ACTIVE":
+        existing_customer, _, _, _, candidate_registration_status = _user_registration_state(s, candidate)
+        if (
+            existing_customer
+            and existing_customer.status == "ACTIVE"
+            and candidate_registration_status == "active"
+        ):
             s.rollback()
             raise HTTPException(
                 409,
