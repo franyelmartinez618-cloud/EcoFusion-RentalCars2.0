@@ -53,12 +53,15 @@ jobs:
           src/pages/Auth/AccountSetup.jsx
           src/components/VehicleCard/VehicleCard.jsx
           src/utils/vehicleImage.js
+          src/utils/rentalDates.js
           src/components/Navbar/Navbar.jsx
           src/components/BookingSearch/BookingSearch.jsx
           src/pages/Home/Home.jsx
           src/pages/Booking/Booking.jsx
+          src/pages/Booking/DriverDocumentsForm.jsx
           src/components/Footer/Footer.jsx
           src/pages/Admin/AdminLogin.jsx
+          src/pages/Admin/BookingReview.jsx
           src/components/NotificationBell/NotificationBell.jsx
           src/pages/About/About.jsx
           src/pages/Contact/Contact.jsx
