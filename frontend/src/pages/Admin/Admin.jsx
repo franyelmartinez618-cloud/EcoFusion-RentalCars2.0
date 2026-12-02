@@ -364,7 +364,7 @@ function Admin() {
 
     return <div className="admin-app">
         <aside className="admin-sidebar">
-            <div className="admin-brand admin-brand--mark"><img src="/frankey-rentals-symbol.svg" alt="FRANKEY" width={88} height={64}/></div>
+            <div className="admin-brand admin-brand--mark"><img src="/frankey-f-mark.svg" alt="FRANKEY" width={88} height={64}/></div>
             <nav>{moduleDefs.map(([key, icon]) => <button key={key} className={active === key ? "is-active" : ""} type="button" onClick={() => setActive(key)}><span>{icon}</span>{titles[key]}</button>)}</nav>
             <a className="admin-back" href={PUBLIC_SITE_URL}>← {t.common.backToWebsite}</a>
         </aside>
