@@ -54,7 +54,7 @@ input,select,textarea{color:inherit}
 }
 
 /* Consistent softly rounded form controls across the public site and admin. */
-:where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),select,textarea){
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),select,textarea{
     border-radius:10px;
 }
 :where(input,select,textarea)::placeholder{color:var(--color-text-secondary);opacity:.78}
