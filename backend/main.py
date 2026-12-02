@@ -1827,6 +1827,18 @@ def send_admin_notification_email(s: DBSession, title: str, message: str, link: 
         if email:
             recipients.add(email.strip().lower())
 
+    # Local administrator accounts may keep recovery addresses separately
+    # from their immutable login identity.
+    for (email,) in (
+        s.query(AdminRecoveryEmail.email)
+        .join(AdminCredential, AdminCredential.user_id == AdminRecoveryEmail.user_id)
+        .join(User, User.id == AdminCredential.user_id)
+        .filter(User.role == "admin", User.active.is_(True))
+        .all()
+    ):
+        if email:
+            recipients.add(email.strip().lower())
+
     for email in sorted(recipients)[:MAX_ADMIN_ACCOUNTS]:
         safe_title = html_lib.escape(str(title)[:140])
         safe_message = html_lib.escape(str(message)[:500])
