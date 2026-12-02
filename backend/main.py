@@ -1070,7 +1070,7 @@ def bootstrap_admin_from_environment():
             print(f"One-time admin bootstrap skipped: identity for {username} already exists.")
             return
 
-        clock = now()
+        clock = datetime.now(timezone.utc).replace(tzinfo=None)
         user = User(
             firebase_uid=f"local-admin:{username}",
             name=username,
