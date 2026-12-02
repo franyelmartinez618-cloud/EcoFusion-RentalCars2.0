@@ -1742,8 +1742,19 @@ def dispatch_customer_notification_email(
         session.close()
 
 
+REGISTRATION_EMAIL_CODE_HASH_ITERATIONS = 300_000
+
+
 def registration_email_code_hash(firebase_uid: str, salt: str, code: str) -> str:
-    return hashlib.sha256(f"{firebase_uid}:{salt}:{code}".encode("utf-8")).hexdigest()
+    salt_bytes = bytes.fromhex(salt)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256",
+        f"{firebase_uid}:{code}".encode("utf-8"),
+        salt_bytes,
+        REGISTRATION_EMAIL_CODE_HASH_ITERATIONS,
+        dklen=32,
+    )
+    return digest.hex()
 
 
 _AUTH_IP_WINDOW_SECONDS = 15 * 60
@@ -2456,7 +2467,7 @@ def send_registration_email_code(
         .first()
     )
     clock = now()
-    if challenge and challenge.verified_at:
+    if challenge and challenge.verified_at and challenge.expires_at > clock:
         return {"ok": True, "alreadyVerified": True}
     if challenge and challenge.sent_at > clock - __import__("datetime").timedelta(seconds=45):
         raise HTTPException(429, "Espera 45 segundos antes de solicitar otro código.")
