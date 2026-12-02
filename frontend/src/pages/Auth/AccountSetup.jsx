@@ -88,7 +88,13 @@ export default function AccountSetup() {
     setError("");
     setMessage("");
     try {
-      await startEmailRegistrationVerification();
+      const result = await startEmailRegistrationVerification();
+      if (result?.alreadyVerified) {
+        setCodeSent(false);
+        setStep(3);
+        setMessage(language === "es" ? "Tu correo ya está verificado. Continúa con las condiciones." : "Your email is already verified. Continue to the terms.");
+        return;
+      }
       setCodeSent(true);
       setMessage(language === "es" ? "Te enviamos un código de seis dígitos a tu correo." : "We sent a six-digit code to your email.");
     } catch (err) {
