@@ -23,7 +23,7 @@ const collectionFields = {
     maintenance: ["id", "vehicle", "startAt", "endAt", "reason", "status"],
 };
 
-function labelize(value) { return value.replace(/([A-Z])/g, " $1").replace(/[_\.]/g, " ").replace(/^./, (c) => c.toUpperCase()); }
+function labelize(value) { return value.replace(/([A-Z])/g, " $1").replace(/[_.]/g, " ").replace(/^./, (c) => c.toUpperCase()); }
 function valueType(field) { return ["price", "pricePerDay", "total", "rating", "reservations", "seats", "luggage", "year", "mileage", "stock", "vehicleId", "offerDiscountPercent"].includes(field) ? "number" : field === "date" ? "date" : ["startAt", "endAt"].includes(field) ? "datetime-local" : "text"; }
 
 function CRUDTable({ t, title, rows = [], type, onAdd, onEdit, onDelete, allowDelete = true, allowEdit = true }) {
@@ -49,9 +49,8 @@ function Editor({ t, type, row, onCancel, onSave, vehicles = [], language }) {
 }
 
 
-function Overview({ t, remote, remoteErrors = [], onModule, language }) {
+function Overview({ t, remote, remoteErrors = [], onModule, language, now }) {
     const pendingReservations = remote.reservations.filter((row) => row.status === "PENDING").length;
-    const now = Date.now();
     const overlapsNow = (start, end) => {
         const from = Date.parse(start || "");
         const until = Date.parse(end || "");
@@ -161,7 +160,13 @@ function Admin() {
     });
     const [editor, setEditor] = useState(null);
     const [toast, setToast] = useState("");
+    const [currentTime] = useState(() => Date.now());
     const seedStarted = useRef(false);
+    const flash = (message) => {
+        setToast(message);
+        window.clearTimeout(window.__efToast);
+        window.__efToast = window.setTimeout(() => setToast(""), 3000);
+    };
     useEffect(() => {
         let idleTimer;
         let signedOut = false;
@@ -261,15 +266,10 @@ function Admin() {
     };
 
     useEffect(() => {
-        refreshRemote().catch(() => { setServerReady(false); setRemoteErrors(["dashboard"]); });
+        void Promise.resolve().then(() => refreshRemote()).catch(() => { setServerReady(false); setRemoteErrors(["dashboard"]); });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    const flash = (message) => {
-        setToast(message);
-        window.clearTimeout(window.__efToast);
-        window.__efToast = window.setTimeout(() => setToast(""), 3000);
-    };
     const collections = {
         vehicles: remote.vehicles,
         reservations: remote.reservations,
@@ -382,7 +382,7 @@ function Admin() {
                     <button type="button" onClick={() => refreshRemote()}>{language === "es" ? "Reintentar" : "Retry"}</button>
                 </div>}
                 {!serverReady && <div className="admin-module-warning" role="status">{language === "es" ? "Conectando con los datos del negocio…" : "Connecting to business data…"}</div>}
-                {active === "overview" && <Overview t={t} remote={remote} remoteErrors={remoteErrors} onModule={setActive} language={language} />}
+                {active === "overview" && <Overview t={t} remote={remote} remoteErrors={remoteErrors} onModule={setActive} language={language} now={currentTime} />}
                 {active === "vehicles" && <CRUDTable t={t} title={titles.vehicles} rows={collections.vehicles} type="vehicles" onAdd={() => openEditor("vehicles")} onEdit={(row) => openEditor("vehicles", row)} onDelete={(id) => remove("vehicles", id)} allowEdit allowDelete />}
                 {active === "reservations" && <CRUDTable t={t} title={titles.reservations} rows={collections.reservations} type="reservations" onEdit={(row) => openEditor("reservations", row)} allowEdit allowDelete={false} />}
                 {active === "payments" && <PaymentsManager t={t} rows={collections.payments} language={language} />}
