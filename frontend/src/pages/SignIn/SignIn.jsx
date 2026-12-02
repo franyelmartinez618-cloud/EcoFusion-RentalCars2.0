@@ -48,7 +48,7 @@ export default function SignIn() {
         const account = result?.user || result;
         if (!account) return;
         if (account.role !== "client") throw new Error(t.account.clientOnly);
-        navigate(account.registrationRequired ? "/complete-account" : "/account");
+        navigate("/account");
     };
 
     const run = async (fn) => {
