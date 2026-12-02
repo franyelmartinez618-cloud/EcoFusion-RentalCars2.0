@@ -123,6 +123,9 @@ export default function AdminLogin() {
 
                 {mode === "login" ? (
                     <form className="simple-form" onSubmit={submitLogin}>
+                        <label className="admin-login-honeypot" aria-hidden="true" tabIndex={-1}>Website
+                            <input name="website" tabIndex={-1} autoComplete="off" value={website} onChange={(event) => setWebsite(event.target.value)} />
+                        </label>
                         <label>Usuario administrador
                             <input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" minLength={3} maxLength={80} required />
                         </label>
