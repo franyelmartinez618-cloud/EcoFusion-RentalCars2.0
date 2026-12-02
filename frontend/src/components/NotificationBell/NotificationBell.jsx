@@ -2,13 +2,22 @@ import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "../../services/api";
 import "./NotificationBell.css";
 
-export default function NotificationBell({ language = "es", compact = false }) {
+function decodeApplicationServerKey(value) {
+    const normalized = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+    const binary = window.atob(padded);
+    return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+
+export default function NotificationBell({ language = "es", compact = false, pushAdmin = false }) {
     const es = language === "es";
     const [open, setOpen] = useState(false);
     const [items, setItems] = useState([]);
     const [unread, setUnread] = useState(0);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
+    const [pushBusy, setPushBusy] = useState(false);
+    const [pushMessage, setPushMessage] = useState("");
     const refresh = useCallback(async () => {
         try {
             const result = await apiClient.notifications();
@@ -24,6 +33,39 @@ export default function NotificationBell({ language = "es", compact = false }) {
         const timer = window.setInterval(refresh, 30000);
         return () => window.clearInterval(timer);
     }, [refresh]);
+    const enableAdminPush = async () => {
+        setPushBusy(true);
+        setPushMessage("");
+        try {
+            if (!("serviceWorker" in navigator) || !("PushManager" in window) || typeof Notification === "undefined") {
+                throw new Error(es ? "Este navegador no admite notificaciones push." : "This browser does not support push notifications.");
+            }
+            const config = await apiClient.adminPushConfig();
+            if (!config?.enabled || !config.publicKey) {
+                throw new Error(es ? "Las notificaciones de fondo aún no están configuradas en el servidor." : "Background notifications are not configured on the server yet.");
+            }
+            const permission = Notification.permission === "granted"
+                ? "granted"
+                : await Notification.requestPermission();
+            if (permission !== "granted") {
+                throw new Error(es ? "Permite las notificaciones del navegador para recibir avisos con el panel cerrado." : "Allow browser notifications to receive alerts while the panel is closed.");
+            }
+            const registration = await navigator.serviceWorker.register("/admin-push-sw.js");
+            let subscription = await registration.pushManager.getSubscription();
+            if (!subscription) {
+                subscription = await registration.pushManager.subscribe({
+                    userVisibleOnly: true,
+                    applicationServerKey: decodeApplicationServerKey(config.publicKey),
+                });
+            }
+            await apiClient.adminSavePushSubscription(subscription.toJSON());
+            setPushMessage(es ? "Notificaciones del navegador activadas." : "Browser notifications are enabled.");
+        } catch (err) {
+            setPushMessage(err.message || (es ? "No pudimos activar las notificaciones." : "We could not enable notifications."));
+        } finally {
+            setPushBusy(false);
+        }
+    };
     const markRead = async (id) => {
         try {
             await apiClient.markNotificationRead(id);
@@ -49,6 +91,12 @@ export default function NotificationBell({ language = "es", compact = false }) {
             <button type="button" className="notification-bell__scrim" aria-label={es ? "Cerrar notificaciones" : "Close notifications"} onClick={() => setOpen(false)} />
             <section className="notification-bell__panel" aria-label={es ? "Notificaciones" : "Notifications"}>
                 <header><div><strong>{es ? "Notificaciones" : "Notifications"}</strong><span>{unread} {es ? "sin leer" : "unread"}</span></div><button type="button" onClick={markAll} disabled={loading || unread === 0}>{es ? "Marcar todo leído" : "Mark all read"}</button></header>
+                {pushAdmin && <div className="notification-bell__push">
+                    <button type="button" onClick={enableAdminPush} disabled={pushBusy}>
+                        {pushBusy ? (es ? "Activando…" : "Enabling…") : (es ? "Activar avisos con el panel cerrado" : "Enable alerts while the panel is closed")}
+                    </button>
+                    {pushMessage && <p role="status">{pushMessage}</p>}
+                </div>}
                 {error && <p className="notification-bell__error" role="alert">{error}</p>}
                 {items.length === 0 ? <p className="notification-bell__empty">{es ? "Todavía no tienes notificaciones." : "You have no notifications yet."}</p> :
                     <div className="notification-bell__items">{items.map((item) => <article className={"notification-bell__item" + (item.isRead ? "" : " is-unread")} key={item.id}>
