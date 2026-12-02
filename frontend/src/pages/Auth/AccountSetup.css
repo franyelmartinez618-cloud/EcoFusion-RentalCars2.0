@@ -38,3 +38,14 @@
 .registration-contact-method:disabled{opacity:.5;cursor:not-allowed}
 .registration-panel .registration-hint{margin:8px 0;color:var(--color-text-secondary);font-size:11px;line-height:1.5}
 @media(max-width:600px){.registration-contact-methods{grid-template-columns:1fr}}
+
+.registration-exit{
+    display:inline-flex;align-items:center;justify-content:center;min-height:38px;
+    margin-top:14px;padding:0 14px;border:1px solid #d64f59;border-radius:10px;
+    background:#fff1f2;color:#b42332;font:inherit;font-size:12px;font-weight:850;
+    cursor:pointer;transition:background .16s,border-color .16s,transform .16s;
+}
+.registration-exit:hover{background:#ffe1e4;border-color:#b42332;transform:translateY(-1px)}
+.registration-exit:disabled{opacity:.55;cursor:wait;transform:none}
+html[data-theme="dark"] .registration-exit{background:#3a2027;color:#ffc2c8;border-color:#8a3b48}
+html[data-theme="dark"] .registration-exit:hover{background:#4c2630;border-color:#cc6573}
