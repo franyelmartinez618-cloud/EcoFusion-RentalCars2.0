@@ -106,7 +106,6 @@ function firebaseError(error, t) {
         "auth/operation-not-supported-in-this-environment": t.account.authErrors.environment || "Google sign-in is not supported in this browser environment.",
         "auth/invalid-api-key": t.account.authErrors.invalidApiKey || "The Firebase API key is invalid.",
         "auth/network-request-failed": t.account.authErrors.network || "Network error while contacting Firebase.",
-        "auth/account-exists-with-different-credential": t.account.authErrors.accountExists || "An account already exists with another sign-in method. Use that method first.",
         "auth/invalid-phone-number": t.account.authErrors.invalidPhone,
         "auth/quota-exceeded": t.account.authErrors.quota,
         "auth/invalid-verification-code": t.account.authErrors.invalidCode,
@@ -148,9 +147,11 @@ async function checkFirebaseRegistration(firebaseUser) {
 function createRegistrationDraft(firebaseUser) {
     const provider = firebaseUser?.providerData?.[0]?.providerId || "unknown";
     const phone = firebaseUser?.phoneNumber || "";
+    let savedName = "";
+    try { savedName = sessionStorage.getItem("ecofusion-registration-name") || ""; } catch {}
     return {
         id: null,
-        name: firebaseUser?.displayName || "",
+        name: firebaseUser?.displayName || savedName,
         email: firebaseUser?.email || "",
         phone,
         phoneVerified: Boolean(phone),
@@ -479,6 +480,10 @@ export function AuthProvider({ children }) {
 
         try {
             const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+            try {
+                sessionStorage.setItem("ecofusion-registration-name", name.trim());
+                sessionStorage.setItem("ecofusion-registration-email", email.trim());
+            } catch {}
             // Firebase keeps this provisional identity only so it can verify
             // ownership of the email. No FRANKEY User/Customer/profile is written
             // until the user completes profile, phone verification and consent.
@@ -752,6 +757,9 @@ export function AuthProvider({ children }) {
 
             if (mode === "register") {
                 await checkFirebaseRegistration(credential.user);
+                if (profileName.trim()) {
+                    try { sessionStorage.setItem("ecofusion-registration-name", profileName.trim()); } catch {}
+                }
                 backendUser = activateRegistrationDraft(credential.user);
             } else {
                 try {
@@ -804,6 +812,11 @@ export function AuthProvider({ children }) {
             }),
         });
         const completedUser = data.user;
+        try {
+            sessionStorage.removeItem("ecofusion-registration-name");
+            sessionStorage.removeItem("ecofusion-registration-email");
+            sessionStorage.removeItem("ecofusion-registration-notice");
+        } catch {}
         markTabAuthenticated();
         setFirebaseUser(firebaseAccount);
         userRef.current = completedUser;
@@ -839,6 +852,7 @@ export function AuthProvider({ children }) {
             sessionOwnedRef.current = false;
             try {
                 sessionStorage.removeItem(TAB_AUTH_MARKER);
+                sessionStorage.removeItem("ecofusion-registration-name");
             } catch {}
             userRef.current = null;
             setUser(null);
