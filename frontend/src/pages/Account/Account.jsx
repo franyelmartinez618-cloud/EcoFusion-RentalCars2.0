@@ -6,9 +6,11 @@ import { Link, navigate } from "../../utils/router";
 import { useAuth } from "../../context/AuthContext";
 import "./Account.css";
 import IdentityVerification from "../../components/IdentityVerification";
+import DevicePushPrompt from "../../components/DevicePushPrompt/DevicePushPrompt";
+import NotificationInbox from "../../components/NotificationInbox/NotificationInbox";
 import { apiClient } from "../../services/api";
 
-const ACCOUNT_TAB_KEYS = ["overview", "reservations", "payments", "reviews", "profile", "identity"];
+const ACCOUNT_TAB_KEYS = ["overview", "reservations", "payments", "reviews", "profile", "identity", "notifications"];
 
 function statusClass(status = "") { return `account-status account-status--${status.toLowerCase().replace(/[^a-z]+/g, "-")}`; }
 
@@ -56,7 +58,7 @@ function Account() {
         window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
     };
     const profile = user || account.currentUser || { name: "Customer", email: "", phone: "" };
-    const tabs = [["overview", t.accountPage.overview], ["reservations", t.accountPage.reservations], ["payments", t.accountPage.payments], ["reviews", language === "es" ? "Mis valoraciones" : "My reviews"], ["profile", t.accountPage.profile], ["identity", t.identity.title]];
+    const tabs = [["overview", t.accountPage.overview], ["reservations", t.accountPage.reservations], ["payments", t.accountPage.payments], ["reviews", language === "es" ? "Mis valoraciones" : "My reviews"], ["profile", t.accountPage.profile], ["identity", t.identity.title], ["notifications", language === "es" ? "Notificaciones" : "Notifications"]];
     const myReservations = useMemo(() => serverLoading ? cachedReservations.filter((r) => r.customer === profile.name) : serverReservations, [serverLoading, cachedReservations, serverReservations, profile.name]);
     const myPayments = useMemo(() => serverLoading ? cachedPayments.filter((p) => p.customer === profile.name) : serverPayments, [serverLoading, cachedPayments, serverPayments, profile.name]);
     const next = myReservations.find((r) => ["CONFIRMED", "ACTIVE", "PAYMENT_PENDING"].includes(r.status));
@@ -67,12 +69,13 @@ function Account() {
             <div className="account-layout">
                 <aside className="account-sidebar"><div className="account-profile"><Avatar name={profile.name} photoURL={firebaseUser?.photoURL} /><strong>{profile.name}</strong><span>{profile.email}</span><button type="button" className="account-link-button" onClick={async()=>{await logout();navigate("/sign-in")}}>{t.common.signOut}</button></div><nav aria-label={language === "es" ? "Menú de cuenta" : "Account menu"}>{tabs.map(([key,label]) => <button key={key} className={active===key?"is-active":""} type="button" role="tab" aria-selected={active===key} onClick={()=>selectTab(key)}>{label}<span aria-hidden="true">→</span></button>)}</nav></aside>
                 <main className="account-main">
-                    {active === "overview" && <Overview t={t} user={profile} next={next} payments={myPayments} reservations={myReservations} serverLoading={serverLoading} />}
+                    {active === "overview" && <Overview t={t} language={language} user={profile} next={next} payments={myPayments} reservations={myReservations} serverLoading={serverLoading} />}
                     {active === "reservations" && <Reservations t={t} reservations={myReservations} vehicles={vehicles} language={language} paymentAvailable={paymentAvailable} />}
                     {active === "payments" && <Payments t={t} payments={myPayments} language={language} />}
                     {active === "reviews" && <CustomerReviews reservations={myReservations} language={language} />}
                     {active === "profile" && <Profile t={t} user={profile} firebaseUser={firebaseUser} linkGoogle={linkGoogle} />}
                     {active === "identity" && <IdentityVerification />}
+                    {active === "notifications" && <><DevicePushPrompt language={language} /><NotificationInbox language={language} /></>}
                 </main>
             </div>
         </div></section>
@@ -143,9 +146,10 @@ function CustomerReviews({ reservations, language }) {
     </section>;
 }
 
-function Overview({ t, user, next, payments, reservations, serverLoading }) {
+function Overview({ t, language = "es", user, next, payments, reservations, serverLoading }) {
     const paid = payments.filter((p) => p.status === "PAID").reduce((sum,p)=>sum+p.amount,0);
     return <>
+        <DevicePushPrompt language={language} />
         <div className="account-stat-grid">{serverLoading && <div className="account-loading" role="status">{t.accountPage.loading || "Loading..."}</div>}<article><span>{t.accountPage.upcoming}</span><strong>{next?"1":"0"}</strong><small>{t.accountPage.activeBooking}</small></article><article><span>{t.accountPage.trips}</span><strong>{reservations.length}</strong><small>{t.accountPage.reservationsCount}</small></article><article><span>{t.accountPage.paid}</span><strong>${paid}</strong><small>{t.accountPage.lifetimeDemoTotal}</small></article></div>
         <section className="account-panel account-next"><div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.nextReservation}</span><h2>{next?next.vehicle:t.accountPage.noUpcoming}</h2></div>{next&&<span className={statusClass(next.status)}>{next.status.replaceAll("_"," ")}</span>}</div>{next?<><div className="reservation-meta"><span>{next.dates}</span><strong>${next.total}</strong></div><p>{t.accountPage.reservationReady}</p></>:<p>{t.accountPage.bookToSee}</p>}<Link className="text-link" to="/vehicles">{t.accountPage.browseVehicles} →</Link></section>
         <section className="account-panel"><div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.recentPayments}</span><h2>{t.accountPage.latestTransactions}</h2></div></div><PaymentRows t={t} payments={payments.slice(0,3)}/></section>
@@ -204,7 +208,7 @@ function Payments({ t, payments, language = "es" }) {
 }
 function PaymentRows({ payments, language = "es" }) {
     const es = language === "es";
-    return <div className="account-list">{payments.length === 0 ? <p className="account-review-empty">{es ? "Todavía no hay transacciones." : "No transactions yet."}</p> : payments.map((p) => <article className="account-list-row" key={p.id}>
+    return <div className={"account-list" + (payments.length === 0 ? " account-list--empty" : "")}>{payments.length === 0 ? <p className="account-review-empty">{es ? "Todavía no hay transacciones." : "No transactions yet."}</p> : payments.map((p) => <article className="account-list-row" key={p.id}>
         <div><strong>{p.id}</strong><span>{p.reservation} · {p.provider || p.method || "Square"}</span></div>
         <div><strong>{new Intl.NumberFormat(es ? "es-CO" : "en-US", { style: "currency", currency: p.currency || "USD", maximumFractionDigits: 2 }).format(Number(p.amount || 0))}</strong><span className={statusClass(p.status)}>{p.status}</span>
             {p.checkoutUrl && String(p.status).toUpperCase() === "PENDING" && <a className="account-pay-link" href={p.checkoutUrl} target="_blank" rel="noopener noreferrer">{es ? "Continuar pago" : "Continue payment"} →</a>}
