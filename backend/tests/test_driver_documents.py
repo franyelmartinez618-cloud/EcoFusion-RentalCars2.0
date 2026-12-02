@@ -57,11 +57,13 @@ class DriverDocumentValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "minimum age"):
             validate_driver_dates(date(2006, 12, 4), date(2027, 1, 1), date(2027, 1, 1), date(2026, 12, 3), 20)
 
-    def test_documents_must_be_valid_for_pickup_date(self):
+    def test_documents_must_remain_valid_through_return(self):
+        pickup = date(2026, 12, 3)
+        return_date = date(2026, 12, 10)
         with self.assertRaisesRegex(ValueError, "identity document"):
-            validate_driver_dates(date(1990, 1, 1), date(2026, 12, 2), date(2027, 1, 1), date(2026, 12, 3), 20)
+            validate_driver_dates(date(1990, 1, 1), date(2026, 12, 9), date(2027, 1, 1), pickup, 20, return_date)
         with self.assertRaisesRegex(ValueError, "driver's license"):
-            validate_driver_dates(date(1990, 1, 1), date(2027, 1, 1), date(2026, 12, 2), date(2026, 12, 3), 20)
+            validate_driver_dates(date(1990, 1, 1), date(2027, 1, 1), date(2026, 12, 9), pickup, 20, return_date)
 
 
 if __name__ == "__main__":
