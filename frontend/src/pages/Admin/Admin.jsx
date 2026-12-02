@@ -5,13 +5,14 @@ import { useAppData } from "../../context/AppDataContext";
 import { useAuth } from "../../context/AuthContext";
 import { apiClient } from "../../services/api";
 import NotificationBell from "../../components/NotificationBell/NotificationBell";
+import BookingReview from "./BookingReview";
 import "./Admin.css";
 
 const PUBLIC_SITE_URL = "https://frankey-rentalscars.frankeyrcs.workers.dev/";
 
 const moduleDefs = [
-    ["overview", "◫"], ["vehicles", "▣"], ["reservations", "□"], ["payments", "$"],
-    ["reviews", "★"], ["content", "▤"], ["support", "?"], ["maintenance", "⚙"], ["settings", "☷"],
+    ["overview", "◫"], ["vehicles", "▣"], ["reservations", "□"], ["verification", "✓"], ["payments", "$"],
+    ["reviews", "★"], ["content", "▤"], ["support", "?"], ["maintenance", "⚙"],
 ];
 
 const collectionFields = {
@@ -118,78 +119,41 @@ function ContentManager({ t, app, flash, language }) {
     </section>;
 }
 
-function Settings({ t, settings, setSettings, flash, language }) {
-    const [draft, setDraft] = useState(settings);
-    useEffect(() => setDraft(settings), [settings]);
-    const save = async () => {
-        try {
-            await apiClient.adminUpdateSiteConfiguration({ settings: draft });
-            setSettings(draft);
-            flash(language === "es" ? "Preferencias guardadas." : "Preferences saved.");
-        } catch (error) { flash(error.message || t.admin.saveFailed || "Save failed"); }
-    };
-    return <section className="admin-panel">
-        <div className="admin-panel__header"><div><span className="admin-kicker">{t.admin.settingsKicker}</span><h2>{language === "es" ? "Preferencias generales" : "General preferences"}</h2><p>{language === "es" ? "Nombre comercial, país, moneda y política general. La paleta visual de la web no se administra desde aquí." : "Company name, country, currency and general policy. Website colors are not managed here."}</p></div></div>
-        <div className="settings-grid">
-            <label>{t.admin.companyName}<input value={draft.companyName || ""} onChange={(event) => setDraft({ ...draft, companyName: event.target.value })} /></label>
-            <label>{t.admin.country}<select value={draft.country || "US"} onChange={(event) => setDraft({ ...draft, country: event.target.value })}><option value="US">{t.admin.unitedStates}</option><option value="CO">{t.admin.colombia}</option></select></label>
-            <label>{t.admin.currency}<select value={draft.currency || "USD"} onChange={(event) => setDraft({ ...draft, currency: event.target.value })}><option>USD</option></select></label>
-            <label>{t.admin.rentalPolicy}<input value={draft.defaultRentalPolicy || ""} onChange={(event) => setDraft({ ...draft, defaultRentalPolicy: event.target.value })} /></label>
-        </div>
-        <div className="settings-actions"><button className="admin-button admin-button--primary" type="button" onClick={save}>{t.admin.saveSettings}</button></div>
-    </section>;
-}
-
 function PaymentsManager({ t, rows, language }) {
-    const [squareConfigured, setSquareConfigured] = useState(null);
-    const [squareWebhookConfigured, setSquareWebhookConfigured] = useState(false);
-    const [checking, setChecking] = useState(true);
     const es = language === "es";
-    useEffect(() => {
-        let active = true;
-        apiClient.security()
-            .then((status) => {
-                if (!active) return;
-                setSquareConfigured(Boolean(status?.squareConfigured));
-                setSquareWebhookConfigured(Boolean(status?.squareWebhookConfigured));
-            })
-            .catch(() => active && setSquareConfigured(false))
-            .finally(() => active && setChecking(false));
-        return () => { active = false; };
-    }, []);
     const paid = rows.filter((row) => String(row.status).toUpperCase() === "PAID");
     const pending = rows.filter((row) => String(row.status).toUpperCase() === "PENDING");
     const totalPaid = paid.reduce((sum, row) => sum + Number(row.amount || 0), 0);
     const money = (value) => new Intl.NumberFormat(es ? "es-CO" : "en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(Number(value || 0));
-    const statusLabel = (status) => ({ PAID: es ? "Pagado" : "Paid", PENDING: es ? "Pendiente" : "Pending", FAILED: es ? "Fallido" : "Failed", CANCELED: es ? "Cancelado" : "Canceled" }[String(status || "").toUpperCase()] || status || "—");
+    const statusLabel = (status) => ({
+        PAID: es ? "Pagado" : "Paid",
+        PENDING: es ? "Pendiente" : "Pending",
+        FAILED: es ? "Fallido" : "Failed",
+        CANCELED: es ? "Cancelado" : "Canceled",
+    }[String(status || "").toUpperCase()] || status || "—");
     return <section className="admin-payments">
         <div className="admin-panel">
-            <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "COBROS Y TRANSACCIONES" : "CHECKOUT AND TRANSACTIONS"}</span><h2>{t.admin.modules.payments}</h2><p>{es ? "Consulta los pagos creados por reservas. El estado final se actualiza mediante la confirmación firmada de Square." : "Review payments created from reservations. Final status is updated by Square's signed webhook."}</p></div></div>
+            <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "COBROS Y TRANSACCIONES" : "PAYMENTS AND TRANSACTIONS"}</span><h2>{t.admin.modules.payments}</h2><p>{es ? "Los enlaces de pago se habilitan después de aprobar la documentación del conductor. El pago se confirma cuando Square informa el resultado." : "Payment links are enabled after the driver's documents are approved. A payment is confirmed when Square reports the result."}</p></div></div>
             <div className="admin-payment-stats">
                 <article><span>{es ? "Total recibido" : "Total received"}</span><strong>{money(totalPaid)}</strong></article>
                 <article><span>{es ? "Pagos confirmados" : "Confirmed payments"}</span><strong>{paid.length}</strong></article>
                 <article><span>{es ? "Pendientes" : "Pending"}</span><strong>{pending.length}</strong></article>
             </div>
-            <div className={squareConfigured && squareWebhookConfigured ? "admin-payment-connection is-ready" : "admin-payment-connection"}>
-                <span className="admin-payment-connection__dot" />
-                <div><strong>{checking ? (es ? "Comprobando Square…" : "Checking Square…") : !squareConfigured ? (es ? "Checkout no configurado" : "Checkout not configured") : squareWebhookConfigured ? (es ? "Checkout y webhook configurados" : "Checkout and webhook configured") : (es ? "Falta configurar webhook" : "Webhook setup incomplete")}</strong>
-                    <p>{!squareConfigured
-                        ? (es ? "Faltan el Access Token y el Location ID privados de Square. No se pueden crear cobros en línea." : "Square's private Access Token and Location ID are missing. Online checkout cannot be created.")
-                        : !squareWebhookConfigured
-                            ? (es ? "El checkout puede crearse, pero falta la clave de firma o la URL del webhook. Los pagos no se confirmarán automáticamente hasta completar esa configuración." : "Checkout can be created, but the webhook signature key or notification URL is missing. Payments will not be confirmed automatically until configured.")
-                            : (es ? "Checkout y webhook aparecen configurados. Square notifica cada resultado a la API para confirmar pagos y generar facturas." : "Checkout and webhook appear configured. Square notifies the API of each result to confirm payments and create invoices.")}</p>
-                </div>
+            <div className="admin-payment-flow">
+                <strong>{es ? "Proceso de cobro" : "Payment process"}</strong>
+                <span>{es ? "1. El equipo revisa y aprueba los documentos del conductor." : "1. The team reviews and approves the driver's documents."}</span>
+                <span>{es ? "2. El cliente recibe un enlace seguro de Square en su cuenta." : "2. The customer receives a secure Square link in their account."}</span>
+                <span>{es ? "3. La confirmación del pago actualiza la reserva." : "3. Payment confirmation updates the reservation."}</span>
             </div>
-            <div className="admin-payment-flow"><strong>{es ? "Flujo de pago" : "Payment flow"}</strong><span>{es ? "1. El cliente crea una reserva." : "1. Customer creates a reservation."}</span><span>{es ? "2. Desde su cuenta pulsa Pagar ahora y abre el checkout seguro de Square." : "2. From their account they select Pay now and open Square's secure checkout."}</span><span>{es ? "3. Square notifica el resultado; el sistema confirma la reserva y genera la factura." : "3. Square sends the result; the system confirms the reservation and creates the invoice."}</span></div>
         </div>
         <div className="admin-panel">
             <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "HISTORIAL" : "HISTORY"}</span><h2>{es ? "Transacciones" : "Transactions"}</h2></div><span className="admin-payment-count">{rows.length} {es ? "registros" : "records"}</span></div>
-            {rows.length === 0 ? <div className="admin-empty-state"><strong>{es ? "Todavía no hay pagos" : "No payments yet"}</strong><p>{es ? "Los pagos aparecen cuando un cliente inicia el checkout de una reserva." : "Payments appear when a customer starts checkout for a reservation."}</p></div> :
+            {rows.length === 0 ? <div className="admin-empty-state"><strong>{es ? "Todavía no hay pagos" : "No payments yet"}</strong><p>{es ? "Los pagos aparecerán aquí después de que el cliente use su enlace seguro." : "Payments appear here after the customer uses their secure link."}</p></div> :
                 <div className="admin-payment-list">{rows.map((row) => <article className="admin-payment-row" key={row.id}>
-                    <div className="admin-payment-row__main"><strong>{row.reservation || row.id}</strong><span>{row.customer || (es ? "Cliente" : "Customer")} · {row.provider || "Square"}</span></div>
+                    <div className="admin-payment-row__main"><strong>{row.reservation || row.id}</strong><span>{row.customer || (es ? "Cliente" : "Customer")}</span></div>
                     <strong className="admin-payment-row__amount">{money(row.amount)}</strong>
                     <span className={"admin-payment-status admin-payment-status--" + String(row.status || "").toLowerCase()}>{statusLabel(row.status)}</span>
-                    {row.checkoutUrl && String(row.status).toUpperCase() === "PENDING" && <a className="admin-payment-link" href={row.checkoutUrl} target="_blank" rel="noopener noreferrer">{es ? "Ver checkout" : "View checkout"} ↗</a>}
+                    {row.checkoutUrl && String(row.status).toUpperCase() === "PENDING" && <a className="admin-payment-link" href={row.checkoutUrl} target="_blank" rel="noopener noreferrer">{es ? "Ver enlace" : "View link"} ↗</a>}
                 </article>)}</div>}
         </div>
     </section>;
@@ -400,7 +364,7 @@ function Admin() {
 
     return <div className="admin-app">
         <aside className="admin-sidebar">
-            <div className="admin-brand"><img src="/frankey-selected-logo.webp?v=2" alt="Frankey RentalsCars" width={640} height={213} style={{ width: "min(100%, 200px)", height: "auto", maxHeight: "none", aspectRatio: "640 / 213", objectFit: "contain", flex: "0 1 auto" }}/><div><small>{t.admin.console}</small></div></div>
+            <div className="admin-brand admin-brand--mark"><img src="/frankey-rentals-symbol.svg" alt="FRANKEY" width={88} height={64}/></div>
             <nav>{moduleDefs.map(([key, icon]) => <button key={key} className={active === key ? "is-active" : ""} type="button" onClick={() => setActive(key)}><span>{icon}</span>{titles[key]}</button>)}</nav>
             <a className="admin-back" href={PUBLIC_SITE_URL}>← {t.common.backToWebsite}</a>
         </aside>
@@ -429,13 +393,13 @@ function Admin() {
                 {active === "overview" && <Overview t={t} remote={remote} remoteErrors={remoteErrors} onModule={setActive} language={language} />}
                 {active === "vehicles" && <CRUDTable t={t} title={titles.vehicles} rows={collections.vehicles} type="vehicles" onAdd={() => openEditor("vehicles")} onEdit={(row) => openEditor("vehicles", row)} onDelete={(id) => remove("vehicles", id)} allowEdit allowDelete />}
                 {active === "reservations" && <CRUDTable t={t} title={titles.reservations} rows={collections.reservations} type="reservations" onEdit={(row) => openEditor("reservations", row)} allowEdit allowDelete={false} />}
+                {active === "verification" && <BookingReview language={language} flash={flash} onChanged={() => refreshRemote()} />}
                 {active === "payments" && <PaymentsManager t={t} rows={collections.payments} language={language} />}
 
                 {active === "reviews" && <section className="admin-panel"><div className="admin-panel__header"><div><span className="admin-kicker">{language === "es" ? "OPINIONES DE CLIENTES" : "CUSTOMER REVIEWS"}</span><h2>{language === "es" ? "Revisión antes de publicar" : "Moderate before publishing"}</h2><p>{language === "es" ? "Las valoraciones pendientes no aparecen en la web hasta que las publiques." : "Pending reviews stay private until you publish them."}</p></div></div><CRUDTable t={t} title={titles.reviews} rows={collections.reviews} type="reviews" onEdit={(row) => openEditor("reviews", row)} allowEdit allowDelete={false}/></section>}
                 {active === "support" && <section><p className="admin-notice">{language === "es" ? "Los mensajes enviados desde Contacto aparecen aquí para seguimiento. Actualiza su estado cuando los atiendas." : "Messages sent from Contact appear here for follow-up. Update the status as you handle them."}</p><CRUDTable t={t} title={titles.support} rows={collections.support} type="support" onEdit={(row) => openEditor("support", row)} allowEdit allowDelete={false}/></section>}
                 {active === "maintenance" && <section><p className="admin-notice">{language === "es" ? "Programa un periodo en el que un vehículo no estará disponible. El sistema evita solaparlo con reservas activas." : "Schedule a period when a vehicle is unavailable. The system prevents overlap with active reservations."}</p><CRUDTable t={t} title={titles.maintenance} rows={collections.maintenance} type="maintenance" onAdd={() => openEditor("maintenance")} onEdit={(row) => openEditor("maintenance", row)} allowEdit allowDelete={false}/></section>}
                 {active === "content" && <ContentManager t={t} app={app} flash={flash} language={language}/>}
-                {active === "settings" && <Settings t={t} settings={app.settings} setSettings={app.setSettings} flash={flash}/>}
                 {toast && <div className="admin-toast" role="status">{toast}</div>}
                 {editor && <Editor t={t} type={editor.type} row={editor.row} vehicles={remote.vehicles} language={language} onCancel={() => setEditor(null)} onSave={save}/>}
             </div>
