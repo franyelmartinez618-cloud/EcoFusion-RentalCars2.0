@@ -14,6 +14,7 @@ export default function AccountSetup() {
     firebaseUser,
     refreshSession,
     logout,
+    discardPendingRegistration,
     startPhoneVerification,
     confirmPhoneVerification,
     startEmailRegistrationVerification,
@@ -194,9 +195,19 @@ export default function AccountSetup() {
 
   const exitRegistration = async () => {
     setBusy(true);
+    setError("");
+    setMessage("");
     try {
-      await logout();
+      if (user?.registrationRequired) {
+        await discardPendingRegistration();
+      } else {
+        await logout();
+      }
       navigate("/");
+    } catch (err) {
+      setError(err?.message || (language === "es"
+        ? "No pudimos cancelar el registro pendiente. Inténtalo nuevamente."
+        : "We could not cancel the pending registration. Please try again."));
     } finally {
       setBusy(false);
     }
@@ -217,7 +228,7 @@ export default function AccountSetup() {
               <span className="page-hero__eyebrow">{t.homeUi.setupEyebrow}</span>
               <h1>{t.homeUi.setupTitle}</h1>
               <p>{t.homeUi.setupDescription}</p>
-              <button type="button" className="registration-exit" onClick={exitRegistration} disabled={busy}>Salir del registro</button>
+              <button type="button" className="registration-exit" onClick={exitRegistration} disabled={busy}>Cancelar y eliminar registro pendiente</button>
             </div>
 
             <div className="registration-progress" aria-label={t.homeUi.registrationProgressLabel}>

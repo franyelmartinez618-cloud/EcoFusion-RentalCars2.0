@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
     createUserWithEmailAndPassword,
+    deleteUser,
     onAuthStateChanged,
     sendEmailVerification,
     signInWithEmailAndPassword,
@@ -983,6 +984,28 @@ export function AuthProvider({ children }) {
         }
     }, [clearRecaptcha]);
 
+    const discardPendingRegistration = useCallback(async () => {
+        // Only an unfinished onboarding identity is eligible for deletion.
+        // Completed customer accounts and administrator credentials are never touched.
+        if (!user?.registrationRequired) {
+            throw new Error("Solo se pueden eliminar registros que todavía no han completado el alta.");
+        }
+
+        const provisionalIdentity = firebaseUser || auth?.currentUser || null;
+        if (provisionalIdentity) {
+            await deleteUser(provisionalIdentity);
+        }
+
+        await logout();
+        try {
+            sessionStorage.removeItem("ecofusion-registration-email");
+            sessionStorage.removeItem("ecofusion-registration-notice");
+            sessionStorage.removeItem("ecofusion-registration-name");
+        } catch { /* Best-effort cleanup in restricted browser contexts. */ }
+
+        return { deleted: Boolean(provisionalIdentity) };
+    }, [user?.registrationRequired, firebaseUser, logout]);
+
     const onboarding = Boolean(user?.role === "client" && user?.registrationRequired);
 
     const value = useMemo(() => ({
@@ -1006,6 +1029,7 @@ export function AuthProvider({ children }) {
         completeRegistration,
         refreshSession,
         logout,
+        discardPendingRegistration,
     }), [
         user,
         onboarding,
@@ -1026,6 +1050,7 @@ export function AuthProvider({ children }) {
         completeRegistration,
         refreshSession,
         logout,
+        discardPendingRegistration,
     ]);
 
     return (
