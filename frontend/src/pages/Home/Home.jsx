@@ -9,9 +9,11 @@ import "./Home.css";
 
 function Home() {
     const { translations: t, language } = useApp();
-    const { vehicles, content } = useAppData();
+    const { vehicles, content, reviews } = useAppData();
     const copy = content.copy?.[language] || {};
     const featured = vehicles.slice(0, 3);
+    const activeOffers = (Array.isArray(content.offers) ? content.offers : []).filter((offer) => offer.active !== false);
+    const publishedReviews = Array.isArray(reviews) ? reviews.slice(0, 3) : [];
 
     return (
         <div className="home-page">
@@ -55,6 +57,27 @@ function Home() {
                     </div>
                 </section>
 
+
+                {activeOffers.length > 0 && (
+                    <section className="home-section home-offers" aria-labelledby="home-offers-title">
+                        <div className="container">
+                            <div className="home-section-head">
+                                <div><span className="home-kicker">{language === "es" ? "PROMOCIONES" : "SPECIAL OFFERS"}</span><h2 id="home-offers-title">{language === "es" ? "Ofertas para tu próximo viaje" : "Offers for your next trip"}</h2></div>
+                            </div>
+                            <div className="home-offers__grid">
+                                {activeOffers.slice(0, 3).map((offer) => (
+                                    <article className="home-offer-card" key={offer.id}>
+                                        {offer.badge && <span>{offer.badge}</span>}
+                                        <h3>{offer.title}</h3>
+                                        <p>{offer.description}</p>
+                                        <Link to="/contact">{language === "es" ? "Consultar oferta" : "Ask about this offer"} →</Link>
+                                    </article>
+                                ))}
+                            </div>
+                            <p className="home-offers__note">{language === "es" ? "Consulta condiciones y disponibilidad antes de reservar. Las promociones no se aplican automáticamente al precio." : "Confirm terms and availability before booking. Promotions are not automatically applied to the displayed price."}</p>
+                        </div>
+                    </section>
+                )}
                 <section className="home-section home-section--muted">
                     <div className="container home-process">
                         <div className="home-process__intro">
@@ -75,6 +98,25 @@ function Home() {
                         </div>
                     </div>
                 </section>
+
+                {publishedReviews.length > 0 && (
+                    <section className="home-section home-reviews" aria-labelledby="home-reviews-title">
+                        <div className="container">
+                            <div className="home-section-head">
+                                <div><span className="home-kicker">{language === "es" ? "EXPERIENCIAS REALES" : "REAL CUSTOMER EXPERIENCES"}</span><h2 id="home-reviews-title">{language === "es" ? "Lo que dicen nuestros clientes" : "What our customers say"}</h2></div>
+                            </div>
+                            <div className="home-reviews__grid">
+                                {publishedReviews.map((review) => (
+                                    <article className="home-review-card" key={review.id}>
+                                        <div className="home-review-card__stars" aria-label={String(review.rating) + (language === "es" ? " de 5 estrellas" : " out of 5 stars")}>{"★".repeat(Math.max(0, Math.min(5, Number(review.rating) || 0)))}</div>
+                                        <blockquote>“{review.quote}”</blockquote>
+                                        <div><strong>{review.name}</strong><span>{review.vehicle} · {language === "es" ? "Cliente verificado" : "Verified customer"}</span></div>
+                                    </article>
+                                ))}
+                            </div>
+                        </div>
+                    </section>
+                )}
             </main>
             <Footer />
         </div>
