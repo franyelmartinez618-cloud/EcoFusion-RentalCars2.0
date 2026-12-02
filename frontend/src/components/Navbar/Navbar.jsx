@@ -142,7 +142,6 @@ export default function Navbar() {
                         </>
                     )}
 
-                    {user?.role === "client" && <div className="navbar__mobile-notifications"><NotificationBell language={language} /></div>}
                     <div className="navbar__mobile-controls">
                         <button type="button" className="navbar__control" onClick={toggleLanguage}>{language === "en" ? "ES" : "EN"}</button>
                         <button type="button" className="navbar__control navbar__theme" onClick={toggleTheme} aria-label={t.common.changeTheme}>{theme === "light" ? "☾" : "☀"}</button>
