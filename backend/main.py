@@ -11,8 +11,8 @@ import uuid
 import threading
 import re
 from pathlib import Path
-from urllib.parse import urlparse
-from datetime import datetime, timezone
+from urllib.parse import quote, urlparse
+from datetime import datetime, timezone, timedelta
 from decimal import Decimal
 from typing import Literal, Optional
 
@@ -22,12 +22,13 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).with_name(".env"))
 
-from fastapi import FastAPI, Request, Response, HTTPException, Depends, BackgroundTasks
+from fastapi import FastAPI, Request, Response, HTTPException, Depends, BackgroundTasks, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy import (
     create_engine,
+    event,
     inspect,
     text,
     String,
@@ -206,6 +207,8 @@ SQUARE_BASE = (
     else "https://connect.squareupsandbox.com"
 )
 
+GOOGLE_PLACES_API_KEY = os.getenv("GOOGLE_PLACES_API_KEY", "").strip()
+
 PERSONA_API_KEY = os.getenv("PERSONA_API_KEY", "").strip()
 PERSONA_TEMPLATE_ID = os.getenv(
     "PERSONA_INQUIRY_TEMPLATE_ID",
@@ -247,6 +250,25 @@ def persona_one_time_link(response_data: dict) -> str:
         )
         if parsed.scheme == "https" and allowed_host:
             return candidate
+    return ""
+
+
+def persona_inquiry_id_from_event(event_data: dict) -> str:
+    """Extract an Inquiry ID from a Persona event, never mistaking evt_ for inq_."""
+    event_data = event_data if isinstance(event_data, dict) else {}
+    attrs = event_data.get("attributes") if isinstance(event_data.get("attributes"), dict) else {}
+    nested_payload = attrs.get("payload") if isinstance(attrs.get("payload"), dict) else {}
+    nested_data = nested_payload.get("data") if isinstance(nested_payload.get("data"), dict) else {}
+    candidates = (
+        nested_data.get("id"),
+        attrs.get("inquiry-id"),
+        (attrs.get("inquiry") or {}).get("id") if isinstance(attrs.get("inquiry"), dict) else "",
+        event_data.get("id"),
+    )
+    for candidate in candidates:
+        value = str(candidate or "").strip()
+        if value.startswith("inq_"):
+            return value
     return ""
 
 REQUIRE_IDENTITY_FOR_REGISTRATION = os.getenv(
@@ -683,6 +705,11 @@ class Reservation(Base):
         DB_BIGINT, ForeignKey("locations.id", ondelete="SET NULL"), nullable=True, index=True
     )
 
+    # Google Places permits long-term storage of Place IDs, not its returned
+    # place names/addresses. These IDs are resolved again during booking.
+    pickup_place_id: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+    return_place_id: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+
     pickup_at: Mapped[datetime] = mapped_column(
         DateTime,
         index=True,
@@ -970,6 +997,47 @@ class AdminPushSubscription(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
+class UserPushSubscription(Base):
+    __tablename__ = "user_push_subscriptions"
+
+    id: Mapped[int] = mapped_column(DB_BIGINT, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(DB_BIGINT, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    endpoint: Mapped[str] = mapped_column(Text)
+    endpoint_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    p256dh: Mapped[str] = mapped_column(String(256))
+    auth: Mapped[str] = mapped_column(String(256))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class AdminRecoveryEmail(Base):
+    __tablename__ = "admin_recovery_emails"
+
+    user_id: Mapped[int] = mapped_column(DB_BIGINT, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
+    verified_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class AdminRecoveryChallenge(Base):
+    __tablename__ = "admin_recovery_challenges"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(DB_BIGINT, ForeignKey("users.id", ondelete="CASCADE"), unique=True, index=True)
+    email: Mapped[str] = mapped_column(String(254))
+    code_hash: Mapped[str] = mapped_column(String(64))
+    code_salt: Mapped[str] = mapped_column(String(64))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    sent_at: Mapped[datetime] = mapped_column(DateTime)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class PersonaWebhookReceipt(Base):
+    __tablename__ = "persona_webhook_receipts"
+
+    event_id: Mapped[str] = mapped_column(String(96), primary_key=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
 class ContactInquiry(Base):
     __tablename__ = "contact_inquiries"
 
@@ -1136,6 +1204,10 @@ def ensure_reservation_location_columns(target_engine=None):
             connection.execute(text(
                 f"ALTER TABLE reservations ADD COLUMN return_location_id {column_type} NULL"
             ))
+        if "pickup_place_id" not in columns:
+            connection.execute(text("ALTER TABLE reservations ADD COLUMN pickup_place_id VARCHAR(256) NULL"))
+        if "return_place_id" not in columns:
+            connection.execute(text("ALTER TABLE reservations ADD COLUMN return_place_id VARCHAR(256) NULL"))
         if ("pickup_location_id",) not in index_columns:
             connection.execute(text(
                 "CREATE INDEX ix_reservations_pickup_location_id ON reservations (pickup_location_id)"
@@ -1678,6 +1750,13 @@ def notify_user(s, user_id, kind, title, message, link=""):
         is_read=False,
         created_at=now(),
     ))
+    # Dispatch native browser/device push only after the database transaction commits.
+    s.info.setdefault("_pending_device_push", []).append({
+        "user_id": int(user_id),
+        "title": str(title).strip()[:140],
+        "message": str(message).strip()[:240],
+        "link": str(link or "")[:240],
+    })
 
 
 def notify_admins(s, kind, title, message, link=""):
@@ -1748,6 +1827,18 @@ def send_admin_notification_email(s: DBSession, title: str, message: str, link: 
         if email:
             recipients.add(email.strip().lower())
 
+    # Local administrator accounts may keep recovery addresses separately
+    # from their immutable login identity.
+    for (email,) in (
+        s.query(AdminRecoveryEmail.email)
+        .join(AdminCredential, AdminCredential.user_id == AdminRecoveryEmail.user_id)
+        .join(User, User.id == AdminCredential.user_id)
+        .filter(User.role == "admin", User.active.is_(True))
+        .all()
+    ):
+        if email:
+            recipients.add(email.strip().lower())
+
     for email in sorted(recipients)[:MAX_ADMIN_ACCOUNTS]:
         safe_title = html_lib.escape(str(title)[:140])
         safe_message = html_lib.escape(str(message)[:500])
@@ -1790,11 +1881,12 @@ def send_customer_notification_email(s: DBSession, user_id: int, title: str, mes
 
 
 def send_admin_push_notifications(s: DBSession, title: str, message: str, link: str = "") -> None:
-    """Deliver web-push to opted-in admin browsers, including closed admin tabs."""
+    """Deliver admin alerts to subscriptions created by either legacy or unified device settings."""
     if not (webpush and VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY):
         return
 
-    subscriptions = (
+    subscriptions = []
+    legacy_rows = (
         s.query(AdminPushSubscription)
         .join(User, User.id == AdminPushSubscription.user_id)
         .join(AdminCredential, AdminCredential.user_id == User.id)
@@ -1802,13 +1894,29 @@ def send_admin_push_notifications(s: DBSession, title: str, message: str, link: 
         .limit(MAX_ADMIN_ACCOUNTS * 5)
         .all()
     )
+    subscriptions.extend(("legacy", row) for row in legacy_rows)
+
+    unified_rows = (
+        s.query(UserPushSubscription)
+        .join(User, User.id == UserPushSubscription.user_id)
+        .join(AdminCredential, AdminCredential.user_id == User.id)
+        .filter(User.role == "admin", User.active.is_(True))
+        .limit(MAX_ADMIN_ACCOUNTS * 5)
+        .all()
+    )
+    subscriptions.extend(("unified", row) for row in unified_rows)
+
     payload = json.dumps({
         "title": str(title)[:140],
         "body": str(message)[:240],
-        "url": link if isinstance(link, str) and link.startswith("/") else "/panel",
+        "url": link if isinstance(link, str) and link.startswith("/") else "/panel?section=notifications",
     })
     removed = False
-    for subscription in subscriptions:
+    seen_endpoints = set()
+    for source, subscription in subscriptions:
+        if subscription.endpoint in seen_endpoints:
+            continue
+        seen_endpoints.add(subscription.endpoint)
         try:
             webpush(
                 subscription_info={
@@ -1834,6 +1942,69 @@ def send_admin_push_notifications(s: DBSession, title: str, message: str, link: 
 
 
  
+def send_user_device_push_notifications(s: DBSession, user_id: int, title: str, message: str, link: str = "") -> None:
+    """Deliver native push to every opted-in device belonging to a user."""
+    if not (webpush and VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY):
+        return
+
+    subscriptions = s.query(UserPushSubscription).filter_by(user_id=int(user_id)).limit(12).all()
+    removed = False
+    payload = json.dumps({
+        "title": str(title)[:140],
+        "body": str(message)[:240],
+        "url": link if isinstance(link, str) and link.startswith("/") else "/account?tab=notifications",
+    })
+    for subscription in subscriptions:
+        try:
+            webpush(
+                subscription_info={
+                    "endpoint": subscription.endpoint,
+                    "keys": {"p256dh": subscription.p256dh, "auth": subscription.auth},
+                },
+                data=payload,
+                vapid_private_key=VAPID_PRIVATE_KEY,
+                vapid_claims={"sub": VAPID_SUBJECT},
+                ttl=3600,
+                timeout=5,
+            )
+        except WebPushException as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            logger.warning("Device push delivery failed (%s)", status or type(exc).__name__)
+            if status in {404, 410}:
+                s.delete(subscription)
+                removed = True
+        except Exception as exc:
+            logger.warning("Device push delivery failed (%s)", type(exc).__name__)
+    if removed:
+        s.commit()
+
+
+@event.listens_for(DBSession, "after_commit")
+def dispatch_pending_user_device_push(session):
+    pending = session.info.pop("_pending_device_push", [])
+    if not pending:
+        return
+    for item in pending:
+        push_session = SessionLocal()
+        try:
+            send_user_device_push_notifications(
+                push_session,
+                item["user_id"],
+                item["title"],
+                item["message"],
+                item["link"],
+            )
+        except Exception as exc:
+            logger.warning("Device push dispatch failed (%s)", type(exc).__name__)
+        finally:
+            push_session.close()
+
+
+@event.listens_for(DBSession, "after_rollback")
+def clear_pending_user_device_push(session):
+    session.info.pop("_pending_device_push", None)
+
+
 def dispatch_admin_notification(
     title: str,
     email_message: str,
@@ -1974,6 +2145,22 @@ class AdminRecoveryPayload(BaseModel):
     new_password: str = Field(min_length=14, max_length=128)
 
 
+class AdminRecoveryEmailStartPayload(BaseModel):
+    username: str = Field(min_length=3, max_length=80, pattern=r"^[A-Za-z0-9._-]{3,80}$")
+    recovery_code: str = Field(min_length=20, max_length=160)
+    email: str = Field(default="", max_length=254)
+
+
+class AdminRecoveryEmailCompletePayload(BaseModel):
+    username: str = Field(min_length=3, max_length=80, pattern=r"^[A-Za-z0-9._-]{3,80}$")
+    code: str = Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
+    new_password: str = Field(min_length=14, max_length=128)
+
+
+class LocationResolvePayload(BaseModel):
+    place_id: str = Field(min_length=10, max_length=256)
+
+
 class ContactInquiryCreate(BaseModel):
     name: str = Field(min_length=2, max_length=160)
     email: str = Field(default="", max_length=254)
@@ -2067,6 +2254,8 @@ class ReservationIn(BaseModel):
     return_at: datetime
     pickup_location_id: Optional[int] = Field(default=None, gt=0)
     return_location_id: Optional[int] = Field(default=None, gt=0)
+    pickup_place_id: Optional[str] = Field(default=None, min_length=10, max_length=256, pattern=r"^[A-Za-z0-9_-]+$")
+    return_place_id: Optional[str] = Field(default=None, min_length=10, max_length=256, pattern=r"^[A-Za-z0-9_-]+$")
     notes: str = Field(default="", max_length=1000)
     currency: Literal["USD"] = "USD"
 
@@ -2601,7 +2790,7 @@ def send_registration_email_code(
 
     code = f"{secrets.randbelow(1_000_000):06d}"
     salt = secrets.token_hex(16)
-    expires_at = clock + __import__("datetime").timedelta(minutes=10)
+    expires_at = clock + timedelta(minutes=10)
     if challenge is None:
         challenge = RegistrationEmailCode(
             firebase_uid=uid,
@@ -3202,13 +3391,23 @@ def admin_auth_login(
     }
 
 
-@app.post("/api/v1/admin/auth/recover")
-def admin_auth_recover(
-    payload: AdminRecoveryPayload,
+def admin_recovery_email_code_hash(user_id: int, salt: str, code: str) -> str:
+    return hashlib.pbkdf2_hmac(
+        "sha256",
+        f"admin-recovery:{int(user_id)}:{code}".encode("utf-8"),
+        bytes.fromhex(salt),
+        150_000,
+        dklen=32,
+    ).hex()
+
+
+@app.post("/api/v1/admin/auth/recovery/email/start")
+def admin_auth_recovery_email_start(
+    payload: AdminRecoveryEmailStartPayload,
     request: Request,
     s: DBSession = Depends(db),
 ):
-    """Use the offline recovery secret; rotate both password and one-time code."""
+    """Verify the offline recovery secret, then deliver a one-time code to the email being linked."""
     enforce_admin_ip_rate_limit(request)
     username = payload.username.strip().casefold()
     credential = s.query(AdminCredential).filter_by(username=username).first()
@@ -3223,15 +3422,110 @@ def admin_auth_recover(
     admin_user = s.get(User, credential.user_id) if credential else None
     if not credential or not code_ok or not admin_user or not admin_user.active or admin_user.role != "admin":
         if credential:
-            if credential.recovery_locked_until and credential.recovery_locked_until <= clock:
-                credential.recovery_failed_attempts = 0
-                credential.recovery_locked_until = None
             credential.recovery_failed_attempts = (credential.recovery_failed_attempts or 0) + 1
             if credential.recovery_failed_attempts >= 5:
-                credential.recovery_locked_until = clock + __import__("datetime").timedelta(minutes=30)
+                credential.recovery_locked_until = clock + timedelta(minutes=30)
             s.commit()
-        # Do not reveal whether the username exists.
-        return {"ok": False, "message": "No se pudieron verificar los datos de recuperación."}
+        raise HTTPException(400, "No se pudieron verificar los datos de recuperación.")
+
+    bound_email = s.query(AdminRecoveryEmail).filter_by(user_id=admin_user.id).first()
+    requested_email = payload.email.strip().lower()
+    destination = requested_email or (bound_email.email if bound_email else "")
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]{2,}", destination) or len(destination) > 254:
+        raise HTTPException(422, "Introduce un correo electrónico válido para vincularlo a este administrador.")
+
+    challenge = s.query(AdminRecoveryChallenge).filter_by(user_id=admin_user.id).with_for_update().first()
+    if challenge and (clock - challenge.sent_at).total_seconds() < 60:
+        raise HTTPException(429, "Espera un minuto antes de solicitar otro código.")
+    
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    salt = secrets.token_hex(16)
+    subject = "Código de recuperación · Frankey RentalsCars"
+    safe_email = html_lib.escape(destination)
+    html = (
+        "<div style='font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#1b2a3a'>"
+        "<h2>Frankey RentalsCars · Acceso administrativo</h2>"
+        "<p>Se solicitó vincular este correo y recuperar una cuenta administrativa.</p>"
+        f"<p>El código de un solo uso para <strong>{safe_email}</strong> es:</p>"
+        f"<p style='font-size:30px;font-weight:800;letter-spacing:7px'>{code}</p>"
+        "<p>Vence en 10 minutos. Si no solicitaste este cambio, ignora este correo.</p>"
+        "</div>"
+    )
+    send_transactional_email(
+        destination,
+        subject,
+        html,
+        f"Código de recuperación: {code}. Vence en 10 minutos.",
+        required=True,
+    )
+
+    if challenge is None:
+        challenge = AdminRecoveryChallenge(
+            user_id=admin_user.id,
+            email=destination,
+            code_hash=admin_recovery_email_code_hash(admin_user.id, salt, code),
+            code_salt=salt,
+            attempts=0,
+            sent_at=clock,
+            expires_at=clock + __import__("datetime").timedelta(minutes=10),
+        )
+        s.add(challenge)
+    else:
+        challenge.email = destination
+        challenge.code_hash = admin_recovery_email_code_hash(admin_user.id, salt, code)
+        challenge.code_salt = salt
+        challenge.attempts = 0
+        challenge.sent_at = clock
+        challenge.expires_at = clock + __import__("datetime").timedelta(minutes=10)
+    s.commit()
+    masked = destination[:2] + "•••@" + destination.split("@", 1)[1]
+    return {"ok": True, "sent": True, "email": masked, "expiresInSeconds": 600}
+
+
+@app.post("/api/v1/admin/auth/recovery/email/complete")
+def admin_auth_recovery_email_complete(
+    payload: AdminRecoveryEmailCompletePayload,
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    """Complete the second factor, bind the verified address, and rotate both secrets."""
+    enforce_admin_ip_rate_limit(request)
+    username = payload.username.strip().casefold()
+    credential = s.query(AdminCredential).filter_by(username=username).first()
+    admin_user = s.get(User, credential.user_id) if credential else None
+    challenge = s.query(AdminRecoveryChallenge).filter_by(user_id=admin_user.id).with_for_update().first() if admin_user else None
+    clock = now()
+
+    if not credential or not admin_user or admin_user.role != "admin" or not admin_user.active or not challenge:
+        raise HTTPException(400, "No se pudo completar la recuperación. Solicita un código nuevo.")
+    if challenge.expires_at <= clock:
+        s.delete(challenge)
+        s.commit()
+        raise HTTPException(410, "El código venció. Solicita uno nuevo.")
+    if challenge.attempts >= 5:
+        raise HTTPException(429, "Has superado los intentos. Solicita un código nuevo.")
+
+    expected = admin_recovery_email_code_hash(admin_user.id, challenge.code_salt, payload.code.strip())
+    if not hmac.compare_digest(expected, challenge.code_hash):
+        challenge.attempts += 1
+        s.commit()
+        raise HTTPException(400, "El código enviado al correo no es válido.")
+
+    other_binding = s.query(AdminRecoveryEmail).filter(
+        AdminRecoveryEmail.email == challenge.email,
+        AdminRecoveryEmail.user_id != admin_user.id,
+    ).first()
+    if other_binding:
+        raise HTTPException(409, "Ese correo ya está vinculado a otro administrador.")
+
+    binding = s.query(AdminRecoveryEmail).filter_by(user_id=admin_user.id).with_for_update().first()
+    if binding is None:
+        binding = AdminRecoveryEmail(user_id=admin_user.id, email=challenge.email, verified_at=clock, updated_at=clock)
+        s.add(binding)
+    else:
+        binding.email = challenge.email
+        binding.verified_at = clock
+        binding.updated_at = clock
 
     new_recovery_code = secrets.token_urlsafe(32)
     credential.password_hash = hash_admin_secret(payload.new_password)
@@ -3241,16 +3535,30 @@ def admin_auth_recover(
     credential.locked_until = None
     credential.recovery_failed_attempts = 0
     credential.recovery_locked_until = None
-    # Revoke active sessions immediately following password recovery.
     s.query(UserSession).filter(
         UserSession.user_id == admin_user.id,
         UserSession.revoked_at.is_(None),
     ).update({UserSession.revoked_at: clock}, synchronize_session=False)
-    audit(s, request, admin_user.id, "admin_password_recovery", "admin_credentials", credential.id)
+    audit(s, request, admin_user.id, "admin_password_recovery_email", "admin_credentials", credential.id, {"recovery_email": binding.email})
+    s.delete(challenge)
     s.commit()
-    # The newly rotated recovery code is returned exactly once and only to a holder
-    # of the previous recovery code. It is never emailed or stored in plaintext.
-    return {"ok": True, "recovery_code": new_recovery_code}
+    return {"ok": True, "recovery_code": new_recovery_code, "email": binding.email}
+
+
+@app.post("/api/v1/admin/auth/recover")
+def admin_auth_recover(
+    payload: AdminRecoveryPayload,
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    """The previous offline-only reset is disabled; recovery now requires the email second factor."""
+    raise HTTPException(
+        410,
+        {
+            "code": "EMAIL_RECOVERY_REQUIRED",
+            "message": "La recuperación ahora requiere verificar el código de un solo uso enviado al correo vinculado.",
+        },
+    )
 
 
 @app.get("/api/v1/admin/ping")
@@ -3342,6 +3650,66 @@ def remove_admin_push_subscription(
     require_csrf(request, sess)
     endpoint_hash = hashlib.sha256(payload.endpoint.strip().encode("utf-8")).hexdigest()
     s.query(AdminPushSubscription).filter_by(user_id=user.id, endpoint_hash=endpoint_hash).delete(synchronize_session=False)
+    s.commit()
+    return {"ok": True}
+
+
+@app.get("/api/v1/notifications/push/config")
+def user_push_config(request: Request, s: DBSession = Depends(db)):
+    require_auth(request, s)
+    return {
+        "enabled": bool(VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY and webpush),
+        "publicKey": VAPID_PUBLIC_KEY if VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY and webpush else "",
+    }
+
+
+@app.post("/api/v1/notifications/push/subscriptions")
+def save_user_push_subscription(
+    payload: AdminPushSubscriptionPayload,
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    sess, user = require_auth(request, s)
+    require_csrf(request, sess)
+    if not (VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY and webpush):
+        raise HTTPException(503, "Las notificaciones del dispositivo todavía no están configuradas.")
+    endpoint = payload.endpoint.strip()
+    keys = payload.keys if isinstance(payload.keys, dict) else {}
+    p256dh = str(keys.get("p256dh") or "").strip()
+    auth_key = str(keys.get("auth") or "").strip()
+    if not endpoint.startswith("https://") or not p256dh or not auth_key:
+        raise HTTPException(422, "La suscripción del dispositivo no es válida.")
+
+    endpoint_hash = hashlib.sha256(endpoint.encode("utf-8")).hexdigest()
+    subscription = s.query(UserPushSubscription).filter_by(endpoint_hash=endpoint_hash).with_for_update().first()
+    if subscription is None:
+        subscription = UserPushSubscription(
+            user_id=user.id,
+            endpoint=endpoint,
+            endpoint_hash=endpoint_hash,
+            p256dh=p256dh[:256],
+            auth=auth_key[:256],
+            created_at=now(),
+        )
+        s.add(subscription)
+    else:
+        subscription.user_id = user.id
+        subscription.p256dh = p256dh[:256]
+        subscription.auth = auth_key[:256]
+    s.commit()
+    return {"ok": True}
+
+
+@app.delete("/api/v1/notifications/push/subscriptions")
+def remove_user_push_subscription(
+    payload: AdminPushSubscriptionPayload,
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    sess, user = require_auth(request, s)
+    require_csrf(request, sess)
+    endpoint_hash = hashlib.sha256(payload.endpoint.strip().encode("utf-8")).hexdigest()
+    s.query(UserPushSubscription).filter_by(user_id=user.id, endpoint_hash=endpoint_hash).delete(synchronize_session=False)
     s.commit()
     return {"ok": True}
 
@@ -3486,8 +3854,12 @@ def list_vehicles(
 def list_locations(s: DBSession = Depends(db)):
     rows = (
         s.query(Location)
-        .filter(Location.active.is_(True))
-        .order_by(Location.country_code.asc(), Location.city.asc(), Location.name.asc())
+        .filter(
+            Location.active.is_(True),
+            Location.country_code == "US",
+            Location.state_region == "California",
+        )
+        .order_by(Location.city.asc(), Location.name.asc())
         .all()
     )
     return [
@@ -3503,6 +3875,161 @@ def list_locations(s: DBSession = Depends(db)):
         }
         for row in rows
     ]
+
+
+@app.get("/api/v1/locations/search")
+async def search_california_locations(
+    query: str = Query(min_length=2, max_length=120),
+    s: DBSession = Depends(db),
+):
+    needle = f"%{query.strip()}%"
+    local_rows = (
+        s.query(Location)
+        .filter(
+            Location.active.is_(True),
+            Location.country_code == "US",
+            Location.state_region == "California",
+            or_(
+                Location.name.ilike(needle),
+                Location.city.ilike(needle),
+                Location.address.ilike(needle),
+            ),
+        )
+        .order_by(Location.city.asc(), Location.name.asc())
+        .limit(8)
+        .all()
+    )
+    local = [
+        {
+            "id": row.id,
+            "code": row.code,
+            "name": row.name,
+            "city": row.city,
+            "region": row.state_region,
+            "countryCode": row.country_code,
+            "address": row.address,
+            "timezone": row.timezone,
+        }
+        for row in local_rows
+    ]
+    if not GOOGLE_PLACES_API_KEY:
+        return {"configured": False, "locations": local, "suggestions": []}
+
+    body = {
+        "input": query.strip(),
+        "includedRegionCodes": ["us"],
+        "locationRestriction": {
+            "rectangle": {
+                "low": {"latitude": 32.5343, "longitude": -124.4096},
+                "high": {"latitude": 42.0095, "longitude": -114.1312},
+            }
+        },
+        "languageCode": "en",
+        "sessionToken": secrets.token_urlsafe(18),
+    }
+    try:
+        async with httpx.AsyncClient(timeout=8) as client:
+            response = await client.post(
+                "https://places.googleapis.com/v1/places:autocomplete",
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Goog-Api-Key": GOOGLE_PLACES_API_KEY,
+                    "X-Goog-FieldMask": (
+                        "suggestions.placePrediction.placeId,"
+                        "suggestions.placePrediction.text.text,"
+                        "suggestions.placePrediction.structuredFormat.mainText.text,"
+                        "suggestions.placePrediction.structuredFormat.secondaryText.text"
+                    ),
+                },
+                json=body,
+            )
+        if response.status_code >= 300:
+            logger.warning("Google Places autocomplete failed (%s)", response.status_code)
+            return {"configured": True, "locations": local, "suggestions": []}
+        data = response.json()
+    except Exception as exc:
+        logger.warning("Google Places autocomplete failed (%s)", type(exc).__name__)
+        return {"configured": True, "locations": local, "suggestions": []}
+
+    suggestions = []
+    for item in data.get("suggestions") or []:
+        place = item.get("placePrediction") or {}
+        place_id = str(place.get("placeId") or "").strip()
+        description = str((place.get("text") or {}).get("text") or "").strip()
+        if place_id and description:
+            suggestions.append({"placeId": place_id, "description": description})
+    return {"configured": True, "locations": local, "suggestions": suggestions[:5]}
+
+
+def verify_california_google_place(place_id: str) -> dict:
+    """Resolve a Place ID and verify it belongs to California; retain no Google content."""
+    place_id = str(place_id or "").strip()
+    if not GOOGLE_PLACES_API_KEY:
+        raise HTTPException(503, "La búsqueda de direcciones de California aún no está configurada.")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{10,256}", place_id):
+        raise HTTPException(422, "La ubicación seleccionada no es válida.")
+
+    try:
+        response = httpx.get(
+            f"https://places.googleapis.com/v1/places/{quote(place_id, safe='')}",
+            headers={
+                "X-Goog-Api-Key": GOOGLE_PLACES_API_KEY,
+                "X-Goog-FieldMask": "id,displayName,formattedAddress,addressComponents,location",
+            },
+            timeout=8,
+        )
+        if response.status_code >= 300:
+            raise HTTPException(502, "Google no pudo verificar la dirección seleccionada.")
+        details = response.json()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("Google Places details failed (%s)", type(exc).__name__)
+        raise HTTPException(502, "No pudimos verificar la dirección seleccionada.") from exc
+
+    components = details.get("addressComponents") or []
+    component_by_type = {}
+    for component in components:
+        for component_type in component.get("types") or []:
+            component_by_type[component_type] = component
+    country = component_by_type.get("country") or {}
+    state = component_by_type.get("administrative_area_level_1") or {}
+    if country.get("shortText") != "US" or state.get("shortText") != "CA":
+        raise HTTPException(422, "Solo se aceptan ubicaciones dentro de California, Estados Unidos.")
+
+    coordinates = details.get("location") or {}
+    latitude = float(coordinates.get("latitude") or 0)
+    longitude = float(coordinates.get("longitude") or 0)
+    if not (32.50 <= latitude <= 42.02 and -124.50 <= longitude <= -114.10):
+        raise HTTPException(422, "La dirección no se encuentra dentro de California.")
+
+    city = ""
+    for candidate_type in ("locality", "postal_town", "sublocality", "administrative_area_level_2"):
+        candidate = component_by_type.get(candidate_type) or {}
+        city = str(candidate.get("longText") or candidate.get("shortText") or "").strip()
+        if city:
+            break
+
+    # Names, formatted addresses and components are returned only for this
+    # short-lived selection UI. They are never persisted in the database.
+    return {
+        "id": f"google:{place_id}",
+        "placeId": place_id,
+        "name": str((details.get("displayName") or {}).get("text") or "").strip(),
+        "city": city,
+        "region": "California",
+        "countryCode": "US",
+        "address": str(details.get("formattedAddress") or "").strip(),
+        "timezone": "America/Los_Angeles",
+        "active": True,
+    }
+
+
+@app.post("/api/v1/locations/resolve")
+def resolve_california_location(payload: LocationResolvePayload):
+    return verify_california_google_place(payload.place_id)
+
+
 
 
 @app.get("/api/v1/admin/locations")
@@ -3877,20 +4404,47 @@ def create_reservation(
             "Return date must be after pickup date",
         )
 
-    if payload.pickup_location_id is not None:
+    if payload.pickup_location_id is not None and payload.pickup_place_id:
+        raise HTTPException(422, "Choose one pickup location source.")
+    if payload.return_location_id is not None and payload.return_place_id:
+        raise HTTPException(422, "Choose one return location source.")
+
+    pickup_location_id = payload.pickup_location_id
+    pickup_place_id = payload.pickup_place_id
+    return_location_id = payload.return_location_id
+    return_place_id = payload.return_place_id
+
+    if pickup_location_id is None and not pickup_place_id:
+        raise HTTPException(422, "Choose a pickup location in California.")
+    if return_location_id is None and not return_place_id:
+        return_location_id = pickup_location_id
+        return_place_id = pickup_place_id
+
+    if pickup_location_id is not None:
         pickup_location = s.query(Location).filter(
-            Location.id == payload.pickup_location_id,
+            Location.id == pickup_location_id,
             Location.active.is_(True),
+            Location.country_code == "US",
+            Location.state_region == "California",
         ).first()
         if not pickup_location:
-            raise HTTPException(422, "Pickup location is not available")
-    if payload.return_location_id is not None:
+            raise HTTPException(422, "Pickup location is not available in California.")
+    if return_location_id is not None:
         return_location = s.query(Location).filter(
-            Location.id == payload.return_location_id,
+            Location.id == return_location_id,
             Location.active.is_(True),
+            Location.country_code == "US",
+            Location.state_region == "California",
         ).first()
         if not return_location:
-            raise HTTPException(422, "Return location is not available")
+            raise HTTPException(422, "Return location is not available in California.")
+
+    # Revalidate Google Place IDs at booking time. Only the IDs are saved;
+    # names and formatted addresses returned by Google remain transient.
+    if pickup_place_id:
+        verify_california_google_place(pickup_place_id)
+    if return_place_id:
+        verify_california_google_place(return_place_id)
 
     # Lock the selected vehicle row until this booking transaction commits.
     # This serializes competing reservations for the same vehicle on MySQL/TiDB.
@@ -3976,8 +4530,10 @@ def create_reservation(
         public_id=f"RS-{uuid.uuid4().hex[:10].upper()}",
         customer_id=c.id,
         vehicle_id=vehicle.id,
-        pickup_location_id=payload.pickup_location_id,
-        return_location_id=payload.return_location_id or payload.pickup_location_id,
+        pickup_location_id=pickup_location_id,
+        return_location_id=return_location_id,
+        pickup_place_id=pickup_place_id,
+        return_place_id=return_place_id,
         pickup_at=payload.pickup_at,
         return_at=payload.return_at,
         status="PENDING",
@@ -4556,15 +5112,21 @@ def identity_status(
 
     can_start = bool(PERSONA_API_KEY and PERSONA_TEMPLATE_ID)
     approval_sync_configured = bool(PERSONA_WEBHOOK_SECRET)
+    missing_configuration = [
+        name for name, value in (
+            ("PERSONA_API_KEY", PERSONA_API_KEY),
+            ("PERSONA_INQUIRY_TEMPLATE_ID", PERSONA_TEMPLATE_ID),
+            ("PERSONA_WEBHOOK_SECRET", PERSONA_WEBHOOK_SECRET),
+        ) if not value
+    ]
     return {
         "status": u.identity_status,
         "provider": u.identity_provider,
         "inquiryId": u.identity_inquiry_id,
-        # A hosted session can start with the API key + inquiry template.
-        # Signed webhook delivery is separately required for automatic approval.
         "configured": can_start,
         "canStart": can_start,
         "approvalSyncConfigured": approval_sync_configured,
+        "missingConfiguration": missing_configuration,
     }
 
 
@@ -4777,55 +5339,45 @@ async def persona_webhook(
         raw.decode()
     )
 
-    event = payload.get(
-        "data"
-    ) or {}
+    event = payload.get("data") or {}
+    attrs = event.get("attributes") or {}
+    name = attrs.get("name", "")
 
-    attrs = event.get(
-        "attributes"
-    ) or {}
+    # The top-level event ID is evt_...; the nested Inquiry identifier is inq_....
+    inquiry_id = persona_inquiry_id_from_event(event)
+    event_id = str(event.get("id") or "").strip()
 
-    name = attrs.get(
-        "name",
-        "",
-    )
-
-    inquiry_id = (
-        event.get("id")
-        or (
-            (
-                attrs.get("payload")
-                or {}
-            )
-            .get("data")
-            or {}
-        ).get("id")
-    )
+    admin_notice = None
+    customer_notice = None
 
     # Completing submission is not the same as passing identity review.
     mapping = PERSONA_IDENTITY_EVENT_STATUS
 
-    if (
-        inquiry_id
-        and name in mapping
-    ):
-        u = (
-            s.query(User)
-            .filter_by(
-                identity_inquiry_id=inquiry_id
-            )
-            .first()
-        )
+    if name not in mapping:
+        return {"ok": True, "ignored": True}
+    if not inquiry_id:
+        raise HTTPException(422, "Persona event did not contain an Inquiry ID.")
 
-        if u:
+    u = s.query(User).filter_by(identity_inquiry_id=inquiry_id).first()
+    if not u:
+        raise HTTPException(404, "Persona Inquiry is not linked to a customer.")
+
+    if event_id.startswith("evt_"):
+        if s.get(PersonaWebhookReceipt, event_id):
+            return {"ok": True, "duplicate": True}
+        s.add(PersonaWebhookReceipt(event_id=event_id, received_at=now()))
+
+    if u:
+            previous_status = u.identity_status
+            next_status = mapping[name]
             # An out-of-order "completed" delivery must never undo an approval.
-            if u.identity_status != "verified" or mapping[name] == "verified":
-                u.identity_status = mapping[name]
+            if previous_status != "verified" or next_status == "verified":
+                u.identity_status = next_status
             customer = s.query(Customer).filter_by(user_id=u.id).first()
             consent = s.query(UserConsent).filter_by(user_id=u.id).first()
             if (
                 customer
-                and mapping[name] == "verified"
+                and next_status == "verified"
                 and u.name.strip()
                 and u.phone.strip()
                 and consent
@@ -4834,7 +5386,51 @@ async def persona_webhook(
             ):
                 customer.status = "ACTIVE"
 
+            # Notify on submission even though its state remains pending, and on
+            # every genuine decision change. The event receipt prevents retries.
+            should_notify = name == "inquiry.completed" or previous_status != next_status
+            if should_notify:
+                if name == "inquiry.completed":
+                    admin_notice = (
+                        "Documentos recibidos para revisión",
+                        f"{u.name or 'Un cliente'} completó la captura de identidad y licencia. Revisa el resultado en Persona.",
+                    )
+                    customer_notice = (
+                        "Documentos enviados",
+                        "Recibimos tu captura. Tu identidad está pendiente de revisión; te avisaremos cuando haya un resultado.",
+                    )
+                elif next_status == "verified":
+                    admin_notice = ("Identidad aprobada", f"La identidad de {u.name or 'un cliente'} fue aprobada por Persona.")
+                    customer_notice = ("Identidad verificada", "Persona confirmó tu identidad. Ya puedes continuar con los requisitos de alquiler.")
+                elif next_status == "failed":
+                    admin_notice = ("Verificación no aprobada", f"Persona rechazó la verificación de {u.name or 'un cliente'}. Revisa el caso.")
+                    customer_notice = ("Verificación requiere atención", "No se pudo aprobar tu verificación. Entra a tu cuenta y sigue las indicaciones para volver a intentarlo.")
+                elif next_status == "review":
+                    admin_notice = ("Verificación en revisión manual", f"Persona marcó la verificación de {u.name or 'un cliente'} para revisión.")
+                    customer_notice = ("Verificación en revisión", "Tu documentación está en revisión manual. Te avisaremos cuando termine.")
+                else:
+                    admin_notice = ("Actualización de verificación", f"Persona actualizó el estado de identidad de {u.name or 'un cliente'}.")
+                    customer_notice = ("Actualización de identidad", "El estado de tu verificación se actualizó.")
+
+                notify_admins(
+                    s,
+                    "identity",
+                    admin_notice[0],
+                    admin_notice[1],
+                    "/panel",
+                )
+                notify_user(
+                    s,
+                    u.id,
+                    "identity",
+                    customer_notice[0],
+                    customer_notice[1],
+                    "/account?tab=identity",
+                )
+
     s.commit()
+    if admin_notice:
+        send_admin_notification_email(s, admin_notice[0], admin_notice[1], "/panel")
 
     return {
         "ok": True,

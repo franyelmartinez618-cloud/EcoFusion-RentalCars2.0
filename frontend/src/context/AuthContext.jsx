@@ -483,24 +483,59 @@ export function AuthProvider({ children }) {
         setAuthError("");
         explicitAuthFlowRef.current = true;
 
-        try {
-            const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        const saveRegistrationDraftDetails = () => {
             try {
                 sessionStorage.setItem("ecofusion-registration-name", name.trim());
                 sessionStorage.setItem("ecofusion-registration-email", email.trim());
             } catch { /* Best-effort cleanup when browser storage or the SDK is unavailable. */ }
-            // Firebase keeps this provisional identity only so it can verify
-            // ownership of the email. No FRANKEY User/Customer/profile is written
-            // until the user completes profile, phone verification and consent.
-            await sendEmailVerification(credential.user);
-            await signOut(auth);
-            return { needsVerification: true, registrationCreated: false };
+        };
+
+        try {
+            let firebaseAccount;
+            let resumed = false;
+            try {
+                const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+                firebaseAccount = credential.user;
+            } catch (creationError) {
+                if (creationError?.code !== "auth/email-already-in-use") throw creationError;
+
+                // Firebase may still hold a provisional identity after an earlier
+                // registration was cancelled. Sign in with the supplied password
+                // and resume that draft instead of reporting a false FRANKEY account.
+                const existing = await signInWithEmailAndPassword(auth, email.trim(), password);
+                firebaseAccount = existing.user;
+                resumed = true;
+            }
+
+            saveRegistrationDraftDetails();
+
+            if (!firebaseAccount.emailVerified) {
+                await sendEmailVerification(firebaseAccount);
+                await signOut(auth);
+                return {
+                    needsVerification: true,
+                    registrationCreated: !resumed,
+                    registrationResumed: resumed,
+                };
+            }
+
+            // This is a read-only check first. A completed customer account is
+            // routed to sign-in; a provisional Firebase identity becomes a draft.
+            const draft = await completeGoogleExchange(firebaseAccount, "register");
+            return {
+                registrationRequired: true,
+                registrationResumed: resumed,
+                user: draft,
+            };
         } catch (error) {
+            if (error?.code === "ACCOUNT_EXISTS") {
+                throw new Error("Esta cuenta ya completó su registro. Inicia sesión con este correo para entrar.", { cause: error });
+            }
             throw new Error(firebaseError(error, latestTranslations.current), { cause: error });
         } finally {
             explicitAuthFlowRef.current = false;
         }
-    }, []);
+    }, [completeGoogleExchange]);
 
     const loginGoogle = useCallback(async () => {
         ensureConfigured();

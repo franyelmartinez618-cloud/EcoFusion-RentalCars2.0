@@ -5,6 +5,9 @@ from pydantic import ValidationError
 from main import (
     AdminLoginPayload,
     AdminRecoveryPayload,
+    AdminRecoveryEmailStartPayload,
+    AdminRecoveryEmailCompletePayload,
+    admin_recovery_email_code_hash,
     ContactInquiryCreate,
     ContactInquiryStatusPatch,
     ReservationIn,
@@ -58,6 +61,45 @@ class AdminCredentialSecurityTests(unittest.TestCase):
                 recovery_code="R" * 40,
                 new_password="too-short",
             )
+
+    def test_admin_recovery_email_code_is_bound_to_user_and_salt(self):
+        first = admin_recovery_email_code_hash(21, "11" * 16, "123456")
+        same = admin_recovery_email_code_hash(21, "11" * 16, "123456")
+        other_user = admin_recovery_email_code_hash(22, "11" * 16, "123456")
+        other_salt = admin_recovery_email_code_hash(21, "22" * 16, "123456")
+        wrong_code = admin_recovery_email_code_hash(21, "11" * 16, "654321")
+        self.assertEqual(first, same)
+        self.assertNotEqual(first, other_user)
+        self.assertNotEqual(first, other_salt)
+        self.assertNotEqual(first, wrong_code)
+
+    def test_admin_email_recovery_payloads_require_an_email_and_six_digit_code(self):
+        valid = AdminRecoveryEmailStartPayload(username="operator", recovery_code="R" * 40, email="admin@example.com")
+        self.assertEqual(valid.email, "admin@example.com")
+        with self.assertRaises(ValidationError):
+            AdminRecoveryEmailStartPayload(username="operator", recovery_code="short", email="not-an-email")
+        with self.assertRaises(ValidationError):
+            AdminRecoveryEmailCompletePayload(username="operator", code="123", new_password="This-is-a-strong-password!")
+        with self.assertRaises(ValidationError):
+            AdminRecoveryEmailCompletePayload(username="operator", code="123456", new_password="short")
+
+    def test_reservation_accepts_google_place_ids_but_rejects_prefixed_or_unsafe_values(self):
+        valid = ReservationIn(
+            vehicle_id=1,
+            pickup_at="2026-12-10T10:00:00",
+            return_at="2026-12-12T10:00:00",
+            pickup_place_id="ChIJ12345678901234567890",
+            return_place_id="ChIJabcdefghij1234567890",
+        )
+        self.assertEqual(valid.pickup_place_id, "ChIJ12345678901234567890")
+        with self.assertRaises(ValidationError):
+            ReservationIn(
+                vehicle_id=1,
+                pickup_at="2026-12-10T10:00:00",
+                return_at="2026-12-12T10:00:00",
+                pickup_place_id="google:ChIJ1234567890",
+            )
+
 
     def test_square_checkout_idempotency_is_stable_per_attempt(self):
         first = square_checkout_idempotency_key("RS-ABC123", 1)

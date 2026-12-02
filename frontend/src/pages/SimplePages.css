@@ -253,3 +253,10 @@ html[data-theme="dark"] .admin-login-logo-dark { display: block; }
  .page-shell--signin .auth-provider-grid,.page-shell--register .auth-provider-grid{grid-template-columns:1fr 1fr}
  .page-shell--signin .auth-modern-card,.page-shell--register .auth-modern-card{padding:17px 14px}
 }
+
+
+.admin-recovery-hint{display:block;color:var(--color-text-secondary);font-size:10px;font-weight:500;line-height:1.5}
+.admin-recovery-destination{padding:12px;border:1px solid var(--color-border);border-radius:10px;background:var(--color-surface);color:var(--color-text-secondary);font-size:12px;line-height:1.55}
+.admin-recovery-destination strong{color:var(--color-text)}
+.admin-recovery-back{background:transparent!important;border:1px solid var(--color-border)!important;color:var(--color-text-secondary)!important}
+.admin-recovery-notice{padding:12px;border-radius:10px;background:var(--color-primary-light);color:var(--color-text);font-size:12px;line-height:1.5}

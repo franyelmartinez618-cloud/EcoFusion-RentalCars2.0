@@ -4,14 +4,15 @@ import { useApp } from "../../context/AppContext";
 import { useAppData } from "../../context/AppDataContext";
 import { useAuth } from "../../context/AuthContext";
 import { apiClient } from "../../services/api";
-import NotificationBell from "../../components/NotificationBell/NotificationBell";
+import DevicePushPrompt from "../../components/DevicePushPrompt/DevicePushPrompt";
+import NotificationInbox from "../../components/NotificationInbox/NotificationInbox";
 import "./Admin.css";
 
 const PUBLIC_SITE_URL = "https://frankey-rentalscars.frankeyrcs.workers.dev/";
 
 const moduleDefs = [
     ["overview", "◫"], ["vehicles", "▣"], ["reservations", "□"], ["payments", "$"],
-    ["reviews", "★"], ["content", "▤"], ["support", "?"], ["maintenance", "⚙"],
+    ["reviews", "★"], ["content", "▤"], ["support", "?"], ["maintenance", "⚙"], ["notifications", "◉"],
 ];
 
 const collectionFields = {
@@ -357,19 +358,19 @@ function Admin() {
     return <div className="admin-app">
         <aside className="admin-sidebar">
             <div className="admin-brand" aria-label="Frankey RentalsCars — Panel administrativo"><img className="admin-brand__mark-image" src="/frankey-logo-mark.webp" alt="" aria-hidden="true" /><span className="admin-brand__label">Panel administrativo</span></div>
-            <nav>{moduleDefs.map(([key, icon]) => <button key={key} className={active === key ? "is-active" : ""} type="button" onClick={() => setActive(key)}><span>{icon}</span>{titles[key]}</button>)}</nav>
+            <nav>{moduleDefs.map(([key, icon]) => <button key={key} className={active === key ? "is-active" : ""} type="button" onClick={() => setActive(key)}><span>{icon}</span>{titles[key] || (key === "notifications" ? (language === "es" ? "Notificaciones" : "Notifications") : key)}</button>)}</nav>
             <a className="admin-back" href={PUBLIC_SITE_URL}>← {t.common.backToWebsite}</a>
         </aside>
         <main className="admin-main">
             <header className="admin-topbar">
-                <div><span>ADMIN / {String(titles[active] || active).toUpperCase()}</span><h1>{titles[active] || active}</h1></div>
+                <div><span>ADMIN / {String(titles[active] || (active === "notifications" ? (language === "es" ? "Notificaciones" : "Notifications") : active)).toUpperCase()}</span><h1>{titles[active] || (active === "notifications" ? (language === "es" ? "Notificaciones" : "Notifications") : active)}</h1></div>
                 <div className="admin-topbar__actions">
                     <span className="admin-status"><i /> {serverReady ? (language === "es" ? "Conectado" : "Connected") : (language === "es" ? "Conexión pendiente" : "Connecting")}</span>
                     <div className="admin-controls" aria-label={t.admin.console + " controls"}>
                         <button type="button" className="admin-control" onClick={toggleLanguage} aria-label={t.common.changeLanguage || "Change language"}><span className="admin-control__label">{t.admin.language}</span><strong>{language.toUpperCase()}</strong></button>
                         <button type="button" className="admin-control admin-control--theme" onClick={toggleTheme} aria-label={t.common.changeTheme || "Change theme"}><span className="admin-control__icon">{theme === "light" ? "☾" : "☀"}</span><span>{theme === "light" ? t.admin.dark : t.admin.light}</span></button>
                     </div>
-                    <NotificationBell language={language} compact pushAdmin />
+                    <DevicePushPrompt language={language} compact />
                     <button type="button" className="admin-control admin-refresh-control" onClick={() => refreshRemote()} title={language === "es" ? "Actualizar datos" : "Refresh data"}>↻</button>
                     <span className="admin-user">{user?.email}</span>
                     <button type="button" className="admin-logout" onClick={async () => { await logout(); window.location.href = (window.__ECOFUSION_ADMIN_STANDALONE__ === true || window.__FRANKEY_ADMIN_STANDALONE__ === true) ? "/" : (window.__ECOFUSION_ADMIN_BASE__ || "/admin/login"); }}>{t.common.signOut}</button>
@@ -386,6 +387,7 @@ function Admin() {
                 {active === "vehicles" && <CRUDTable t={t} title={titles.vehicles} rows={collections.vehicles} type="vehicles" onAdd={() => openEditor("vehicles")} onEdit={(row) => openEditor("vehicles", row)} onDelete={(id) => remove("vehicles", id)} allowEdit allowDelete />}
                 {active === "reservations" && <CRUDTable t={t} title={titles.reservations} rows={collections.reservations} type="reservations" onEdit={(row) => openEditor("reservations", row)} allowEdit allowDelete={false} />}
                 {active === "payments" && <PaymentsManager t={t} rows={collections.payments} language={language} />}
+                {active === "notifications" && <><DevicePushPrompt language={language} /><NotificationInbox language={language} /></>}
 
                 {active === "reviews" && <section className="admin-panel"><div className="admin-panel__header"><div><span className="admin-kicker">{language === "es" ? "OPINIONES DE CLIENTES" : "CUSTOMER REVIEWS"}</span><h2>{language === "es" ? "Revisión antes de publicar" : "Moderate before publishing"}</h2><p>{language === "es" ? "Las valoraciones pendientes no aparecen en la web hasta que las publiques." : "Pending reviews stay private until you publish them."}</p></div></div><CRUDTable t={t} title={titles.reviews} rows={collections.reviews} type="reviews" onEdit={(row) => openEditor("reviews", row)} allowEdit allowDelete={false}/></section>}
                 {active === "support" && <section><p className="admin-notice">{language === "es" ? "Los mensajes enviados desde Contacto aparecen aquí para seguimiento. Actualiza su estado cuando los atiendas." : "Messages sent from Contact appear here for follow-up. Update the status as you handle them."}</p><CRUDTable t={t} title={titles.support} rows={collections.support} type="support" onEdit={(row) => openEditor("support", row)} allowEdit allowDelete={false}/></section>}

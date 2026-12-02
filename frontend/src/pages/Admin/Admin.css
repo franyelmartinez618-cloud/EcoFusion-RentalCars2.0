@@ -418,3 +418,179 @@ html[data-theme="dark"] .admin-control--theme{color:var(--color-primary)!importa
     .admin-brand > .admin-brand__mark-image{flex-basis:44px;width:44px!important;height:44px!important}
     .admin-brand > .admin-brand__label{font-size:12px}
 }
+
+
+/* Final admin brand + accessible neutral palette. Reset the legacy span-as-icon rule. */
+.admin-brand{
+    display:flex!important;
+    align-items:center!important;
+    justify-content:flex-start!important;
+    gap:12px!important;
+    width:100%!important;
+    min-width:0!important;
+    padding:8px 8px 20px!important;
+}
+.admin-brand > .admin-brand__mark-image{
+    display:block!important;
+    flex:0 0 48px!important;
+    width:48px!important;
+    height:48px!important;
+    min-width:48px!important;
+    max-width:48px!important;
+    max-height:48px!important;
+    margin:0!important;
+    padding:0!important;
+    border:0!important;
+    border-radius:0!important;
+    background:transparent!important;
+    box-shadow:none!important;
+    object-fit:contain!important;
+}
+.admin-brand > .admin-brand__label{
+    display:block!important;
+    width:auto!important;
+    height:auto!important;
+    min-width:0!important;
+    max-width:none!important;
+    flex:1 1 auto!important;
+    padding:0!important;
+    border:0!important;
+    border-radius:0!important;
+    background:transparent!important;
+    box-shadow:none!important;
+    color:var(--color-text)!important;
+    font-family:inherit!important;
+    font-size:13px!important;
+    font-weight:850!important;
+    line-height:1.35!important;
+    letter-spacing:0!important;
+    text-align:left!important;
+    text-transform:none!important;
+    white-space:normal!important;
+    overflow-wrap:anywhere;
+}
+.admin-brand > span.admin-brand__label{
+    place-items:initial!important;
+}
+.admin-sidebar .admin-brand > .admin-brand__label{color:var(--color-text)!important}
+
+.admin-app{
+    --color-primary:#356da8;
+    --color-accent:#537f9f;
+    --color-primary-dark:#244f7c;
+    --color-primary-light:#e9f1f8;
+    --color-neon-green:#3c79ae;
+    --color-neon-purple:#537f9f;
+    --color-background:#f2f5f8;
+    --color-surface:#ffffff;
+    --color-card:#ffffff;
+    --color-input:#ffffff;
+    --color-chip:#eaf0f5;
+    --color-media:#e9eef3;
+    --color-text:#1b2a3a;
+    --color-text-secondary:#526579;
+    --color-border:#d2dce6;
+    color:var(--color-text)!important;
+}
+.admin-app .admin-topbar,
+.admin-app .admin-sidebar,
+.admin-app .admin-content,
+.admin-app .admin-panel,
+.admin-app .admin-stat,
+.admin-app .admin-modal{
+    color:var(--color-text);
+}
+.admin-app .admin-kicker,
+.admin-app .admin-topbar>div:first-child>span,
+.admin-app .admin-stat small,
+.admin-app .admin-search,
+.admin-app .db-meta strong,
+.admin-app .admin-controls strong,
+.admin-app .admin-control--theme,
+.admin-app .admin-control--theme .admin-control__icon{
+    color:var(--color-primary)!important;
+    text-shadow:none!important;
+}
+.admin-app .admin-sidebar nav button,
+.admin-app .admin-back,
+.admin-app .admin-panel__header p,
+.admin-app .admin-stat span,
+.admin-app .admin-toolbar>span{
+    color:var(--color-text-secondary);
+}
+.admin-app .admin-sidebar nav button:hover,
+.admin-app .admin-sidebar nav button.is-active{
+    background:#e7eef5;
+    border-color:#c6d6e5;
+    color:#172b40;
+}
+.admin-app .admin-sidebar nav button.is-active span{color:#356da8!important}
+.admin-app .admin-button--primary{color:#fff!important;background:#356da8!important;border-color:#356da8!important}
+.admin-app .admin-control--theme:hover{box-shadow:none!important}
+
+html[data-theme="dark"] .admin-app{
+    --color-primary:#9bbfe4;
+    --color-accent:#91adbf;
+    --color-primary-dark:#436b91;
+    --color-primary-light:#263d53;
+    --color-neon-green:#9bbfe4;
+    --color-neon-purple:#91adbf;
+    --color-background:#0e1824;
+    --color-surface:#142231;
+    --color-card:#1a2a3a;
+    --color-input:#132232;
+    --color-chip:#263a4f;
+    --color-media:#132131;
+    --color-text:#edf3f9;
+    --color-text-secondary:#c0ccda;
+    --color-border:#3a4d61;
+    background:
+        radial-gradient(circle at 12% 5%,rgba(93,139,184,.12),transparent 25%),
+        radial-gradient(circle at 88% 12%,rgba(113,145,164,.10),transparent 25%),
+        var(--color-background)!important;
+    color:var(--color-text)!important;
+}
+html[data-theme="dark"] .admin-app .admin-sidebar{
+    background:linear-gradient(180deg,#142334,#192b3c)!important;
+    border-right-color:#3a4d61!important;
+}
+html[data-theme="dark"] .admin-app .admin-sidebar nav button{
+    color:#c7d3e0!important;
+}
+html[data-theme="dark"] .admin-app .admin-sidebar nav button:hover,
+html[data-theme="dark"] .admin-app .admin-sidebar nav button.is-active{
+    background:#2b4055!important;
+    border-color:#465f78!important;
+    color:#f4f7fb!important;
+}
+html[data-theme="dark"] .admin-app .admin-sidebar nav button.is-active span{color:#bad2e9!important}
+html[data-theme="dark"] .admin-app .admin-kicker,
+html[data-theme="dark"] .admin-app .admin-topbar>div:first-child>span,
+html[data-theme="dark"] .admin-app .admin-stat small,
+html[data-theme="dark"] .admin-app .admin-search,
+html[data-theme="dark"] .admin-app .db-meta strong,
+html[data-theme="dark"] .admin-app .admin-controls strong,
+html[data-theme="dark"] .admin-app .admin-control--theme,
+html[data-theme="dark"] .admin-app .admin-control--theme .admin-control__icon{
+    color:#b9d2ea!important;
+    text-shadow:none!important;
+}
+html[data-theme="dark"] .admin-app .admin-control--theme:hover{box-shadow:none!important}
+html[data-theme="dark"] .admin-app .admin-button--primary{
+    background:#456e95!important;
+    border-color:#678caf!important;
+    color:#fff!important;
+}
+@media(max-width:860px){
+    .admin-brand{gap:10px!important;padding-bottom:14px!important}
+    .admin-brand > .admin-brand__mark-image{flex-basis:44px!important;width:44px!important;height:44px!important;min-width:44px!important}
+    .admin-brand > .admin-brand__label{font-size:12px!important}
+}
+
+.admin-brand{gap:8px!important}
+.admin-brand > .admin-brand__mark-image{flex-basis:40px!important;width:40px!important;height:40px!important;min-width:40px!important;max-width:40px!important}
+.admin-brand > .admin-brand__label{font-size:12px!important;line-height:1.25!important;max-width:100px!important}
+@media(max-width:860px){
+    .admin-brand > .admin-brand__mark-image{flex-basis:38px!important;width:38px!important;height:38px!important;min-width:38px!important}
+    .admin-brand > .admin-brand__label{font-size:11px!important}
+}

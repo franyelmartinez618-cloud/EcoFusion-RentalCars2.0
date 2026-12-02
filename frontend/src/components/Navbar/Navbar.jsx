@@ -136,13 +136,13 @@ export default function Navbar() {
                                 <Link to="/account?tab=reservations" onClick={closeMenu}>{t.accountPage.reservations}</Link>
                                 <Link to="/account?tab=payments" onClick={closeMenu}>{t.accountPage.payments}</Link>
                                 <Link to="/account?tab=identity" onClick={closeMenu}>{t.identity.title}</Link>
+                                <Link to="/account?tab=notifications" onClick={closeMenu}>{language === "es" ? "Notificaciones" : "Notifications"}</Link>
                             </div>
                             {onboarding && <Link to="/complete-account" className="navbar__mobile-account" onClick={closeMenu}><span>{t.nav.completeRegistration}</span><span aria-hidden="true">→</span></Link>}
                             <button type="button" className="navbar__mobile-logout" onClick={handleLogout}>{t.common.signOut}<span aria-hidden="true">↗</span></button>
                         </>
                     )}
 
-                    {user?.role === "client" && <div className="navbar__mobile-notifications"><NotificationBell language={language} /></div>}
                     <div className="navbar__mobile-controls">
                         <button type="button" className="navbar__control" onClick={toggleLanguage}>{language === "en" ? "ES" : "EN"}</button>
                         <button type="button" className="navbar__control navbar__theme" onClick={toggleTheme} aria-label={t.common.changeTheme}>{theme === "light" ? "☾" : "☀"}</button>
@@ -198,6 +198,7 @@ export default function Navbar() {
                                                 <Link to="/account?tab=reservations" role="menuitem" onClick={closeAccountMenu}>{t.accountPage.reservations}</Link>
                                                 <Link to="/account?tab=payments" role="menuitem" onClick={closeAccountMenu}>{t.accountPage.payments}</Link>
                                                 <Link to="/account?tab=identity" role="menuitem" onClick={closeAccountMenu}>{t.identity.title}</Link>
+                                                <Link to="/account?tab=notifications" role="menuitem" onClick={closeAccountMenu}>{language === "es" ? "Notificaciones" : "Notifications"}</Link>
                                                 {onboarding && <Link to="/complete-account" role="menuitem" onClick={closeAccountMenu}>{t.nav.completeRegistration}</Link>}
                                             </div>
                                             <button type="button" className="navbar__account-dropdown-logout" role="menuitem" onClick={handleLogout}>{t.common.signOut}<span aria-hidden="true">↗</span></button>

@@ -7,6 +7,7 @@ from main import (
     ensure_contact_verification_columns,
     ensure_reservation_location_columns,
     persona_one_time_link,
+    persona_inquiry_id_from_event,
 )
 
 
@@ -52,6 +53,8 @@ class ProductionMigrationTests(unittest.TestCase):
             columns = {item["name"] for item in inspect(engine).get_columns("reservations")}
             self.assertIn("pickup_location_id", columns)
             self.assertIn("return_location_id", columns)
+            self.assertIn("pickup_place_id", columns)
+            self.assertIn("return_place_id", columns)
             indexes = {
                 tuple(item.get("column_names") or [])
                 for item in inspect(engine).get_indexes("reservations")
@@ -82,6 +85,26 @@ class ProductionMigrationTests(unittest.TestCase):
             "",
         )
         self.assertEqual(persona_one_time_link({}), "")
+
+    def test_persona_webhook_extracts_inquiry_id_not_event_id(self):
+        event = {
+            "id": "evt_123456789",
+            "attributes": {
+                "name": "inquiry.approved",
+                "payload": {
+                    "data": {
+                        "id": "inq_987654321",
+                        "type": "inquiry",
+                    }
+                },
+            },
+        }
+        self.assertEqual(persona_inquiry_id_from_event(event), "inq_987654321")
+
+    def test_persona_webhook_never_treats_event_id_as_inquiry_id(self):
+        event = {"id": "evt_123456789", "attributes": {"name": "inquiry.completed"}}
+        self.assertEqual(persona_inquiry_id_from_event(event), "")
+
 
     def test_direct_api_paths_require_private_edge_header_except_health_and_signed_webhooks(self):
         self.assertTrue(api_requires_edge_key("/api/v1/auth/me"))

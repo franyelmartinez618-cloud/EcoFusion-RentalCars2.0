@@ -62,6 +62,9 @@ jobs:
           src/pages/Admin/Admin.jsx
           src/pages/Account/Account.jsx
           src/components/IdentityVerification.jsx
+          src/components/DevicePushPrompt/DevicePushPrompt.jsx
+          src/components/NotificationInbox/NotificationInbox.jsx
+          src/components/LocationAutocomplete/LocationAutocomplete.jsx
           src/components/NotificationBell/NotificationBell.jsx
           src/pages/About/About.jsx
           src/pages/Contact/Contact.jsx
@@ -76,6 +79,7 @@ jobs:
           worker/index.js
           worker/admin-index.js
           public/admin-push-sw.js
+          public/push-sw.js
       - name: Build production bundle
         working-directory: frontend
         run: npm run build

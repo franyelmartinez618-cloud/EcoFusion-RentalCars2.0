@@ -8,6 +8,7 @@ export default function IdentityVerification() {
   const [status, setStatus] = useState("not_started");
   const [canStart, setCanStart] = useState(false);
   const [approvalSyncConfigured, setApprovalSyncConfigured] = useState(false);
+  const [missingConfiguration, setMissingConfiguration] = useState([]);
   const [identityUrl, setIdentityUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -19,6 +20,7 @@ export default function IdentityVerification() {
       setStatus(data.status || "not_started");
       setCanStart(Boolean(data.canStart ?? data.configured));
       setApprovalSyncConfigured(Boolean(data.approvalSyncConfigured ?? data.webhookConfigured ?? data.configured));
+      setMissingConfiguration(Array.isArray(data.missingConfiguration) ? data.missingConfiguration : []);
     } catch (err) {
       setError(err.message || "No se pudo consultar la verificación de identidad.");
     }
@@ -89,16 +91,16 @@ export default function IdentityVerification() {
     {!canStart && !verified && (
       <p className="identity-setup-message" role="status">
         {es
-          ? "El proceso privado de verificación aún no está conectado. No adjuntes documentos aquí ni los envíes por correo."
-          : "The private verification process is not connected yet. Do not attach documents here or send them by email."}
+          ? `Persona aún no está conectado. Configuración pendiente: ${missingConfiguration.length ? missingConfiguration.join(", ") : "credenciales y plantilla del proveedor"}. No adjuntes documentos en esta página.`
+          : `Persona is not connected yet. Missing configuration: ${missingConfiguration.length ? missingConfiguration.join(", ") : "provider credentials and template"}. Do not attach documents here.`}
       </p>
     )}
 
     {canStart && !approvalSyncConfigured && !verified && (
       <p className="identity-setup-message identity-setup-message--warning" role="status">
         {es
-          ? "Puedes iniciar la captura segura. La aprobación solo se reflejará cuando el proveedor pueda enviar su resultado firmado al sistema."
-          : "You can start secure document capture. Approval will only appear after the provider can send its signed result to the system."}
+          ? "La captura segura puede iniciarse, pero falta configurar PERSONA_WEBHOOK_SECRET y su webhook. La aprobación no se reflejará hasta recibir el resultado firmado."
+          : "Secure capture can start, but PERSONA_WEBHOOK_SECRET and its webhook must be configured. Approval will not appear until the signed result arrives."}
       </p>
     )}
 
@@ -112,8 +114,8 @@ export default function IdentityVerification() {
     {identityUrl && <a className="text-link identity-reopen-link" href={identityUrl} target="_blank" rel="noreferrer">{es ? "Abrir verificación" : "Open verification"}</a>}
     <p className="identity-privacy">
       {es
-        ? "La política de alquiler exige mínimo 20 años y licencia vigente. Sube o captura tu identificación y licencia únicamente en el proceso seguro del proveedor."
-        : "Rental approval requires a minimum age of 20 and a valid driver’s license. Upload or capture your ID and license only in the provider’s secure process."}
+        ? "La política de alquiler exige mínimo 20 años y licencia vigente. El proceso de Persona podrá ofrecer cámara o galería según la plantilla habilitada. La revisión automática de brillo, nitidez y validez debe estar activada en el módulo de documentos de Persona."
+        : "Rental approval requires a minimum age of 20 and a valid driver’s license. Persona can offer camera or gallery access according to the enabled template. Automatic brightness, sharpness and document checks must be enabled in Persona’s document module."}
       {" "}{t.identity.privacy}
     </p>
   </section>;
