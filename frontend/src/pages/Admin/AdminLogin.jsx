@@ -172,7 +172,7 @@ export default function AdminLogin() {
                         <button type="submit" disabled={busy}>{busy ? "Verificando acceso…" : "Entrar al panel"}</button>
                     </form>
                 ) : (
-                    {!codeSent ? (
+                    !codeSent ? (
                         <form className="simple-form" onSubmit={startRecovery}>
                             <label>Usuario administrador
                                 <input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" minLength={3} maxLength={80} required />
@@ -203,7 +203,7 @@ export default function AdminLogin() {
                             <button type="submit" disabled={busy}>{busy ? "Verificando código…" : "Verificar y restablecer contraseña"}</button>
                             <button type="button" className="admin-recovery-back" onClick={() => { setCodeSent(false); setEmailCode(""); setError(""); setNotice(""); }} disabled={busy}>Usar otro correo o código</button>
                         </form>
-                    )}
+                    )
                 )}
 
                 {notice && <p className="admin-recovery-notice" role="status">{notice}</p>}
