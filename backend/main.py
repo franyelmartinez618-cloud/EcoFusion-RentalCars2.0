@@ -4902,7 +4902,13 @@ def update_admin_reservation_status(
     if customer:
         if target == "CONFIRMED":
             title = "Tu solicitud de alquiler fue aprobada"
-            message = f"Tu solicitud {reservation.public_id} fue aprobada. Ya puedes entrar a tu cuenta y continuar con el pago seguro."
+            payment_ready = bool(SQUARE_TOKEN and SQUARE_LOCATION_ID and SQUARE_WEBHOOK_KEY and SQUARE_WEBHOOK_URL)
+            payment_message = (
+                "Ya puedes entrar a tu cuenta y abrir el enlace de pago seguro."
+                if payment_ready
+                else "Te avisaremos cuando el enlace de pago seguro esté disponible."
+            )
+            message = f"Tu solicitud {reservation.public_id} fue aprobada. {payment_message}"
         elif target == "REJECTED":
             title = "Actualización de tu solicitud de alquiler"
             message = f"No pudimos aprobar la solicitud {reservation.public_id}. Motivo: {payload.reason.strip()}"
@@ -4919,18 +4925,8 @@ def update_admin_reservation_status(
         background_tasks.add_task(
             dispatch_customer_notification_email,
             customer.user_id,
-            (
-                "Tu solicitud de alquiler fue aprobada"
-                if target == "CONFIRMED"
-                else "Actualización de tu solicitud de alquiler"
-            ),
-            (
-                f"Tu solicitud {reservation.public_id} fue aprobada. Ya puedes entrar a tu cuenta y continuar con el pago seguro."
-                if target == "CONFIRMED"
-                else f"No pudimos aprobar la solicitud {reservation.public_id}. Motivo: {payload.reason.strip()}"
-                if target == "REJECTED"
-                else f"Tu solicitud {reservation.public_id} cambió de {previous_status} a {target}."
-            ),
+            title,
+            message,
             "/account?tab=reservations",
         )
     return {"ok": True, "id": reservation.public_id, "previousStatus": previous_status, "status": reservation.status}
