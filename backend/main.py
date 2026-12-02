@@ -5462,7 +5462,7 @@ def create_admin_maintenance(payload: MaintenanceCreate, request: Request, s: DB
         raise HTTPException(404, "Vehicle not found")
     reservation = s.query(Reservation.id).filter(
         Reservation.vehicle_id == vehicle.id,
-        Reservation.status.in_(["PENDING", "CONFIRMED", "ACTIVE"]),
+        Reservation.status.in_(["PENDING", "PENDING_REVIEW", "PENDING_PAYMENT", "CONFIRMED", "ACTIVE"]),
         Reservation.pickup_at < payload.end_at,
         Reservation.return_at > payload.start_at,
     ).first()
@@ -5498,7 +5498,7 @@ def update_admin_maintenance(maintenance_id: int, payload: MaintenanceStatusPatc
             raise HTTPException(404, "Vehicle not found")
         reservation = s.query(Reservation.id).filter(
             Reservation.vehicle_id == row.vehicle_id,
-            Reservation.status.in_(["PENDING", "CONFIRMED", "ACTIVE"]),
+            Reservation.status.in_(["PENDING", "PENDING_REVIEW", "PENDING_PAYMENT", "CONFIRMED", "ACTIVE"]),
             Reservation.pickup_at < row.end_at,
             Reservation.return_at > row.start_at,
         ).first()
