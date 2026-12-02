@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useApp } from "../../context/AppContext";
 import { useAuth } from "../../context/AuthContext";
 import { navigate, Link, useLocation } from "../../utils/router";
+import NotificationBell from "../NotificationBell/NotificationBell";
 import "./Navbar.css";
 
 function Avatar({ user, mobile = false }) {
@@ -72,7 +73,7 @@ export default function Navbar() {
             <div className="container navbar__container">
                 <Link to="/" className="navbar__brand" onClick={closeMenu} aria-label="Frankey RentalsCars">
                     <img
-                        src="/frankey-rentalscars-logo.svg?v=7"
+                        src="/frankey-corporate-logo.webp?v=1"
                         alt="Frankey RentalsCars"
                         className="navbar__logo-image navbar__logo-image--full"
                         width={900}
@@ -95,24 +96,17 @@ export default function Navbar() {
                             <Link to="/sign-in" className={path === "/sign-in" ? "is-active" : ""} onClick={closeMenu}>{t.nav.signIn}</Link>
                             <Link to="/register" className={path === "/register" ? "is-active" : ""} onClick={closeMenu}>{t.nav.register}</Link>
                         </>
-                    ) : onboarding ? (
-                        <>
-                            {onSetupPage && (
-                                <Link to="/complete-account" className="navbar__mobile-account is-active" onClick={closeMenu}>
-                                    <span>{t.nav.completeRegistration}</span><span aria-hidden="true">→</span>
-                                </Link>
-                            )}
-                            <button type="button" className="navbar__mobile-logout" onClick={handleLogout}>{t.common.signOut}<span aria-hidden="true">↗</span></button>
-                        </>
                     ) : (
                         <>
                             <Link to="/account" className={`navbar__mobile-account ${path === "/account" ? "is-active" : ""}`} onClick={closeMenu}>
                                 <Avatar user={avatarUser} mobile /><span>{t.nav.myAccount}</span><span aria-hidden="true">→</span>
                             </Link>
+                            {onboarding && <Link to="/complete-account" className="navbar__mobile-account" onClick={closeMenu}><span>{t.nav.completeRegistration}</span><span aria-hidden="true">→</span></Link>}
                             <button type="button" className="navbar__mobile-logout" onClick={handleLogout}>{t.common.signOut}<span aria-hidden="true">↗</span></button>
                         </>
                     )}
 
+                    {user?.role === "client" && <div className="navbar__mobile-notifications"><NotificationBell language={language} /></div>}
                     <div className="navbar__mobile-controls">
                         <button type="button" className="navbar__control" onClick={toggleLanguage}>{language === "en" ? "ES" : "EN"}</button>
                         <button type="button" className="navbar__control navbar__theme" onClick={toggleTheme} aria-label={t.common.changeTheme}>{theme === "light" ? "☾" : "☀"}</button>
@@ -121,7 +115,7 @@ export default function Navbar() {
 
                 <div className="navbar__actions">
                     <div className="navbar__actions-cluster">
-                        {onboarding && onSetupPage && (
+                        {onboarding && (
                             <Link to="/complete-account" className={`navbar__book is-active`} onClick={closeMenu}>
                                 <span className="navbar__book-label">{t.nav.completeRegistration}</span>
                                 <span aria-hidden="true">→</span>
@@ -140,16 +134,15 @@ export default function Navbar() {
                                     <Link to="/sign-in" className={path === "/sign-in" ? "is-active" : ""} onClick={closeMenu}>{t.nav.signIn}</Link>
                                     <Link to="/register" className={path === "/register" ? "is-active" : ""} onClick={closeMenu}>{t.nav.register}</Link>
                                 </div>
-                            ) : onboarding ? (
-                                <button type="button" className="navbar__signout-icon" onClick={handleLogout} aria-label={t.common.signOut}>↗</button>
                             ) : (
                                 <>
                                     <Link to="/account" className={`navbar__account-name ${path === "/account" ? "is-active" : ""}`} onClick={closeMenu}>
                                         <Avatar user={avatarUser} /><span>{user.name || t.nav.myAccount}</span>
                                     </Link>
+                                    {onboarding && <Link to="/complete-account" className="navbar__account-setup-link" onClick={closeMenu}>{t.nav.completeRegistration}</Link>}
                                     <button type="button" className="navbar__signout-icon" onClick={handleLogout} aria-label={t.common.signOut}>↗</button>
                                 </>
-                            )}
+                            )}                            )}
                         </div>
                     </div>
 
