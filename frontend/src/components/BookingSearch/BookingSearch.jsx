@@ -10,7 +10,7 @@ function normalizeSearch(value) {
 }
 
 function formatLocation(location) {
-    return [location.name, location.city, location.region, location.countryCode].filter(Boolean).join(" · ");
+    return [location.city || location.name?.replace(/ service area$/i, ""), location.region || "California", location.countryCode || "US"].filter(Boolean).join(" · ");
 }
 
 function LocationCombobox({ id, label, locations, value, onChange, disabled, placeholder }) {
@@ -20,8 +20,8 @@ function LocationCombobox({ id, label, locations, value, onChange, disabled, pla
     const selected = locations.find((location) => String(location.id) === String(value));
     const filtered = useMemo(() => {
         const needle = normalizeSearch(query);
-        if (!needle) return locations.slice(0, 8);
-        return locations.filter((location) => normalizeSearch(formatLocation(location)).includes(needle)).slice(0, 8);
+        if (!needle) return locations.slice(0, 80);
+        return locations.filter((location) => normalizeSearch(formatLocation(location)).includes(needle)).slice(0, 80);
     }, [locations, query]);
 
     const inputValue = open || !selected ? query : formatLocation(selected);
@@ -97,7 +97,7 @@ function LocationCombobox({ id, label, locations, value, onChange, disabled, pla
                     key={location.id}
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => choose(location)}
-                >{formatLocation(location)}</button>) : <p role="status">Sin ubicaciones que coincidan</p>}
+                >{formatLocation(location)}</button>) : <p role="status">No encontramos ese sector de California</p>}
             </div>}
         </div>
     </div>;

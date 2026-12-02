@@ -60,7 +60,7 @@ function Contact() {
 
             <section className="contact-channel-section">
                 <div className="container">
-                    <div className="contact-channel-grid">
+                    <div className="contact-layout"><div className="contact-contact-column"><div className="contact-channel-grid">
                         {channels.map((channel) => (
                             <article className="contact-channel-card" key={channel.number}>
                                 <div className="contact-channel-card__details">
@@ -74,7 +74,7 @@ function Contact() {
                             </article>
                         ))}
                     </div>
-                    <p className="contact-channel-note">{savedCopy.contactPrivacy || copy.privacy}</p>
+                    <p className="contact-channel-note">{savedCopy.contactPrivacy || copy.privacy}</p></div>
 
                     <form className="contact-inquiry-form" onSubmit={async (event) => {
                         event.preventDefault();
@@ -98,7 +98,7 @@ function Contact() {
                         <label className="contact-inquiry-form__website" aria-hidden="true">Website<input tabIndex={-1} autoComplete="off" value={form.website} onChange={(event) => setForm({ ...form, website: event.target.value })} /></label>
                         <button type="submit" disabled={sending}>{sending ? (es ? "Enviando…" : "Sending…") : (es ? "Enviar consulta" : "Send inquiry")}</button>
                         {formState !== "idle" && <p role="status">{formState === "sent" ? (es ? "Recibimos tu consulta. Te contactaremos pronto." : "Your inquiry was received. We will be in touch soon.") : formState === "limited" ? (es ? "Espera un momento antes de volver a intentarlo." : "Please wait before trying again.") : (es ? "No pudimos enviar la consulta. Inténtalo de nuevo." : "We could not send the inquiry. Please try again.")}</p>}
-                    </form>
+                    </form></div>
                 </div>
             </section>
         </PageShell>

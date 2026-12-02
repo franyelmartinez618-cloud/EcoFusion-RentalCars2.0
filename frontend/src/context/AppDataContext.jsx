@@ -119,6 +119,9 @@ function normalizeRemoteVehicle(vehicle) {
         color: vehicle.color ?? metadata.color ?? "",
         year: vehicle.year ?? metadata.year ?? null,
         currency: vehicle.currency || "USD",
+        offerEnabled: Boolean(vehicle.offerEnabled ?? metadata.offer_enabled),
+        offerTitle: vehicle.offerTitle || metadata.offer_title || "",
+        offerDiscountPercent: Number(vehicle.offerDiscountPercent ?? metadata.offer_discount_percent ?? 0),
     };
 }
 

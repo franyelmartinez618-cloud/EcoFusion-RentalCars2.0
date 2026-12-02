@@ -111,7 +111,7 @@ TERMS_VERSION = os.getenv("TERMS_VERSION", "2026-09-16").strip() or "2026-09-16"
 
 MAX_BODY_BYTES = 1024 * 1024
 
-ADMIN_SESSION_TTL = max(900, min(SESSION_TTL, int(os.getenv("ADMIN_SESSION_TTL_SECONDS", "3600"))))
+ADMIN_SESSION_TTL = max(900, min(SESSION_TTL, int(os.getenv("ADMIN_SESSION_TTL_SECONDS", "900"))))
 ADMIN_BOOTSTRAP_TOKEN = os.getenv("ADMIN_BOOTSTRAP_TOKEN", "").strip()
 
 
@@ -867,6 +867,20 @@ class AuditLog(Base):
 
 # ============================================================
 
+class UserNotification(Base):
+    __tablename__ = "user_notifications"
+
+    id: Mapped[int] = mapped_column(DB_BIGINT, primary_key=True, autoincrement=True)
+    public_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    user_id: Mapped[int] = mapped_column(DB_BIGINT, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(40), default="general")
+    title: Mapped[str] = mapped_column(String(140))
+    message: Mapped[str] = mapped_column(String(500))
+    link: Mapped[str] = mapped_column(String(240), default="")
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
+
+
 class ContactInquiry(Base):
     __tablename__ = "contact_inquiries"
 
@@ -1453,6 +1467,53 @@ def audit(
     )
 
 
+def notify_user(s, user_id, kind, title, message, link=""):
+    """Queue an in-app notification in the same transaction as its event."""
+    s.add(UserNotification(
+        public_id=f"NTF-{uuid.uuid4().hex[:14].upper()}",
+        user_id=int(user_id),
+        kind=str(kind)[:40],
+        title=str(title).strip()[:140],
+        message=str(message).strip()[:500],
+        link=str(link or "")[:240],
+        is_read=False,
+        created_at=now(),
+    ))
+
+
+def notify_admins(s, kind, title, message, link=""):
+    admin_ids = (
+        s.query(User.id)
+        .join(AdminCredential, AdminCredential.user_id == User.id)
+        .filter(User.role == "admin", User.active.is_(True))
+        .all()
+    )
+    for (admin_id,) in admin_ids:
+        notify_user(s, admin_id, kind, title, message, link)
+
+
+_AUTH_IP_WINDOW_SECONDS = 15 * 60
+_AUTH_IP_MAX_ATTEMPTS = 20
+_AUTH_IP_ATTEMPTS: dict[str, list[float]] = {}
+_AUTH_IP_LOCK = threading.Lock()
+
+
+def enforce_auth_ip_rate_limit(request: Request) -> None:
+    ip = (request.headers.get("CF-Connecting-IP") or (request.client.host if request.client else "unknown"))[:64]
+    current = time.monotonic()
+    with _AUTH_IP_LOCK:
+        attempts = [stamp for stamp in _AUTH_IP_ATTEMPTS.get(ip, []) if current - stamp < _AUTH_IP_WINDOW_SECONDS]
+        if len(attempts) >= _AUTH_IP_MAX_ATTEMPTS:
+            _AUTH_IP_ATTEMPTS[ip] = attempts
+            raise HTTPException(429, "Demasiados intentos de acceso. Espera 15 minutos.")
+        attempts.append(current)
+        _AUTH_IP_ATTEMPTS[ip] = attempts
+        if len(_AUTH_IP_ATTEMPTS) > 5000:
+            for old_ip in list(_AUTH_IP_ATTEMPTS)[:1000]:
+                if not _AUTH_IP_ATTEMPTS[old_ip] or current - _AUTH_IP_ATTEMPTS[old_ip][-1] >= _AUTH_IP_WINDOW_SECONDS:
+                    _AUTH_IP_ATTEMPTS.pop(old_ip, None)
+
+
 # ============================================================
 # SCHEMAS
 # ============================================================
@@ -1470,6 +1531,8 @@ class FirebaseExchange(BaseModel):
         max_length=160,
     )
 
+    website: str = Field(default="", max_length=200)
+
 
 class AdminLoginPayload(BaseModel):
     username: str = Field(
@@ -1478,6 +1541,7 @@ class AdminLoginPayload(BaseModel):
         pattern=r"^[A-Za-z0-9._-]{3,80}$",
     )
     password: str = Field(min_length=14, max_length=128)
+    website: str = Field(default="", max_length=200)
 
 
 class AdminBootstrapPayload(BaseModel):
@@ -1631,6 +1695,8 @@ def create_contact_inquiry(payload: ContactInquiryCreate, request: Request, s: D
         raise HTTPException(422, "Name and message are required")
     row = ContactInquiry(public_id=f"INQ-{uuid.uuid4().hex[:12].upper()}", name=name, email=email, phone=phone, message=message, status="PENDING")
     s.add(row)
+    s.flush()
+    notify_admins(s, "inquiry", "Nueva consulta de contacto", f"{name}: {message[:180]}", "/panel?section=support")
     s.commit()
     return {"ok": True, "id": row.public_id, "status": row.status}
 
@@ -1824,6 +1890,9 @@ def exchange_firebase(
     response: Response,
     s: DBSession = Depends(db),
 ):
+    enforce_auth_ip_rate_limit(request)
+    if payload.website.strip():
+        raise HTTPException(401, "No se pudo validar la identidad.")
     verify_firebase_app_check(request)
     try:
         decoded = verify_firebase_id_token(payload.id_token)
@@ -2277,6 +2346,8 @@ def admin_auth_login(
 ):
     """Separate username/password login; no Firebase or email-provider login."""
     enforce_admin_ip_rate_limit(request)
+    if payload.website.strip():
+        raise HTTPException(401, "Usuario o contraseña incorrectos.")
     username = payload.username.strip().casefold()
     credential = s.query(AdminCredential).filter_by(username=username).first()
     clock = now()
@@ -2394,6 +2465,71 @@ def admin_ping(
     }
 
 
+@app.post("/api/v1/admin/auth/activity")
+def admin_auth_activity(request: Request, response: Response, s: DBSession = Depends(db)):
+    sess, user = require_auth(request, s, "admin")
+    require_csrf(request, sess)
+    sess.expires_at = now() + __import__("datetime").timedelta(seconds=ADMIN_SESSION_TTL)
+    s.commit()
+    set_cookies(response, sess.id, sess.csrf_token, max_age=ADMIN_SESSION_TTL)
+    return {"ok": True, "expiresInSeconds": ADMIN_SESSION_TTL}
+
+
+@app.get("/api/v1/notifications")
+def list_notifications(request: Request, s: DBSession = Depends(db)):
+    _, user = require_auth(request, s)
+    rows = (
+        s.query(UserNotification)
+        .filter(UserNotification.user_id == user.id)
+        .order_by(UserNotification.created_at.desc())
+        .limit(40)
+        .all()
+    )
+    unread = s.query(UserNotification.id).filter(
+        UserNotification.user_id == user.id,
+        UserNotification.is_read.is_(False),
+    ).count()
+    return {
+        "items": [{
+            "id": row.public_id,
+            "kind": row.kind,
+            "title": row.title,
+            "message": row.message,
+            "link": row.link,
+            "isRead": row.is_read,
+            "createdAt": row.created_at.isoformat(),
+        } for row in rows],
+        "unreadCount": unread,
+    }
+
+
+@app.patch("/api/v1/notifications/{notification_id}")
+def mark_notification_read(notification_id: str, request: Request, s: DBSession = Depends(db)):
+    sess, user = require_auth(request, s)
+    require_csrf(request, sess)
+    row = s.query(UserNotification).filter(
+        UserNotification.public_id == notification_id,
+        UserNotification.user_id == user.id,
+    ).with_for_update().first()
+    if not row:
+        raise HTTPException(404, "Notification not found")
+    row.is_read = True
+    s.commit()
+    return {"ok": True, "id": row.public_id}
+
+
+@app.post("/api/v1/notifications/read-all")
+def mark_all_notifications_read(request: Request, s: DBSession = Depends(db)):
+    sess, user = require_auth(request, s)
+    require_csrf(request, sess)
+    s.query(UserNotification).filter(
+        UserNotification.user_id == user.id,
+        UserNotification.is_read.is_(False),
+    ).update({UserNotification.is_read: True}, synchronize_session=False)
+    s.commit()
+    return {"ok": True}
+
+
 @app.get("/api/v1/admin/security")
 def admin_security(
     request: Request,
@@ -2406,7 +2542,7 @@ def admin_security(
     )
 
     return {
-        "sessionTtlSeconds": SESSION_TTL,
+        "sessionTtlSeconds": ADMIN_SESSION_TTL,
         "csrf": True,
         "parameterizedSql": True,
         "trustedHosts": TRUSTED_HOSTS,
@@ -2414,6 +2550,10 @@ def admin_security(
         "squareConfigured": bool(
             SQUARE_TOKEN
             and SQUARE_LOCATION_ID
+        ),
+        "squareWebhookConfigured": bool(
+            SQUARE_WEBHOOK_KEY
+            and SQUARE_WEBHOOK_URL
         ),
         "firebaseConfigured": firebase_ready(),
         "identityProvider": (
@@ -2587,6 +2727,9 @@ def admin_list_vehicles(request: Request, s: DBSession = Depends(db)):
         "description": (v.metadata_json or {}).get("description", ""),
         "features": (v.metadata_json or {}).get("features", []),
         "gallery": (v.metadata_json or {}).get("gallery", []),
+        "offerEnabled": bool((v.metadata_json or {}).get("offer_enabled", False)),
+        "offerTitle": (v.metadata_json or {}).get("offer_title", ""),
+        "offerDiscountPercent": int((v.metadata_json or {}).get("offer_discount_percent") or 0),
     } for v in rows]
 
 
@@ -2935,9 +3078,18 @@ def create_reservation(
         ).days,
     )
 
+    metadata = vehicle.metadata_json if isinstance(vehicle.metadata_json, dict) else {}
+    offer_enabled = bool(metadata.get("offer_enabled"))
+    offer_discount_percent = int(metadata.get("offer_discount_percent") or 0)
+    if offer_discount_percent < 0 or offer_discount_percent > 70:
+        offer_discount_percent = 0
+    applied_discount_percent = offer_discount_percent if offer_enabled else 0
+    daily_rate = Decimal(vehicle.price_per_day)
+    if applied_discount_percent:
+        daily_rate = (daily_rate * Decimal(100 - applied_discount_percent) / Decimal(100)).quantize(Decimal("0.01"))
     subtotal = (
         Decimal(days)
-        * Decimal(vehicle.price_per_day)
+        * daily_rate
     )
 
     taxes = (
@@ -2968,6 +3120,16 @@ def create_reservation(
     s.add(r)
     s.flush()
 
+    notify_user(
+        s, u.id, "reservation", "Solicitud recibida",
+        f"Recibimos tu solicitud {r.public_id}. Te avisaremos cuando se actualice.",
+        "/account?tab=reservations",
+    )
+    notify_admins(
+        s, "reservation", "Nueva solicitud de reserva",
+        f"{vehicle.name} · {r.public_id}",
+        "/panel?section=reservations",
+    )
     audit(
         s,
         request,
@@ -3415,6 +3577,7 @@ async def square_webhook(
         )
 
         if p:
+            previous_payment_status = p.status
             p.status = {
                 "COMPLETED": "PAID",
                 "FAILED": "FAILED",
@@ -3429,6 +3592,16 @@ async def square_webhook(
                 Reservation,
                 p.reservation_id,
             )
+            if r and p.status != previous_payment_status:
+                customer = s.query(Customer).filter(Customer.id == r.customer_id).first()
+                if customer:
+                    notify_user(
+                        s, customer.user_id, "payment", "Actualización de pago",
+                        f"El pago de tu reserva {r.public_id} cambió a {p.status}.",
+                        "/account?tab=payments",
+                    )
+                if p.status == "PAID":
+                    notify_admins(s, "payment", "Pago confirmado", f"{r.public_id} · {p.amount} {p.currency}", "/panel?section=payments")
 
             if (
                 r
@@ -3869,7 +4042,14 @@ def update_admin_reservation_status(
 
     previous_status = reservation.status
     reservation.status = target
-    audit(s, request, u.id, "update", "reservations", reservation.id)
+    customer = s.query(Customer).filter(Customer.id == reservation.customer_id).first()
+    if customer:
+        notify_user(
+            s, customer.user_id, "reservation", "Actualización de tu reserva",
+            f"Tu solicitud {reservation.public_id} cambió a {target}.",
+            "/account?tab=reservations",
+        )
+    audit(s, request, u.id, "update", "reservations", reservation.id, {"previousStatus": previous_status, "status": target})
     s.commit()
     return {"ok": True, "id": reservation.public_id, "previousStatus": previous_status, "status": reservation.status}
 # ADMIN: PAYMENTS
@@ -4234,6 +4414,7 @@ def create_customer_review(payload: CustomerReviewCreate, request: Request, s: D
     s.add(row)
     s.flush()
     audit(s, request, user.id, "create", "customer_reviews", row.public_id)
+    notify_admins(s, "review", "Nueva valoración pendiente", f"{payload.rating}/5 · {vehicle.name}", "/panel?section=reviews")
     s.commit()
     return {"ok": True, "id": row.public_id, "status": row.status}
 

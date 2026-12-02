@@ -5,6 +5,7 @@ import VehicleCard from "../../components/VehicleCard/VehicleCard";
 import { useApp } from "../../context/AppContext";
 import { useAppData } from "../../context/AppDataContext";
 import { Link } from "../../utils/router";
+import { getVehicleImage } from "../../utils/vehicleImage";
 import "./Home.css";
 
 function Home() {
@@ -12,7 +13,6 @@ function Home() {
     const { vehicles, content, reviews } = useAppData();
     const copy = content.copy?.[language] || {};
     const featured = vehicles.slice(0, 3);
-    const activeOffers = (Array.isArray(content.offers) ? content.offers : []).filter((offer) => offer.active !== false);
     const publishedReviews = Array.isArray(reviews) ? reviews.slice(0, 3) : [];
 
     return (
@@ -37,6 +37,12 @@ function Home() {
                                 <span>{t.homeUi.homeTrustText}</span>
                             </div>
                         </div>
+                        <div className="home-hero__visual" aria-label={language === "es" ? "Vehículo destacado Frankey" : "Featured Frankey vehicle"}>
+                            <div className="home-hero__visual-glow" />
+                            {featured[0] ? <img className="home-hero__image home-hero__car-motion" src={getVehicleImage(featured[0])} alt={featured[0].name || "Toyota"} fetchPriority="high" /> : <div className="home-hero__visual-placeholder" aria-hidden="true">FRANKEY</div>}
+                            <div className="home-hero__visual-label"><span>{language === "es" ? "FLOTA DESTACADA" : "FEATURED FLEET"}</span><strong>{featured[0]?.name || "Toyota"}</strong><small>{language === "es" ? "Confort para cada kilómetro" : "Comfort for every mile"}</small></div>
+                            <div className="home-hero__road-line" aria-hidden="true"><i /></div>
+                        </div>
                     </div>
                 </section>
 
@@ -58,26 +64,6 @@ function Home() {
                 </section>
 
 
-                {activeOffers.length > 0 && (
-                    <section className="home-section home-offers" aria-labelledby="home-offers-title">
-                        <div className="container">
-                            <div className="home-section-head">
-                                <div><span className="home-kicker">{language === "es" ? "PROMOCIONES" : "SPECIAL OFFERS"}</span><h2 id="home-offers-title">{language === "es" ? "Ofertas para tu próximo viaje" : "Offers for your next trip"}</h2></div>
-                            </div>
-                            <div className="home-offers__grid">
-                                {activeOffers.slice(0, 3).map((offer) => (
-                                    <article className="home-offer-card" key={offer.id}>
-                                        {offer.badge && <span>{offer.badge}</span>}
-                                        <h3>{offer.title}</h3>
-                                        <p>{offer.description}</p>
-                                        <Link to="/contact">{language === "es" ? "Consultar oferta" : "Ask about this offer"} →</Link>
-                                    </article>
-                                ))}
-                            </div>
-                            <p className="home-offers__note">{language === "es" ? "Consulta condiciones y disponibilidad antes de reservar. Las promociones no se aplican automáticamente al precio." : "Confirm terms and availability before booking. Promotions are not automatically applied to the displayed price."}</p>
-                        </div>
-                    </section>
-                )}
                 <section className="home-section home-section--muted">
                     <div className="container home-process">
                         <div className="home-process__intro">

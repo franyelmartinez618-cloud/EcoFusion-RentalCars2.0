@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import PageShell from "../../components/PageShell/PageShell";
 import { Link, navigate } from "../../utils/router";
 import { useAuth } from "../../context/AuthContext";
@@ -23,40 +23,6 @@ export default function AccountSetup() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const reloadHandled = useRef(false);
-
-  useEffect(() => {
-    setName(user?.name || firebaseUser?.displayName || "");
-    setPhone(user?.phone || "");
-    const inferredCountry = getPhoneCountryFromNumber(user?.phone || phone);
-    if (inferredCountry) setPhoneCountry(inferredCountry);
-  }, [user, firebaseUser]);
-
-
-  useEffect(() => {
-    if (!user?.registrationRequired || reloadHandled.current) return;
-
-    let routedFromRegistration = false;
-    try {
-      routedFromRegistration =
-        sessionStorage.getItem("ecofusion-onboarding-route") === "1";
-
-      if (routedFromRegistration) {
-        sessionStorage.removeItem("ecofusion-onboarding-route");
-      }
-    } catch {}
-
-    if (routedFromRegistration) return;
-
-    const navigationType =
-      performance.getEntriesByType?.("navigation")?.[0]?.type || "navigate";
-
-    if (navigationType !== "reload") return;
-
-    reloadHandled.current = true;
-    logout().finally(() => navigate("/"));
-  }, [logout, user?.registrationRequired]);
-
   const saveProfile = async () => {
     setError("");
     if (name.trim().length < 2) {

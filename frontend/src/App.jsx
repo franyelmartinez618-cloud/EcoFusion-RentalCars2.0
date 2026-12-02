@@ -87,7 +87,7 @@ function RouterView() {
     if (path === "/cookies") return <LegalPage type="cookies" />;
     if (path === "/complete-account") return <GuardedRoute role="client" loginPath="/sign-in" allowSetup><AccountSetup /></GuardedRoute>;
     if (path === "/book") return <Booking />;
-    if (path === "/account" || path.startsWith("/account/")) return <GuardedRoute role="client" loginPath="/sign-in"><Account /></GuardedRoute>;
+    if (path === "/account" || path.startsWith("/account/")) return <GuardedRoute role="client" loginPath="/sign-in" allowSetup><Account /></GuardedRoute>;
     return <NotFound />;
 }
 

@@ -24,3 +24,10 @@
 .account-review-rating,.account-review-comment{display:grid;gap:7px;color:var(--color-text-secondary);font-size:11px;font-weight:750}
 .account-review-rating select,.account-review-comment textarea{width:100%;min-height:40px;padding:10px 12px;border:1px solid var(--color-border);border-radius:10px;background:var(--color-input);color:var(--color-text);font:inherit}
 .account-review-comment textarea{resize:vertical;min-height:96px}
+
+.account-setup-reminder{display:flex;align-items:center;justify-content:space-between;gap:18px;margin:0 0 22px;padding:17px 19px;border:1px solid color-mix(in srgb,var(--color-primary) 34%,var(--color-border));border-radius:16px;background:color-mix(in srgb,var(--color-primary) 6%,var(--color-card))}
+.account-setup-reminder>div{min-width:0}
+.account-setup-reminder strong{font-size:13px}
+.account-setup-reminder p{margin:5px 0 0;color:var(--color-text-secondary);font-size:11px;line-height:1.55}
+.account-setup-reminder .button{flex:0 0 auto;min-height:38px;padding:0 13px;font-size:11px}
+@media(max-width:620px){.account-setup-reminder{align-items:stretch;flex-direction:column}.account-setup-reminder .button{width:100%;justify-content:center}}

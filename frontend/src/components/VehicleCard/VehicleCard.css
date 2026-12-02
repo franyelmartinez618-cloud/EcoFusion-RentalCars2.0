@@ -41,3 +41,7 @@
 @media(max-width:680px){.vehicle-card{height:565px}.vehicle-card__media{height:205px}.vehicle-card__heading h3,.vehicle-card__back-heading h3{font-size:21px}}
 @media(max-width:390px){.vehicle-card{height:575px}.vehicle-card__face{padding:15px}.vehicle-card__media{height:180px;min-height:160px}.vehicle-card__book{padding-inline:10px;font-size:10px}.vehicle-card__price strong{font-size:21px}}
 @media(prefers-reduced-motion:reduce){.vehicle-card__inner,.vehicle-card__media img,.vehicle-card__book,.vehicle-card__details-toggle{transition:none}.vehicle-card.is-flipped .vehicle-card__inner{transform:none}.vehicle-card__face--back{display:none}.vehicle-card.is-flipped .vehicle-card__face--front{display:none}.vehicle-card.is-flipped .vehicle-card__face--back{display:flex;transform:none}}
+
+.vehicle-card__offer-badge{display:inline-flex;align-self:flex-start;width:max-content;max-width:100%;padding:5px 8px;border-radius:999px;background:color-mix(in srgb,#1ca85b 14%,var(--color-card));color:#16894a;font-size:8px;font-weight:950;letter-spacing:.08em;text-transform:uppercase}
+.vehicle-card__price del{display:block;margin:2px 0;color:var(--color-text-secondary);font-size:11px;font-weight:650;text-decoration-thickness:1px}
+.vehicle-card__price del+strong{color:var(--color-primary)}

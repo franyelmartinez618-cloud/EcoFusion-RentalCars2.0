@@ -24,7 +24,7 @@ export default function SignIn() {
 
     useEffect(() => {
         if (currentUser?.role === "client") {
-            navigate(currentUser.registrationRequired ? "/complete-account" : "/account");
+            navigate("/account");
         }
     }, [currentUser]);
     const [method, setMethod] = useState("email");
@@ -42,13 +42,13 @@ export default function SignIn() {
                 if (result.email) sessionStorage.setItem("ecofusion-registration-email", result.email);
                 sessionStorage.setItem("ecofusion-registration-notice", t.account.registrationRequiredNotice);
             } catch {}
-            navigate("/register");
+            navigate("/account");
             return;
         }
         const account = result?.user || result;
         if (!account) return;
         if (account.role !== "client") throw new Error(t.account.clientOnly);
-        navigate(account.registrationRequired ? "/complete-account" : "/account");
+        navigate("/account");
     };
 
     const run = async (fn) => {

@@ -27,8 +27,11 @@ function VehicleCard({ vehicle, compact = false, index = 0 }) {
     const translated = t.fleet?.[key] || {};
     const category = translated.category || vehicle.categoryLabel || vehicle.category || (language === "es" ? "Vehículo" : "Vehicle");
     const rawPrice = vehicle.price ?? vehicle.pricePerDay ?? vehicle.price_per_day;
-    const price = Number(rawPrice);
-    const hasPrice = rawPrice !== null && rawPrice !== undefined && rawPrice !== "" && Number.isFinite(price) && price >= 0;
+    const basePrice = Number(rawPrice);
+    const hasPrice = rawPrice !== null && rawPrice !== undefined && rawPrice !== "" && Number.isFinite(basePrice) && basePrice >= 0;
+    const discountPercent = Number(vehicle.offerDiscountPercent || 0);
+    const offerActive = Boolean(vehicle.offerEnabled) && Number.isFinite(discountPercent) && discountPercent > 0 && discountPercent <= 70;
+    const price = hasPrice && offerActive ? basePrice * (1 - discountPercent / 100) : basePrice;
     const description = String(vehicle.description || "").trim();
     const currency = vehicle.currency || "USD";
     const image = getVehicleImage(vehicle);
@@ -112,7 +115,9 @@ function VehicleCard({ vehicle, compact = false, index = 0 }) {
 
                     <div className="vehicle-card__footer">
                         <div className="vehicle-card__price">
+                            {offerActive && <span className="vehicle-card__offer-badge">{vehicle.offerTitle || (es ? "OFERTA" : "SPECIAL OFFER")} · -{discountPercent}%</span>}
                             <span>{hasPrice ? (es ? "Desde" : "From") : (es ? "Precio" : "Price")}</span>
+                            {offerActive && <del>{new Intl.NumberFormat(es ? "es-CO" : "en-US", { style: "currency", currency, maximumFractionDigits: 0 }).format(basePrice)}</del>}
                             <strong>{formatPrice()}</strong>
                             {hasPrice ? <small>{t.featured?.perDay || (es ? "/ día" : "/ day")}</small> : null}
                         </div>
