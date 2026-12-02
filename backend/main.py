@@ -12,7 +12,7 @@ import threading
 import re
 from pathlib import Path
 from urllib.parse import quote, urlparse
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from decimal import Decimal
 from typing import Literal, Optional
 
@@ -250,6 +250,25 @@ def persona_one_time_link(response_data: dict) -> str:
         )
         if parsed.scheme == "https" and allowed_host:
             return candidate
+    return ""
+
+
+def persona_inquiry_id_from_event(event_data: dict) -> str:
+    """Extract an Inquiry ID from a Persona event, never mistaking evt_ for inq_."""
+    event_data = event_data if isinstance(event_data, dict) else {}
+    attrs = event_data.get("attributes") if isinstance(event_data.get("attributes"), dict) else {}
+    nested_payload = attrs.get("payload") if isinstance(attrs.get("payload"), dict) else {}
+    nested_data = nested_payload.get("data") if isinstance(nested_payload.get("data"), dict) else {}
+    candidates = (
+        nested_data.get("id"),
+        attrs.get("inquiry-id"),
+        (attrs.get("inquiry") or {}).get("id") if isinstance(attrs.get("inquiry"), dict) else "",
+        event_data.get("id"),
+    )
+    for candidate in candidates:
+        value = str(candidate or "").strip()
+        if value.startswith("inq_"):
+            return value
     return ""
 
 REQUIRE_IDENTITY_FOR_REGISTRATION = os.getenv(
@@ -2727,7 +2746,7 @@ def send_registration_email_code(
 
     code = f"{secrets.randbelow(1_000_000):06d}"
     salt = secrets.token_hex(16)
-    expires_at = clock + __import__("datetime").timedelta(minutes=10)
+    expires_at = clock + timedelta(minutes=10)
     if challenge is None:
         challenge = RegistrationEmailCode(
             firebase_uid=uid,
@@ -3361,7 +3380,7 @@ def admin_auth_recovery_email_start(
         if credential:
             credential.recovery_failed_attempts = (credential.recovery_failed_attempts or 0) + 1
             if credential.recovery_failed_attempts >= 5:
-                credential.recovery_locked_until = clock + __import__("datetime").timedelta(minutes=30)
+                credential.recovery_locked_until = clock + timedelta(minutes=30)
             s.commit()
         raise HTTPException(400, "No se pudieron verificar los datos de recuperación.")
 
@@ -5260,19 +5279,9 @@ async def persona_webhook(
     attrs = event.get("attributes") or {}
     name = attrs.get("name", "")
 
-    # The top-level event ID is evt_...; the Inquiry being updated is nested
-    # under attributes.payload.data.id and starts with inq_....
-    nested_payload = attrs.get("payload") if isinstance(attrs.get("payload"), dict) else {}
-    nested_data = nested_payload.get("data") if isinstance(nested_payload.get("data"), dict) else {}
-    inquiry_id = str(nested_data.get("id") or attrs.get("inquiry-id") or "").strip()
+    # The top-level event ID is evt_...; the nested Inquiry identifier is inq_....
+    inquiry_id = persona_inquiry_id_from_event(event)
     event_id = str(event.get("id") or "").strip()
-    if not inquiry_id.startswith("inq_") and event_id.startswith("inq_"):
-        inquiry_id = event_id
-
-    if event_id.startswith("evt_"):
-        if s.get(PersonaWebhookReceipt, event_id):
-            return {"ok": True, "duplicate": True}
-        s.add(PersonaWebhookReceipt(event_id=event_id, received_at=now()))
 
     admin_notice = None
     customer_notice = None
@@ -5280,19 +5289,21 @@ async def persona_webhook(
     # Completing submission is not the same as passing identity review.
     mapping = PERSONA_IDENTITY_EVENT_STATUS
 
-    if (
-        inquiry_id
-        and name in mapping
-    ):
-        u = (
-            s.query(User)
-            .filter_by(
-                identity_inquiry_id=inquiry_id
-            )
-            .first()
-        )
+    if name not in mapping:
+        return {"ok": True, "ignored": True}
+    if not inquiry_id:
+        raise HTTPException(422, "Persona event did not contain an Inquiry ID.")
 
-        if u:
+    u = s.query(User).filter_by(identity_inquiry_id=inquiry_id).first()
+    if not u:
+        raise HTTPException(404, "Persona Inquiry is not linked to a customer.")
+
+    if event_id.startswith("evt_"):
+        if s.get(PersonaWebhookReceipt, event_id):
+            return {"ok": True, "duplicate": True}
+        s.add(PersonaWebhookReceipt(event_id=event_id, received_at=now()))
+
+    if u:
             previous_status = u.identity_status
             next_status = mapping[name]
             # An out-of-order "completed" delivery must never undo an approval.
