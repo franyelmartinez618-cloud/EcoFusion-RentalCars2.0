@@ -539,7 +539,7 @@ const es = {
         securityNote: "Protegemos el acceso con autenticación de proveedor y una sesión segura en el servidor.",
         linkGoogleSuccess: "Google quedó vinculado a tu cuenta.",
         linkGoogleError: "No fue posible vincular Google.",
-        firebaseSetupError: "La autenticación de Firebase no está configurada en este entorno.",
+        firebaseSetupError: "El inicio de sesión no está disponible en este momento.",
         signInTitle: "Iniciar sesión",
         signInDescription:
             "Accede a tu cuenta para gestionar reservas, pagos y datos de alquiler.",
@@ -575,7 +575,7 @@ const es = {
             providerDisabled: "Este método de acceso todavía no está habilitado.",
             tooMany: "Demasiados intentos. Inténtalo más tarde.",
             invalidPhone: "Ingresa un número de teléfono válido en formato internacional.",
-            quota: "Se excedió la cuota de SMS de este proyecto.",
+            quota: "No pudimos enviar el código ahora mismo. Inténtalo más tarde.",
             invalidCode: "El código de verificación no es válido.",
             generic: "La autenticación falló.",
             accountExists: "Ya existe una cuenta registrada con este correo. Inicia sesión para continuar.",
