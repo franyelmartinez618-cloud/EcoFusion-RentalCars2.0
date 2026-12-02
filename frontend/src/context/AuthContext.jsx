@@ -69,11 +69,11 @@ async function req(path, options = {}) {
                 ? "Has realizado demasiadas solicitudes. Espera un momento y vuelve a intentarlo."
                 : response.status === 401
                     ? "Tu sesión no está activa. Inicia sesión para continuar."
+                    : ["ACCOUNT_EXISTS", "EMAIL_NOT_VERIFIED", "PHONE_NOT_VERIFIED", "CONSENT_VERSION_MISMATCH", "REGISTRATION_REQUIRED"].includes(code) && detailMessage
+                    ? detailMessage
                     : response.status === 403
                         ? "No tienes permiso para realizar esta acción."
-                        : code === "REGISTRATION_REQUIRED" && detailMessage
-                            ? detailMessage
-                            : detailMessage || "No se pudo completar la solicitud.";
+                        : detailMessage || "No se pudo completar la solicitud.";
         throw new ApiRequestError(
             message,
             response.status,
