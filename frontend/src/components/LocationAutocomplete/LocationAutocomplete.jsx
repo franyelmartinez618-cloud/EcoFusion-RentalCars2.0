@@ -32,6 +32,7 @@ export default function LocationAutocomplete({
     const [activeIndex, setActiveIndex] = useState(0);
     const [error, setError] = useState("");
     const selected = locations.find((location) => String(location.id) === String(value));
+    const visibleRemote = query.trim().length >= 2 ? remote : [];
 
     const localMatches = useMemo(() => {
         const needle = normalize(query);
@@ -48,13 +49,10 @@ export default function LocationAutocomplete({
 
     useEffect(() => {
         let active = true;
-        if (!open || query.trim().length < 2) {
-            setRemote([]);
-            setLoading(false);
-            return undefined;
-        }
+        if (!open || query.trim().length < 2) return undefined;
         const timer = window.setTimeout(async () => {
             setLoading(true);
+            setRemote([]);
             setError("");
             try {
                 const result = await apiClient.searchCaliforniaLocations(query.trim());
@@ -101,7 +99,7 @@ export default function LocationAutocomplete({
     };
 
     const handleKeyDown = (event) => {
-        const total = localMatches.length + remote.length;
+        const total = localMatches.length + visibleRemote.length;
         if (event.key === "ArrowDown") {
             event.preventDefault();
             setOpen(true);
@@ -113,7 +111,7 @@ export default function LocationAutocomplete({
         } else if (event.key === "Enter" && open && total) {
             event.preventDefault();
             if (activeIndex < localMatches.length) chooseLocal(localMatches[activeIndex]);
-            else void chooseRemote(remote[activeIndex - localMatches.length]);
+            else void chooseRemote(visibleRemote[activeIndex - localMatches.length]);
         } else if (event.key === "Escape") {
             setOpen(false);
             setQuery(selected ? displayLocation(selected) : "");
@@ -168,7 +166,7 @@ export default function LocationAutocomplete({
                                 <small>{displayLocation(location)}</small>
                             </button>
                         ))}
-                        {remote.map((place, index) => (
+                        {visibleRemote.map((place, index) => (
                             <button
                                 type="button"
                                 role="option"
@@ -183,9 +181,9 @@ export default function LocationAutocomplete({
                             </button>
                         ))}
                         {loading && <p className="location-autocomplete__status">{es ? "Buscando ubicaciones…" : "Searching locations…"}</p>}
-                        {!loading && !localMatches.length && !remote.length && <p className="location-autocomplete__status">{emptyMessage}</p>}
+                        {!loading && !localMatches.length && !visibleRemote.length && <p className="location-autocomplete__status">{emptyMessage}</p>}
                         {error && <p className="location-autocomplete__error" role="alert">{error}</p>}
-                        {remote.length > 0 && <div className="location-autocomplete__google">Powered by Google</div>}
+                        {visibleRemote.length > 0 && <div className="location-autocomplete__google">Powered by Google</div>}
                     </div>
                 )}
             </div>
