@@ -970,6 +970,28 @@ class AdminPushSubscription(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
+class AdminRecoveryEmail(Base):
+    __tablename__ = "admin_recovery_emails"
+
+    user_id: Mapped[int] = mapped_column(DB_BIGINT, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
+    verified_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class AdminRecoveryChallenge(Base):
+    __tablename__ = "admin_recovery_challenges"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(DB_BIGINT, ForeignKey("users.id", ondelete="CASCADE"), unique=True, index=True)
+    email: Mapped[str] = mapped_column(String(254))
+    code_hash: Mapped[str] = mapped_column(String(64))
+    code_salt: Mapped[str] = mapped_column(String(64))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    sent_at: Mapped[datetime] = mapped_column(DateTime)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+
+
 class ContactInquiry(Base):
     __tablename__ = "contact_inquiries"
 
@@ -1971,6 +1993,18 @@ class AdminRecoveryPayload(BaseModel):
         pattern=r"^[A-Za-z0-9._-]{3,80}$",
     )
     recovery_code: str = Field(min_length=20, max_length=160)
+    new_password: str = Field(min_length=14, max_length=128)
+
+
+class AdminRecoveryEmailStartPayload(BaseModel):
+    username: str = Field(min_length=3, max_length=80, pattern=r"^[A-Za-z0-9._-]{3,80}$")
+    recovery_code: str = Field(min_length=20, max_length=160)
+    email: str = Field(default="", max_length=254)
+
+
+class AdminRecoveryEmailCompletePayload(BaseModel):
+    username: str = Field(min_length=3, max_length=80, pattern=r"^[A-Za-z0-9._-]{3,80}$")
+    code: str = Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
     new_password: str = Field(min_length=14, max_length=128)
 
 
@@ -3202,13 +3236,23 @@ def admin_auth_login(
     }
 
 
-@app.post("/api/v1/admin/auth/recover")
-def admin_auth_recover(
-    payload: AdminRecoveryPayload,
+def admin_recovery_email_code_hash(user_id: int, salt: str, code: str) -> str:
+    return hashlib.pbkdf2_hmac(
+        "sha256",
+        f"admin-recovery:{int(user_id)}:{code}".encode("utf-8"),
+        bytes.fromhex(salt),
+        150_000,
+        dklen=32,
+    ).hex()
+
+
+@app.post("/api/v1/admin/auth/recovery/email/start")
+def admin_auth_recovery_email_start(
+    payload: AdminRecoveryEmailStartPayload,
     request: Request,
     s: DBSession = Depends(db),
 ):
-    """Use the offline recovery secret; rotate both password and one-time code."""
+    """Verify the offline recovery secret, then deliver a one-time code to the email being linked."""
     enforce_admin_ip_rate_limit(request)
     username = payload.username.strip().casefold()
     credential = s.query(AdminCredential).filter_by(username=username).first()
@@ -3223,15 +3267,103 @@ def admin_auth_recover(
     admin_user = s.get(User, credential.user_id) if credential else None
     if not credential or not code_ok or not admin_user or not admin_user.active or admin_user.role != "admin":
         if credential:
-            if credential.recovery_locked_until and credential.recovery_locked_until <= clock:
-                credential.recovery_failed_attempts = 0
-                credential.recovery_locked_until = None
             credential.recovery_failed_attempts = (credential.recovery_failed_attempts or 0) + 1
             if credential.recovery_failed_attempts >= 5:
                 credential.recovery_locked_until = clock + __import__("datetime").timedelta(minutes=30)
             s.commit()
-        # Do not reveal whether the username exists.
-        return {"ok": False, "message": "No se pudieron verificar los datos de recuperación."}
+        raise HTTPException(400, "No se pudieron verificar los datos de recuperación.")
+
+    bound_email = s.query(AdminRecoveryEmail).filter_by(user_id=admin_user.id).first()
+    requested_email = payload.email.strip().lower()
+    destination = requested_email or (bound_email.email if bound_email else "")
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]{2,}", destination) or len(destination) > 254:
+        raise HTTPException(422, "Introduce un correo electrónico válido para vincularlo a este administrador.")
+
+    challenge = s.query(AdminRecoveryChallenge).filter_by(user_id=admin_user.id).with_for_update().first()
+    if challenge and (clock - challenge.sent_at).total_seconds() < 60:
+        raise HTTPException(429, "Espera un minuto antes de solicitar otro código.")
+    
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    salt = secrets.token_hex(16)
+    subject = "Código de recuperación · Frankey RentalsCars"
+    safe_email = html_lib.escape(destination)
+    html = (
+        "<div style='font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#1b2a3a'>"
+        "<h2>Frankey RentalsCars · Acceso administrativo</h2>"
+        "<p>Se solicitó vincular este correo y recuperar una cuenta administrativa.</p>"
+        f"<p>El código de un solo uso para <strong>{safe_email}</strong> es:</p>"
+        f"<p style='font-size:30px;font-weight:800;letter-spacing:7px'>{code}</p>"
+        "<p>Vence en 10 minutos. Si no solicitaste este cambio, ignora este correo.</p>"
+        "</div>"
+    )
+    send_transactional_email(
+        destination,
+        subject,
+        html,
+        f"Código de recuperación: {code}. Vence en 10 minutos.",
+        required=True,
+    )
+
+    if challenge is None:
+        challenge = AdminRecoveryChallenge(
+            user_id=admin_user.id,
+            email=destination,
+            code_hash=admin_recovery_email_code_hash(admin_user.id, salt, code),
+            code_salt=salt,
+            attempts=0,
+            sent_at=clock,
+            expires_at=clock + __import__("datetime").timedelta(minutes=10),
+        )
+        s.add(challenge)
+    else:
+        challenge.email = destination
+        challenge.code_hash = admin_recovery_email_code_hash(admin_user.id, salt, code)
+        challenge.code_salt = salt
+        challenge.attempts = 0
+        challenge.sent_at = clock
+        challenge.expires_at = clock + __import__("datetime").timedelta(minutes=10)
+    s.commit()
+    masked = destination[:2] + "•••@" + destination.split("@", 1)[1]
+    return {"ok": True, "sent": True, "email": masked, "expiresInSeconds": 600}
+
+
+@app.post("/api/v1/admin/auth/recovery/email/complete")
+def admin_auth_recovery_email_complete(
+    payload: AdminRecoveryEmailCompletePayload,
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    """Complete the second factor, bind the verified address, and rotate both secrets."""
+    enforce_admin_ip_rate_limit(request)
+    username = payload.username.strip().casefold()
+    credential = s.query(AdminCredential).filter_by(username=username).first()
+    admin_user = s.get(User, credential.user_id) if credential else None
+    challenge = s.query(AdminRecoveryChallenge).filter_by(user_id=admin_user.id).with_for_update().first() if admin_user else None
+    clock = now()
+
+    if not credential or not admin_user or admin_user.role != "admin" or not admin_user.active or not challenge:
+        raise HTTPException(400, "No se pudo completar la recuperación. Solicita un código nuevo.")
+    if challenge.expires_at <= clock:
+        s.delete(challenge)
+        s.commit()
+        raise HTTPException(410, "El código venció. Solicita uno nuevo.")
+    if challenge.attempts >= 5:
+        raise HTTPException(429, "Has superado los intentos. Solicita un código nuevo.")
+
+    expected = admin_recovery_email_code_hash(admin_user.id, challenge.code_salt, payload.code.strip())
+    if not hmac.compare_digest(expected, challenge.code_hash):
+        challenge.attempts += 1
+        s.commit()
+        raise HTTPException(400, "El código enviado al correo no es válido.")
+
+    binding = s.query(AdminRecoveryEmail).filter_by(user_id=admin_user.id).with_for_update().first()
+    if binding is None:
+        binding = AdminRecoveryEmail(user_id=admin_user.id, email=challenge.email, verified_at=clock, updated_at=clock)
+        s.add(binding)
+    else:
+        binding.email = challenge.email
+        binding.verified_at = clock
+        binding.updated_at = clock
 
     new_recovery_code = secrets.token_urlsafe(32)
     credential.password_hash = hash_admin_secret(payload.new_password)
@@ -3241,16 +3373,30 @@ def admin_auth_recover(
     credential.locked_until = None
     credential.recovery_failed_attempts = 0
     credential.recovery_locked_until = None
-    # Revoke active sessions immediately following password recovery.
     s.query(UserSession).filter(
         UserSession.user_id == admin_user.id,
         UserSession.revoked_at.is_(None),
     ).update({UserSession.revoked_at: clock}, synchronize_session=False)
-    audit(s, request, admin_user.id, "admin_password_recovery", "admin_credentials", credential.id)
+    audit(s, request, admin_user.id, "admin_password_recovery_email", "admin_credentials", credential.id, {"recovery_email": binding.email})
+    s.delete(challenge)
     s.commit()
-    # The newly rotated recovery code is returned exactly once and only to a holder
-    # of the previous recovery code. It is never emailed or stored in plaintext.
-    return {"ok": True, "recovery_code": new_recovery_code}
+    return {"ok": True, "recovery_code": new_recovery_code, "email": binding.email}
+
+
+@app.post("/api/v1/admin/auth/recover")
+def admin_auth_recover(
+    payload: AdminRecoveryPayload,
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    """The previous offline-only reset is disabled; recovery now requires the email second factor."""
+    raise HTTPException(
+        410,
+        {
+            "code": "EMAIL_RECOVERY_REQUIRED",
+            "message": "La recuperación ahora requiere verificar el código de un solo uso enviado al correo vinculado.",
+        },
+    )
 
 
 @app.get("/api/v1/admin/ping")
