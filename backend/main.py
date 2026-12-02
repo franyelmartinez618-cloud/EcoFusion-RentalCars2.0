@@ -28,6 +28,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy import (
     create_engine,
+    event,
     inspect,
     text,
     String,
@@ -970,6 +971,18 @@ class AdminPushSubscription(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
+class UserPushSubscription(Base):
+    __tablename__ = "user_push_subscriptions"
+
+    id: Mapped[int] = mapped_column(DB_BIGINT, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(DB_BIGINT, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    endpoint: Mapped[str] = mapped_column(Text)
+    endpoint_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    p256dh: Mapped[str] = mapped_column(String(256))
+    auth: Mapped[str] = mapped_column(String(256))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
 class AdminRecoveryEmail(Base):
     __tablename__ = "admin_recovery_emails"
 
@@ -1700,6 +1713,13 @@ def notify_user(s, user_id, kind, title, message, link=""):
         is_read=False,
         created_at=now(),
     ))
+    # Dispatch native browser/device push only after the database transaction commits.
+    s.info.setdefault("_pending_device_push", []).append({
+        "user_id": int(user_id),
+        "title": str(title).strip()[:140],
+        "message": str(message).strip()[:240],
+        "link": str(link or "")[:240],
+    })
 
 
 def notify_admins(s, kind, title, message, link=""):
@@ -1856,6 +1876,65 @@ def send_admin_push_notifications(s: DBSession, title: str, message: str, link: 
 
 
  
+def send_user_device_push_notifications(s: DBSession, user_id: int, title: str, message: str, link: str = "") -> None:
+    """Deliver native push to every opted-in device belonging to a user."""
+    if not (webpush and VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY):
+        return
+
+    subscriptions = s.query(UserPushSubscription).filter_by(user_id=int(user_id)).limit(12).all()
+    payload = json.dumps({
+        "title": str(title)[:140],
+        "body": str(message)[:240],
+        "url": link if isinstance(link, str) and link.startswith("/") else "/account?tab=notifications",
+    })
+    for subscription in subscriptions:
+        try:
+            webpush(
+                subscription_info={
+                    "endpoint": subscription.endpoint,
+                    "keys": {"p256dh": subscription.p256dh, "auth": subscription.auth},
+                },
+                data=payload,
+                vapid_private_key=VAPID_PRIVATE_KEY,
+                vapid_claims={"sub": VAPID_SUBJECT},
+                ttl=3600,
+                timeout=5,
+            )
+        except WebPushException as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            logger.warning("Device push delivery failed (%s)", status or type(exc).__name__)
+            if status in {404, 410}:
+                s.delete(subscription)
+        except Exception as exc:
+            logger.warning("Device push delivery failed (%s)", type(exc).__name__)
+
+
+@event.listens_for(DBSession, "after_commit")
+def dispatch_pending_user_device_push(session):
+    pending = session.info.pop("_pending_device_push", [])
+    if not pending:
+        return
+    for item in pending:
+        push_session = SessionLocal()
+        try:
+            send_user_device_push_notifications(
+                push_session,
+                item["user_id"],
+                item["title"],
+                item["message"],
+                item["link"],
+            )
+        except Exception as exc:
+            logger.warning("Device push dispatch failed (%s)", type(exc).__name__)
+        finally:
+            push_session.close()
+
+
+@event.listens_for(DBSession, "after_rollback")
+def clear_pending_user_device_push(session):
+    session.info.pop("_pending_device_push", None)
+
+
 def dispatch_admin_notification(
     title: str,
     email_message: str,
@@ -3488,6 +3567,66 @@ def remove_admin_push_subscription(
     require_csrf(request, sess)
     endpoint_hash = hashlib.sha256(payload.endpoint.strip().encode("utf-8")).hexdigest()
     s.query(AdminPushSubscription).filter_by(user_id=user.id, endpoint_hash=endpoint_hash).delete(synchronize_session=False)
+    s.commit()
+    return {"ok": True}
+
+
+@app.get("/api/v1/notifications/push/config")
+def user_push_config(request: Request, s: DBSession = Depends(db)):
+    require_auth(request, s)
+    return {
+        "enabled": bool(VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY and webpush),
+        "publicKey": VAPID_PUBLIC_KEY if VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY and webpush else "",
+    }
+
+
+@app.post("/api/v1/notifications/push/subscriptions")
+def save_user_push_subscription(
+    payload: AdminPushSubscriptionPayload,
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    sess, user = require_auth(request, s)
+    require_csrf(request, sess)
+    if not (VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY and webpush):
+        raise HTTPException(503, "Las notificaciones del dispositivo todavía no están configuradas.")
+    endpoint = payload.endpoint.strip()
+    keys = payload.keys if isinstance(payload.keys, dict) else {}
+    p256dh = str(keys.get("p256dh") or "").strip()
+    auth_key = str(keys.get("auth") or "").strip()
+    if not endpoint.startswith("https://") or not p256dh or not auth_key:
+        raise HTTPException(422, "La suscripción del dispositivo no es válida.")
+
+    endpoint_hash = hashlib.sha256(endpoint.encode("utf-8")).hexdigest()
+    subscription = s.query(UserPushSubscription).filter_by(endpoint_hash=endpoint_hash).with_for_update().first()
+    if subscription is None:
+        subscription = UserPushSubscription(
+            user_id=user.id,
+            endpoint=endpoint,
+            endpoint_hash=endpoint_hash,
+            p256dh=p256dh[:256],
+            auth=auth_key[:256],
+            created_at=now(),
+        )
+        s.add(subscription)
+    else:
+        subscription.user_id = user.id
+        subscription.p256dh = p256dh[:256]
+        subscription.auth = auth_key[:256]
+    s.commit()
+    return {"ok": True}
+
+
+@app.delete("/api/v1/notifications/push/subscriptions")
+def remove_user_push_subscription(
+    payload: AdminPushSubscriptionPayload,
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    sess, user = require_auth(request, s)
+    require_csrf(request, sess)
+    endpoint_hash = hashlib.sha256(payload.endpoint.strip().encode("utf-8")).hexdigest()
+    s.query(UserPushSubscription).filter_by(user_id=user.id, endpoint_hash=endpoint_hash).delete(synchronize_session=False)
     s.commit()
     return {"ok": True}
 
