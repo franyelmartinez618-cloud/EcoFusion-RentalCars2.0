@@ -4105,6 +4105,22 @@ async def square_headers():
     }
 
 
+@app.get("/api/v1/account/payment-options")
+def account_payment_options(
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    require_auth(request, s, "client")
+    return {
+        "onlinePaymentAvailable": bool(
+            SQUARE_TOKEN
+            and SQUARE_LOCATION_ID
+            and SQUARE_WEBHOOK_KEY
+            and SQUARE_WEBHOOK_URL
+        )
+    }
+
+
 @app.post(
     "/api/v1/account/reservations/{reservation_id}/checkout"
 )
