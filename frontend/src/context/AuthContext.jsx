@@ -655,12 +655,26 @@ export function AuthProvider({ children }) {
                 "expired-callback": () => {},
             });
 
-            await recaptchaRef.current.render();
-            confirmationRef.current = await linkWithPhoneNumber(
-                current,
-                phoneNumber.trim(),
-                recaptchaRef.current,
-            );
+            let sendTimeout;
+            try {
+                const sendOperation = (async () => {
+                    await recaptchaRef.current.render();
+                    return linkWithPhoneNumber(
+                        current,
+                        phoneNumber.trim(),
+                        recaptchaRef.current,
+                    );
+                })();
+                const timeoutOperation = new Promise((_, reject) => {
+                    sendTimeout = window.setTimeout(
+                        () => reject(new Error("El envío del SMS está tardando demasiado. Revisa tu conexión e inténtalo otra vez.")),
+                        30000,
+                    );
+                });
+                confirmationRef.current = await Promise.race([sendOperation, timeoutOperation]);
+            } finally {
+                if (sendTimeout) window.clearTimeout(sendTimeout);
+            }
             return true;
         } catch (error) {
             clearRecaptcha();
