@@ -1005,6 +1005,13 @@ class AdminRecoveryChallenge(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime)
 
 
+class PersonaWebhookReceipt(Base):
+    __tablename__ = "persona_webhook_receipts"
+
+    event_id: Mapped[str] = mapped_column(String(96), primary_key=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
 class ContactInquiry(Base):
     __tablename__ = "contact_inquiries"
 
@@ -4841,15 +4848,21 @@ def identity_status(
 
     can_start = bool(PERSONA_API_KEY and PERSONA_TEMPLATE_ID)
     approval_sync_configured = bool(PERSONA_WEBHOOK_SECRET)
+    missing_configuration = [
+        name for name, value in (
+            ("PERSONA_API_KEY", PERSONA_API_KEY),
+            ("PERSONA_INQUIRY_TEMPLATE_ID", PERSONA_TEMPLATE_ID),
+            ("PERSONA_WEBHOOK_SECRET", PERSONA_WEBHOOK_SECRET),
+        ) if not value
+    ]
     return {
         "status": u.identity_status,
         "provider": u.identity_provider,
         "inquiryId": u.identity_inquiry_id,
-        # A hosted session can start with the API key + inquiry template.
-        # Signed webhook delivery is separately required for automatic approval.
         "configured": can_start,
         "canStart": can_start,
         "approvalSyncConfigured": approval_sync_configured,
+        "missingConfiguration": missing_configuration,
     }
 
 
@@ -5062,30 +5075,26 @@ async def persona_webhook(
         raw.decode()
     )
 
-    event = payload.get(
-        "data"
-    ) or {}
+    event = payload.get("data") or {}
+    attrs = event.get("attributes") or {}
+    name = attrs.get("name", "")
 
-    attrs = event.get(
-        "attributes"
-    ) or {}
+    # The top-level event ID is evt_...; the Inquiry being updated is nested
+    # under attributes.payload.data.id and starts with inq_....
+    nested_payload = attrs.get("payload") if isinstance(attrs.get("payload"), dict) else {}
+    nested_data = nested_payload.get("data") if isinstance(nested_payload.get("data"), dict) else {}
+    inquiry_id = str(nested_data.get("id") or attrs.get("inquiry-id") or "").strip()
+    event_id = str(event.get("id") or "").strip()
+    if not inquiry_id.startswith("inq_") and event_id.startswith("inq_"):
+        inquiry_id = event_id
 
-    name = attrs.get(
-        "name",
-        "",
-    )
+    if event_id.startswith("evt_"):
+        if s.get(PersonaWebhookReceipt, event_id):
+            return {"ok": True, "duplicate": True}
+        s.add(PersonaWebhookReceipt(event_id=event_id, received_at=now()))
 
-    inquiry_id = (
-        event.get("id")
-        or (
-            (
-                attrs.get("payload")
-                or {}
-            )
-            .get("data")
-            or {}
-        ).get("id")
-    )
+    admin_notice = None
+    customer_notice = None
 
     # Completing submission is not the same as passing identity review.
     mapping = PERSONA_IDENTITY_EVENT_STATUS
@@ -5103,14 +5112,16 @@ async def persona_webhook(
         )
 
         if u:
+            previous_status = u.identity_status
+            next_status = mapping[name]
             # An out-of-order "completed" delivery must never undo an approval.
-            if u.identity_status != "verified" or mapping[name] == "verified":
-                u.identity_status = mapping[name]
+            if previous_status != "verified" or next_status == "verified":
+                u.identity_status = next_status
             customer = s.query(Customer).filter_by(user_id=u.id).first()
             consent = s.query(UserConsent).filter_by(user_id=u.id).first()
             if (
                 customer
-                and mapping[name] == "verified"
+                and next_status == "verified"
                 and u.name.strip()
                 and u.phone.strip()
                 and consent
@@ -5119,7 +5130,51 @@ async def persona_webhook(
             ):
                 customer.status = "ACTIVE"
 
+            # Notify on submission even though its state remains pending, and on
+            # every genuine decision change. The event receipt prevents retries.
+            should_notify = name == "inquiry.completed" or previous_status != next_status
+            if should_notify:
+                if name == "inquiry.completed":
+                    admin_notice = (
+                        "Documentos recibidos para revisión",
+                        f"{u.name or 'Un cliente'} completó la captura de identidad y licencia. Revisa el resultado en Persona.",
+                    )
+                    customer_notice = (
+                        "Documentos enviados",
+                        "Recibimos tu captura. Tu identidad está pendiente de revisión; te avisaremos cuando haya un resultado.",
+                    )
+                elif next_status == "verified":
+                    admin_notice = ("Identidad aprobada", f"La identidad de {u.name or 'un cliente'} fue aprobada por Persona.")
+                    customer_notice = ("Identidad verificada", "Persona confirmó tu identidad. Ya puedes continuar con los requisitos de alquiler.")
+                elif next_status == "failed":
+                    admin_notice = ("Verificación no aprobada", f"Persona rechazó la verificación de {u.name or 'un cliente'}. Revisa el caso.")
+                    customer_notice = ("Verificación requiere atención", "No se pudo aprobar tu verificación. Entra a tu cuenta y sigue las indicaciones para volver a intentarlo.")
+                elif next_status == "review":
+                    admin_notice = ("Verificación en revisión manual", f"Persona marcó la verificación de {u.name or 'un cliente'} para revisión.")
+                    customer_notice = ("Verificación en revisión", "Tu documentación está en revisión manual. Te avisaremos cuando termine.")
+                else:
+                    admin_notice = ("Actualización de verificación", f"Persona actualizó el estado de identidad de {u.name or 'un cliente'}.")
+                    customer_notice = ("Actualización de identidad", "El estado de tu verificación se actualizó.")
+
+                notify_admins(
+                    s,
+                    "identity",
+                    admin_notice[0],
+                    admin_notice[1],
+                    "/panel",
+                )
+                notify_user(
+                    s,
+                    u.id,
+                    "identity",
+                    customer_notice[0],
+                    customer_notice[1],
+                    "/account?tab=identity",
+                )
+
     s.commit()
+    if admin_notice:
+        send_admin_notification_email(s, admin_notice[0], admin_notice[1], "/panel")
 
     return {
         "ok": True,
