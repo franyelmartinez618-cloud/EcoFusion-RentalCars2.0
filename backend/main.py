@@ -1039,6 +1039,75 @@ def ensure_california_service_areas():
 ensure_california_service_areas()
 
 
+def bootstrap_admin_from_environment():
+    """One-time admin provisioning guarded by private Render environment values."""
+    if os.getenv("ADMIN_BOOTSTRAP_ON_START", "").strip() != "1":
+        return
+
+    token = os.getenv("ADMIN_BOOTSTRAP_TOKEN", "").strip()
+    username = os.getenv("ADMIN_BOOTSTRAP_USERNAME", "").strip().casefold()
+    password = os.getenv("ADMIN_BOOTSTRAP_PASSWORD", "")
+    recovery_code = os.getenv("ADMIN_BOOTSTRAP_RECOVERY_CODE", "")
+
+    if (
+        len(token) < 32
+        or not re.fullmatch(r"[A-Za-z0-9._-]{3,80}", username)
+        or len(password) < 14
+        or len(password) > 128
+        or len(recovery_code) < 20
+        or len(recovery_code) > 160
+    ):
+        raise RuntimeError("Admin bootstrap was requested but its private values are incomplete or invalid.")
+
+    session = SessionLocal()
+    try:
+        # Never reset or replace an administrator automatically.
+        if session.query(AdminCredential).first():
+            print("One-time admin bootstrap skipped: an administrator is already configured.")
+            return
+        if session.query(User).filter_by(firebase_uid=f"local-admin:{username}").first():
+            print("One-time admin bootstrap skipped: the requested local admin identity already exists.")
+            return
+
+        clock = now()
+        user = User(
+            firebase_uid=f"local-admin:{username}",
+            name=username,
+            email="",
+            phone="",
+            phone_verified=False,
+            role="admin",
+            provider="local_password",
+            active=True,
+            identity_status="not_started",
+            identity_provider="",
+            created_at=clock,
+            last_login_at=clock,
+        )
+        session.add(user)
+        session.flush()
+        session.add(AdminCredential(
+            user_id=user.id,
+            username=username,
+            password_hash=hash_admin_secret(password),
+            recovery_code_hash=hash_admin_secret(recovery_code),
+            failed_attempts=0,
+            recovery_failed_attempts=0,
+            created_at=clock,
+            password_changed_at=clock,
+        ))
+        session.commit()
+        print(f"One-time admin bootstrap completed for username: {username}")
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
+bootstrap_admin_from_environment()
+
+
 # ============================================================
 # FASTAPI APP
 # ============================================================
