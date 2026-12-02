@@ -10,7 +10,8 @@ function csrf() {
 export async function api(path, options = {}) {
   const method = (options.method || "GET").toUpperCase();
   const responseType = options.responseType || "json";
-  const { responseType: _responseType, ...fetchOptions } = options;
+  const fetchOptions = { ...options };
+  delete fetchOptions.responseType;
   const isFormData = typeof FormData !== "undefined" && fetchOptions.body instanceof FormData;
   const headers = { ...(isFormData ? {} : { "Content-Type": "application/json" }), ...(fetchOptions.headers || {}) };
   if (!["GET", "HEAD", "OPTIONS"].includes(method)) headers["X-CSRF-Token"] = csrf();
