@@ -1561,6 +1561,150 @@ def notify_admins(s, kind, title, message, link=""):
         notify_user(s, admin_id, kind, title, message, link)
 
 
+
+def send_transactional_email(to_email: str, subject: str, html: str, text_body: str = "", *, required: bool = False) -> bool:
+    """Send one transactional email through Sender. Marketing lists are never used."""
+    if not SENDER_API_TOKEN or not SENDER_FROM_EMAIL:
+        if required:
+            raise HTTPException(
+                503,
+                {
+                    "code": "EMAIL_PROVIDER_NOT_CONFIGURED",
+                    "message": "La verificación por correo todavía no está habilitada. Usa SMS o contacta con soporte.",
+                },
+            )
+        return False
+
+    try:
+        result = httpx.post(
+            "https://api.sender.net/v2/message/send",
+            headers={
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {SENDER_API_TOKEN}",
+            },
+            json={
+                "from": {"email": SENDER_FROM_EMAIL, "name": SENDER_FROM_NAME},
+                "to": {"email": to_email},
+                "subject": subject[:180],
+                "html": html,
+                "text": text_body[:10000],
+            },
+            timeout=12.0,
+        )
+        result.raise_for_status()
+        return True
+    except Exception as exc:
+        logger.warning("Transactional email delivery failed (%s)", type(exc).__name__)
+        if required:
+            raise HTTPException(
+                502,
+                {
+                    "code": "EMAIL_DELIVERY_FAILED",
+                    "message": "No pudimos enviar el código. Revisa el correo o inténtalo de nuevo.",
+                },
+            ) from exc
+        return False
+
+
+def send_admin_notification_email(s: DBSession, title: str, message: str, link: str = "") -> None:
+    recipients = set(ADMIN_NOTIFICATION_EMAILS)
+    for (email,) in (
+        s.query(User.email)
+        .join(AdminCredential, AdminCredential.user_id == User.id)
+        .filter(User.role == "admin", User.active.is_(True), User.email != "")
+        .all()
+    ):
+        if email:
+            recipients.add(email.strip().lower())
+
+    for email in sorted(recipients)[:MAX_ADMIN_ACCOUNTS]:
+        safe_title = str(title)[:140]
+        safe_message = str(message)[:500]
+        safe_link = str(link or "")[:240]
+        html = (
+            "<div style='font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#17231b'>"
+            "<h2>Frankey RentalsCars</h2>"
+            f"<h3>{safe_title}</h3><p>{safe_message}</p>"
+            + (f"<p><a href='{FRONTEND_ORIGIN.rstrip('/')}{safe_link}'>Abrir panel</a></p>" if safe_link.startswith("/") else "")
+            + "</div>"
+        )
+        send_transactional_email(
+            email,
+            f"Frankey RentalsCars · {safe_title}",
+            html,
+            f"{safe_title}\n{safe_message}",
+        )
+
+
+def send_customer_notification_email(s: DBSession, user_id: int, title: str, message: str, link: str = "") -> None:
+    customer_user = s.get(User, int(user_id))
+    if not customer_user or not customer_user.email:
+        return
+    safe_link = str(link or "")[:240]
+    html = (
+        "<div style='font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#17231b'>"
+        "<h2>Frankey RentalsCars</h2>"
+        f"<h3>{str(title)[:140]}</h3><p>{str(message)[:500]}</p>"
+        + (f"<p><a href='{FRONTEND_ORIGIN.rstrip('/')}{safe_link}'>Ver mi cuenta</a></p>" if safe_link.startswith("/") else "")
+        + "</div>"
+    )
+    send_transactional_email(
+        customer_user.email,
+        f"Frankey RentalsCars · {str(title)[:140]}",
+        html,
+        f"{str(title)[:140]}\n{str(message)[:500]}",
+    )
+
+
+def send_admin_push_notifications(s: DBSession, title: str, message: str, link: str = "") -> None:
+    """Deliver web-push to opted-in admin browsers, including closed admin tabs."""
+    if not (webpush and VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY):
+        return
+
+    subscriptions = (
+        s.query(AdminPushSubscription)
+        .join(User, User.id == AdminPushSubscription.user_id)
+        .join(AdminCredential, AdminCredential.user_id == User.id)
+        .filter(User.role == "admin", User.active.is_(True))
+        .limit(MAX_ADMIN_ACCOUNTS * 5)
+        .all()
+    )
+    payload = json.dumps({
+        "title": str(title)[:140],
+        "body": str(message)[:240],
+        "url": link if isinstance(link, str) and link.startswith("/") else "/panel",
+    })
+    removed = False
+    for subscription in subscriptions:
+        try:
+            webpush(
+                subscription_info={
+                    "endpoint": subscription.endpoint,
+                    "keys": {"p256dh": subscription.p256dh, "auth": subscription.auth},
+                },
+                data=payload,
+                vapid_private_key=VAPID_PRIVATE_KEY,
+                vapid_claims={"sub": VAPID_SUBJECT},
+                ttl=3600,
+                timeout=5,
+            )
+        except WebPushException as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            logger.warning("Admin push delivery failed (%s)", status or type(exc).__name__)
+            if status in {404, 410}:
+                s.delete(subscription)
+                removed = True
+        except Exception as exc:
+            logger.warning("Admin push delivery failed (%s)", type(exc).__name__)
+    if removed:
+        s.commit()
+
+
+def registration_email_code_hash(firebase_uid: str, salt: str, code: str) -> str:
+    return hashlib.sha256(f"{firebase_uid}:{salt}:{code}".encode("utf-8")).hexdigest()
+
+
 _AUTH_IP_WINDOW_SECONDS = 15 * 60
 _AUTH_IP_MAX_ATTEMPTS = 20
 _AUTH_IP_ATTEMPTS: dict[str, list[float]] = {}
@@ -2219,6 +2363,152 @@ def exchange_firebase(
     }
 
 
+
+@app.get("/api/v1/auth/registration/options")
+def registration_options():
+    return {"emailCodeEnabled": bool(SENDER_API_TOKEN and SENDER_FROM_EMAIL)}
+
+
+@app.post("/api/v1/auth/registration/email-code")
+def send_registration_email_code(
+    payload: RegistrationEmailCodeRequest,
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    enforce_auth_ip_rate_limit(request)
+    verify_firebase_app_check(request)
+    try:
+        decoded = verify_firebase_id_token(payload.id_token)
+    except Exception as exc:
+        raise HTTPException(401, "La sesión de registro expiró. Inicia sesión de nuevo.") from exc
+
+    uid = decoded.get("uid") or decoded.get("sub")
+    email = (decoded.get("email") or "").strip().lower()
+    provider = decoded.get("firebase", {}).get("sign_in_provider") or "unknown"
+    if not uid or not email or provider not in {"password", "google.com"}:
+        raise HTTPException(422, "Esta cuenta no tiene un correo compatible con la verificación.")
+    if not SENDER_API_TOKEN or not SENDER_FROM_EMAIL:
+        raise HTTPException(
+            503,
+            {
+                "code": "EMAIL_PROVIDER_NOT_CONFIGURED",
+                "message": "La verificación por correo aún no está habilitada. Usa SMS por ahora.",
+            },
+        )
+
+    challenge = (
+        s.query(RegistrationEmailCode)
+        .filter_by(firebase_uid=uid)
+        .with_for_update()
+        .first()
+    )
+    clock = now()
+    if challenge and challenge.verified_at:
+        return {"ok": True, "alreadyVerified": True}
+    if challenge and challenge.sent_at > clock - __import__("datetime").timedelta(seconds=45):
+        raise HTTPException(429, "Espera 45 segundos antes de solicitar otro código.")
+    if challenge and challenge.attempts >= 5 and challenge.expires_at > clock:
+        raise HTTPException(429, "Se agotaron los intentos. Solicita un nuevo código más tarde.")
+
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    salt = secrets.token_hex(16)
+    expires_at = clock + __import__("datetime").timedelta(minutes=10)
+    if challenge is None:
+        challenge = RegistrationEmailCode(
+            firebase_uid=uid,
+            email=email,
+            code_hash=registration_email_code_hash(uid, salt, code),
+            code_salt=salt,
+            attempts=0,
+            sent_at=clock,
+            expires_at=expires_at,
+            created_at=clock,
+        )
+        s.add(challenge)
+    else:
+        challenge.email = email
+        challenge.code_hash = registration_email_code_hash(uid, salt, code)
+        challenge.code_salt = salt
+        challenge.attempts = 0
+        challenge.sent_at = clock
+        challenge.expires_at = expires_at
+        challenge.verified_at = None
+
+    html = (
+        "<div style='font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#17231b'>"
+        "<h2>Frankey RentalsCars</h2><p>Usa este código para confirmar tu correo y completar tu cuenta:</p>"
+        f"<div style='font-size:32px;font-weight:800;letter-spacing:8px;padding:18px;background:#f1f5f2;border-radius:12px'>{code}</div>"
+        "<p>El código vence en 10 minutos. No lo compartas con nadie.</p>"
+        "</div>"
+    )
+    try:
+        send_transactional_email(
+            email,
+            "Tu código de verificación · Frankey RentalsCars",
+            html,
+            f"Tu código de verificación es {code}. Vence en 10 minutos. No lo compartas.",
+            required=True,
+        )
+        s.commit()
+    except Exception:
+        s.rollback()
+        raise
+    return {"ok": True, "expiresInSeconds": 600}
+
+
+@app.post("/api/v1/auth/registration/email-code/verify")
+def verify_registration_email_code(
+    payload: RegistrationEmailCodeVerify,
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    enforce_auth_ip_rate_limit(request)
+    verify_firebase_app_check(request)
+    try:
+        decoded = verify_firebase_id_token(payload.id_token)
+    except Exception as exc:
+        raise HTTPException(401, "La sesión de registro expiró. Inicia sesión de nuevo.") from exc
+
+    uid = decoded.get("uid") or decoded.get("sub")
+    email = (decoded.get("email") or "").strip().lower()
+    if not uid or not email:
+        raise HTTPException(401, "No pudimos identificar el correo de esta cuenta.")
+
+    challenge = (
+        s.query(RegistrationEmailCode)
+        .filter_by(firebase_uid=uid, email=email)
+        .with_for_update()
+        .first()
+    )
+    clock = now()
+    if not challenge:
+        raise HTTPException(409, "Solicita primero un código de verificación.")
+    if challenge.verified_at:
+        return {"ok": True, "emailVerified": True}
+    if challenge.expires_at <= clock:
+        raise HTTPException(410, "El código venció. Solicita uno nuevo.")
+    if challenge.attempts >= 5:
+        raise HTTPException(429, "Se agotaron los intentos. Solicita un código nuevo.")
+
+    expected = registration_email_code_hash(uid, challenge.code_salt, payload.code.strip())
+    if not hmac.compare_digest(expected, challenge.code_hash):
+        challenge.attempts += 1
+        s.commit()
+        raise HTTPException(400, "El código no es válido. Revisa el mensaje e inténtalo otra vez.")
+
+    if firebase_auth is None or not firebase_ready():
+        raise HTTPException(503, "La verificación de identidad no está disponible temporalmente.")
+    try:
+        firebase_auth.update_user(uid, email_verified=True)
+    except Exception as exc:
+        raise HTTPException(502, "No pudimos confirmar el correo en el proveedor de identidad.") from exc
+
+    challenge.verified_at = clock
+    challenge.expires_at = clock + __import__("datetime").timedelta(hours=24)
+    s.commit()
+    return {"ok": True, "emailVerified": True}
+
+
 @app.post("/api/v1/auth/registration/complete")
 def complete_customer_registration(
     payload: RegistrationCompletePayload,
@@ -2771,6 +3061,64 @@ def admin_auth_activity(request: Request, response: Response, s: DBSession = Dep
     s.commit()
     set_cookies(response, sess.id, sess.csrf_token, max_age=ADMIN_SESSION_TTL)
     return {"ok": True, "expiresInSeconds": ADMIN_SESSION_TTL}
+
+
+
+@app.get("/api/v1/admin/push/config")
+def admin_push_config(request: Request, s: DBSession = Depends(db)):
+    require_auth(request, s, "admin")
+    return {
+        "enabled": bool(VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY and webpush),
+        "publicKey": VAPID_PUBLIC_KEY if VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY and webpush else "",
+    }
+
+
+@app.post("/api/v1/admin/push/subscriptions")
+def save_admin_push_subscription(
+    payload: AdminPushSubscriptionPayload,
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    sess, user = require_auth(request, s, "admin")
+    require_csrf(request, sess)
+    if not (VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY and webpush):
+        raise HTTPException(503, "Las notificaciones de navegador no están configuradas.")
+    endpoint = payload.endpoint.strip()
+    keys = payload.keys if isinstance(payload.keys, dict) else {}
+    p256dh = str(keys.get("p256dh") or "").strip()
+    auth_key = str(keys.get("auth") or "").strip()
+    if not endpoint.startswith("https://") or not p256dh or not auth_key:
+        raise HTTPException(422, "La suscripción del navegador no es válida.")
+
+    subscription = s.query(AdminPushSubscription).filter_by(endpoint=endpoint).with_for_update().first()
+    if subscription is None:
+        subscription = AdminPushSubscription(
+            user_id=user.id,
+            endpoint=endpoint,
+            p256dh=p256dh[:256],
+            auth=auth_key[:256],
+            created_at=now(),
+        )
+        s.add(subscription)
+    else:
+        subscription.user_id = user.id
+        subscription.p256dh = p256dh[:256]
+        subscription.auth = auth_key[:256]
+    s.commit()
+    return {"ok": True}
+
+
+@app.delete("/api/v1/admin/push/subscriptions")
+def remove_admin_push_subscription(
+    payload: AdminPushSubscriptionPayload,
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    sess, user = require_auth(request, s, "admin")
+    require_csrf(request, sess)
+    s.query(AdminPushSubscription).filter_by(user_id=user.id, endpoint=payload.endpoint.strip()).delete(synchronize_session=False)
+    s.commit()
+    return {"ok": True}
 
 
 @app.get("/api/v1/notifications")
