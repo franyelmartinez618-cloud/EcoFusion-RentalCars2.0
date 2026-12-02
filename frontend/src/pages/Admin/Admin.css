@@ -297,3 +297,5 @@ html[data-theme="dark"] .admin-app {
 @media(max-width:620px){.admin-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-panel__header{align-items:flex-start;flex-direction:column;gap:11px;padding:17px}.admin-payment-stats{grid-template-columns:1fr;padding:14px}.admin-payment-row{grid-template-columns:minmax(0,1fr) auto;gap:7px}.admin-payment-row__main{grid-column:1}.admin-payment-row__amount{grid-column:2;grid-row:1}.admin-payment-status{grid-column:1}.admin-payment-link{grid-column:2;grid-row:2}.admin-payment-connection,.admin-payment-flow{margin-left:14px;margin-right:14px}.admin-topbar__actions{justify-content:flex-start}.admin-user{max-width:125px}}
 
 .admin-login-honeypot{position:absolute!important;left:-10000px!important;top:auto!important;width:1px!important;height:1px!important;overflow:hidden!important;opacity:0!important;pointer-events:none!important}
+
+.admin-login-honeypot{position:absolute!important;left:-10000px!important;top:auto!important;width:1px!important;height:1px!important;overflow:hidden!important;opacity:0!important;pointer-events:none!important}
