@@ -64,7 +64,6 @@ export default function Navbar() {
         ["/", t.nav.home],
         ["/vehicles", t.nav.vehicles],
         ["/about", t.nav.about],
-        ["/contact", t.nav.contact],
     ];
 
     return (

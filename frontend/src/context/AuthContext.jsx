@@ -58,8 +58,13 @@ async function req(path, options = {}) {
         const detailMessage = typeof detail === "string" ? detail : detail?.message;
         const code = detail?.code || data?.code || "";
         const internalDetail = /sql|database|mysql|sqlite|postgres|traceback|exception|stack|internal server|not configured|connection|constraint|table|column|firebase|square|persona|webhook|redis|backend|api/i;
-        const message = response.status >= 500 || (detailMessage && internalDetail.test(detailMessage))
-            ? "No pudimos completar la operación. Inténtalo de nuevo más tarde."
+        const firebaseExchange = path === "/auth/firebase";
+        const message = firebaseExchange && response.status === 401
+            ? "Google completó el acceso, pero el backend no pudo validar el token de Firebase. Comprueba que el proyecto Firebase del sitio y FIREBASE_PROJECT_ID del backend sean el mismo."
+            : firebaseExchange && response.status >= 500
+                ? "Google completó el acceso, pero el servidor no pudo crear la sesión. Comprueba la conexión del backend y vuelve a intentarlo."
+                : response.status >= 500 || (detailMessage && internalDetail.test(detailMessage))
+                    ? "No pudimos completar la operación. Inténtalo de nuevo más tarde."
             : response.status === 429
                 ? "Has realizado demasiadas solicitudes. Espera un momento y vuelve a intentarlo."
                 : response.status === 401
@@ -110,7 +115,7 @@ function firebaseError(error, t) {
         "auth/captcha-check-failed": t.account.authErrors.captchaFailed || "No pudimos completar la verificación de seguridad. Inténtalo de nuevo.",
         "auth/missing-phone-number": t.account.authErrors.invalidPhone || "Introduce un número de teléfono válido.",
     };
-    return map[error?.code] || error?.message || t.account.authErrors.generic;
+    return map[error?.code] || (error?.code ? `${t.account.authErrors.generic} (${error.code})` : error?.message || t.account.authErrors.generic);
 }
 
 async function exchangeFirebaseSession(firebaseUser, profileName = "", mode = "login") {
