@@ -96,4 +96,8 @@ export const apiClient = {
   updateProfile: (name, phone="") => api("/auth/profile", { method: "PATCH", body: JSON.stringify({ name, phone }) }),
   consent: (payload) => api("/auth/consent", { method: "POST", body: JSON.stringify(payload) }),
   security: () => api("/admin/security"),
+  adminActivity: () => api("/admin/auth/activity", { method: "POST", body: JSON.stringify({}) }),
+  notifications: () => api("/notifications"),
+  markNotificationRead: (id) => api(`/notifications/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({}) }),
+  markAllNotificationsRead: () => api("/notifications/read-all", { method: "POST", body: JSON.stringify({}) }),
 };
