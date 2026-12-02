@@ -1524,7 +1524,10 @@ class FirebaseExchange(BaseModel):
         max_length=5000,
     )
 
-    mode: Literal["login", "register"] = "login"
+    # "register" is retained for compatibility with older clients but is now
+    # read-only. New FRANKEY customer records are created only by the final
+    # registration-complete endpoint after every required onboarding step.
+    mode: Literal["login", "register", "check"] = "login"
 
     profile_name: str = Field(
         default="",
@@ -1532,6 +1535,15 @@ class FirebaseExchange(BaseModel):
     )
 
     website: str = Field(default="", max_length=200)
+
+
+class RegistrationCompletePayload(BaseModel):
+    id_token: str = Field(min_length=20, max_length=5000)
+    profile_name: str = Field(min_length=2, max_length=160)
+    phone: str = Field(min_length=8, max_length=40)
+    privacy_version: str = Field(min_length=1, max_length=40)
+    terms_version: str = Field(min_length=1, max_length=40)
+    marketing_opt_in: bool = False
 
 
 class AdminLoginPayload(BaseModel):
@@ -1883,6 +1895,65 @@ def _find_user_for_firebase_identity(
     return None, None, "none"
 
 
+def _verified_registration_candidate(
+    s: DBSession,
+    uid: str,
+    email: str,
+    phone: str,
+) -> Optional[User]:
+    """Read-only lookup used before creating an account; never links or writes identities."""
+    candidates: dict[int, User] = {}
+
+    direct = s.query(User).filter_by(firebase_uid=uid).first()
+    if direct:
+        candidates[direct.id] = direct
+
+    identity_matches = (
+        s.query(User)
+        .join(UserIdentity, UserIdentity.user_id == User.id)
+        .filter(UserIdentity.firebase_uid == uid)
+        .all()
+    )
+    for match in identity_matches:
+        candidates[match.id] = match
+
+    if email:
+        email_matches = s.query(User).filter(func.lower(User.email) == email).all()
+        for match in email_matches:
+            candidates[match.id] = match
+        identity_email_matches = (
+            s.query(User)
+            .join(UserIdentity, UserIdentity.user_id == User.id)
+            .filter(func.lower(UserIdentity.email) == email)
+            .all()
+        )
+        for match in identity_email_matches:
+            candidates[match.id] = match
+
+    if phone:
+        phone_matches = s.query(User).filter(User.phone == phone).all()
+        for match in phone_matches:
+            candidates[match.id] = match
+        identity_phone_matches = (
+            s.query(User)
+            .join(UserIdentity, UserIdentity.user_id == User.id)
+            .filter(UserIdentity.phone == phone)
+            .all()
+        )
+        for match in identity_phone_matches:
+            candidates[match.id] = match
+
+    if len(candidates) > 1:
+        raise HTTPException(
+            409,
+            {
+                "code": "ACCOUNT_AMBIGUOUS",
+                "message": "More than one FRANKEY account matches this verified identity. Contact support before linking the account.",
+            },
+        )
+    return next(iter(candidates.values()), None)
+
+
 @app.post("/api/v1/auth/firebase")
 def exchange_firebase(
     payload: FirebaseExchange,
@@ -1904,7 +1975,7 @@ def exchange_firebase(
 
     uid = decoded.get("uid") or decoded.get("sub")
     email = (decoded.get("email") or "").lower().strip()
-    phone = decoded.get("phone_number") or ""
+    phone = (decoded.get("phone_number") or "").strip()
     provider = (
         decoded.get("firebase", {})
         .get("sign_in_provider")
@@ -1914,15 +1985,70 @@ def exchange_firebase(
     identity_verified = email_verified or provider == "phone"
 
     if not uid:
-        raise HTTPException(
-            401,
-            "Firebase token has no user identity",
-        )
+        raise HTTPException(401, "Firebase token has no user identity")
 
-    if provider == "password" and not email_verified and payload.mode == "login":
+    # Registration checks are deliberately read-only. They only detect an
+    # already completed FRANKEY account; they do not insert a User, Customer,
+    # identity, consent, audit record or session.
+    if payload.mode in {"register", "check"}:
+        if provider == "password" and not email_verified:
+            raise HTTPException(
+                403,
+                {
+                    "code": "EMAIL_NOT_VERIFIED",
+                    "message": "Verifica tu correo electrónico antes de continuar.",
+                },
+            )
+        candidate = _verified_registration_candidate(
+            s,
+            uid,
+            email if email_verified else "",
+            phone if identity_verified else "",
+        )
+        if candidate is not None:
+            if candidate.role == "admin":
+                raise HTTPException(
+                    403,
+                    "Administrator accounts must use the separate administrator sign-in.",
+                )
+            customer = s.query(Customer).filter_by(user_id=candidate.id).first()
+            consent = s.query(UserConsent).filter_by(user_id=candidate.id).first()
+            registration_complete = bool(
+                customer
+                and customer.status == "ACTIVE"
+                and consent
+                and consent.privacy_version == PRIVACY_VERSION
+                and consent.terms_version == TERMS_VERSION
+                and candidate.name.strip()
+                and candidate.phone.strip()
+                and candidate.phone_verified
+                and (
+                    not REQUIRE_IDENTITY_FOR_REGISTRATION
+                    or candidate.identity_status == "verified"
+                )
+            )
+            if registration_complete:
+                raise HTTPException(
+                    409,
+                    {
+                        "code": "ACCOUNT_EXISTS",
+                        "message": "Ya existe una cuenta registrada con este correo. Inicia sesión para continuar.",
+                    },
+                )
+        return {
+            "registrationRequired": True,
+            "email": email,
+            "profileName": decoded.get("name") or "",
+            "provider": provider,
+        }
+
+    if provider == "password" and not email_verified:
         raise HTTPException(
             403,
-            "Please verify your email before signing in.",
+            {
+                "code": "EMAIL_NOT_VERIFIED",
+                "message": "Verifica tu correo electrónico antes de iniciar sesión.",
+            },
         )
 
     u, identity, match_type = _find_user_for_firebase_identity(
@@ -1939,175 +2065,239 @@ def exchange_firebase(
             "Administrator accounts must use the separate administrator sign-in.",
         )
 
-    if u is None and payload.mode == "login":
+    if u is None:
         raise HTTPException(
             409,
             {
                 "code": "REGISTRATION_REQUIRED",
-                "message": "This identity is authenticated with Firebase but does not have an FRANKEY customer account yet.",
+                "message": "Completa el registro de FRANKEY antes de continuar.",
                 "email": email,
             },
         )
 
-    display_source = (
-        payload.profile_name.strip()
-        or decoded.get("name")
-        or (email.split("@")[0] if email else "Customer")
-    )
-    display = " ".join(display_source.split())[:160]
+    if not u.active:
+        raise HTTPException(403, "Esta cuenta está desactivada. Contacta con soporte.")
 
-    if u is None:
-        # Firebase/email identities always create customer accounts. Admin privileges
-        # are provisioned only through the separate local-admin setup command.
-        role = "client"
-        u = User(
+    u.last_login_at = now()
+    if identity:
+        identity.provider = provider
+        identity.email = email or identity.email
+        identity.phone = phone or identity.phone
+        identity.verified = identity.verified or identity_verified
+        identity.last_seen_at = now()
+
+    sid, csrf = new_session(s, u.id)
+    audit(
+        s,
+        request,
+        u.id,
+        "login",
+        "users",
+        u.id,
+        {"provider": provider, "matchType": match_type},
+    )
+    s.commit()
+    set_cookies(response, sid, csrf)
+    return {
+        "user": _auth_user_payload(s, u),
+        "sessionCreated": True,
+        "requiresVerification": False,
+    }
+
+
+@app.post("/api/v1/auth/registration/complete")
+def complete_customer_registration(
+    payload: RegistrationCompletePayload,
+    request: Request,
+    response: Response,
+    s: DBSession = Depends(db),
+):
+    """Atomically create/activate a FRANKEY customer after verified onboarding."""
+    enforce_auth_ip_rate_limit(request)
+    verify_firebase_app_check(request)
+
+    try:
+        decoded = verify_firebase_id_token(payload.id_token)
+    except Exception as exc:
+        raise HTTPException(401, "Invalid or expired Firebase identity token") from exc
+
+    uid = decoded.get("uid") or decoded.get("sub")
+    email = (decoded.get("email") or "").lower().strip()
+    provider = (
+        decoded.get("firebase", {}).get("sign_in_provider")
+        or "unknown"
+    )
+    email_verified = bool(decoded.get("email_verified"))
+    verified_phone = (
+        decoded.get("phone_number")
+        or (
+            decoded.get("firebase", {})
+            .get("identities", {})
+            .get("phone", [None])[0]
+        )
+        or ""
+    ).strip()
+    submitted_phone = payload.phone.strip()
+    name = " ".join(payload.profile_name.split())[:160]
+
+    if not uid:
+        raise HTTPException(401, "Firebase token has no user identity")
+    if len(name) < 2:
+        raise HTTPException(422, "Introduce tu nombre completo.")
+    if provider == "password" and (not email or not email_verified):
+        raise HTTPException(
+            403,
+            {
+                "code": "EMAIL_NOT_VERIFIED",
+                "message": "Verifica tu correo electrónico antes de completar el registro.",
+            },
+        )
+    if provider == "google.com" and (not email or not email_verified):
+        raise HTTPException(403, "No se pudo verificar el correo de Google.")
+    if not verified_phone:
+        raise HTTPException(
+            403,
+            {
+                "code": "PHONE_NOT_VERIFIED",
+                "message": "Verifica tu número de teléfono antes de completar el registro.",
+            },
+        )
+    if re.sub(r"\D", "", verified_phone) != re.sub(r"\D", "", submitted_phone):
+        raise HTTPException(403, "El teléfono verificado no coincide con el número del perfil.")
+    if payload.privacy_version != PRIVACY_VERSION or payload.terms_version != TERMS_VERSION:
+        raise HTTPException(
+            409,
+            {
+                "code": "CONSENT_VERSION_MISMATCH",
+                "message": "Los documentos legales cambiaron. Actualiza la página y vuelve a aceptar los términos.",
+            },
+        )
+
+    phone = verified_phone[:40]
+    candidate = _verified_registration_candidate(s, uid, email, phone)
+    if candidate is not None and candidate.role == "admin":
+        raise HTTPException(403, "Administrator accounts must use the separate administrator sign-in.")
+    if candidate is not None:
+        existing_customer = s.query(Customer).filter_by(user_id=candidate.id).first()
+        existing_consent = s.query(UserConsent).filter_by(user_id=candidate.id).first()
+        already_complete = bool(
+            existing_customer
+            and existing_customer.status == "ACTIVE"
+            and existing_consent
+            and existing_consent.privacy_version == PRIVACY_VERSION
+            and existing_consent.terms_version == TERMS_VERSION
+            and candidate.phone_verified
+            and candidate.name.strip()
+        )
+        if already_complete:
+            s.rollback()
+            raise HTTPException(
+                409,
+                {
+                    "code": "ACCOUNT_EXISTS",
+                    "message": "Ya existe una cuenta registrada con este correo. Inicia sesión para continuar.",
+                },
+            )
+        if not candidate.active:
+            s.rollback()
+            raise HTTPException(403, "Esta cuenta está desactivada. Contacta con soporte.")
+        user = candidate
+    else:
+        user = User(
             firebase_uid=uid,
-            name=display,
+            name=name,
             email=email,
             phone=phone,
-            phone_verified=(provider == "phone" and bool(phone)),
-            role=role,
+            phone_verified=True,
+            role="client",
             provider=provider,
             active=True,
             identity_status="not_started",
             created_at=now(),
             last_login_at=now(),
         )
-        s.add(u)
+        s.add(user)
         s.flush()
 
-        if role == "client":
-            parts = display.split(" ", 1)
-            s.add(
-                Customer(
-                    user_id=u.id,
-                    first_name=parts[0],
-                    last_name=parts[1] if len(parts) > 1 else "",
-                    email=email,
-                    phone=phone,
-                    status="PENDING_REGISTRATION",
-                )
-            )
+    # Only this final step persists a new customer profile. Before this point,
+    # the Firebase identity is provisional and no FRANKEY customer row exists.
+    user.name = name
+    user.email = email or user.email
+    user.phone = phone
+    user.phone_verified = True
+    user.provider = provider
+    user.last_login_at = now()
+    if not user.firebase_uid:
+        user.firebase_uid = uid
 
+    identity = s.query(UserIdentity).filter_by(firebase_uid=uid).first()
+    if identity is None:
         identity = UserIdentity(
-            user_id=u.id,
+            user_id=user.id,
             firebase_uid=uid,
             provider=provider,
             email=email,
             phone=phone,
-            verified=identity_verified,
+            verified=True,
             created_at=now(),
             last_seen_at=now(),
         )
         s.add(identity)
-        s.flush()
     else:
-        u.name = display or u.name
-        u.email = email or u.email
-        if phone and phone != u.phone and provider != "phone":
-            u.phone_verified = False
-        u.phone = phone or u.phone
-        if provider == "phone" and phone:
-            u.phone_verified = True
-        u.provider = provider
-        if u.last_login_at is not None:
-            u.last_login_at = now()
-        else:
-            u.last_login_at = now()
-
-        if identity:
-            identity.provider = provider
-            identity.email = email or identity.email
-            identity.phone = phone or identity.phone
-            identity.verified = identity.verified or identity_verified
-            identity.last_seen_at = now()
-
-        customer = (
-            s.query(Customer)
-            .filter_by(user_id=u.id)
-            .first()
-        )
-        if u.role == "client" and customer is None:
-            parts = u.name.split(" ", 1)
-            s.add(
-                Customer(
-                    user_id=u.id,
-                    first_name=parts[0] if parts else "",
-                    last_name=parts[1] if len(parts) > 1 else "",
-                    email=u.email,
-                    phone=u.phone,
-                    status="PENDING_REGISTRATION",
-                )
-            )
-            s.flush()
-
-    if payload.mode == "register":
-        customer, _, _, _, _ = _user_registration_state(s, u)
-        if customer and customer.status == "ACTIVE":
+        if identity.user_id != user.id:
             s.rollback()
-            raise HTTPException(
-                409,
-                {
-                    "code": "ACCOUNT_EXISTS",
-                    "message": "This identity is already linked to an active FRANKEY account.",
-                },
-            )
-    else:
-        customer, _, _, _, _ = _user_registration_state(s, u)
-        if customer is None and u.role == "client":
-            s.rollback()
-            raise HTTPException(
-                409,
-                {
-                    "code": "REGISTRATION_REQUIRED",
-                    "message": "Complete your FRANKEY registration before signing in.",
-                    "email": email,
-                },
-            )
+            raise HTTPException(409, {"code": "ACCOUNT_EXISTS", "message": "Ya existe una cuenta con estos datos verificados. Inicia sesión para continuar."})
+        identity.provider = provider
+        identity.email = email or identity.email
+        identity.phone = phone
+        identity.verified = True
+        identity.last_seen_at = now()
 
-    needs_email_verification = (
-        payload.mode == "register"
-        and provider == "password"
-        and not email_verified
-    )
-
-    if needs_email_verification:
-        audit(
-            s,
-            request,
-            u.id,
-            "register_identity",
-            "users",
-            u.id,
-            {"provider": provider, "matchType": match_type, "requiresVerification": True},
+    parts = name.split(" ", 1)
+    customer = s.query(Customer).filter_by(user_id=user.id).first()
+    if customer is None:
+        customer = Customer(
+            user_id=user.id,
+            first_name=parts[0],
+            last_name=parts[1] if len(parts) > 1 else "",
+            email=email,
+            phone=phone,
+            status="PENDING_REGISTRATION",
         )
-        s.commit()
-        return {
-            "user": _auth_user_payload(s, u),
-            "sessionCreated": False,
-            "requiresVerification": True,
-        }
+        s.add(customer)
+    customer.first_name = parts[0]
+    customer.last_name = parts[1] if len(parts) > 1 else ""
+    customer.email = email
+    customer.phone = phone
+    customer.status = "PENDING_REGISTRATION" if REQUIRE_IDENTITY_FOR_REGISTRATION and user.identity_status != "verified" else "ACTIVE"
 
-    sid, csrf = new_session(s, u.id)
+    consent = s.query(UserConsent).filter_by(user_id=user.id).first()
+    if consent is None:
+        consent = UserConsent(user_id=user.id)
+        s.add(consent)
+    consent.privacy_version = payload.privacy_version
+    consent.terms_version = payload.terms_version
+    consent.marketing_opt_in = bool(payload.marketing_opt_in)
+    consent.accepted_at = now()
+    consent.ip = request.client.host if request.client else ""
+    consent.user_agent = request.headers.get("user-agent", "")[:500]
 
+    sid, csrf = new_session(s, user.id)
     audit(
         s,
         request,
-        u.id,
-        "register_identity" if payload.mode == "register" else "login",
+        user.id,
+        "registration_completed",
         "users",
-        u.id,
-        {"provider": provider, "matchType": match_type},
+        user.id,
+        {"provider": provider, "emailVerified": bool(email_verified), "phoneVerified": True},
     )
-
     s.commit()
-
     set_cookies(response, sid, csrf)
-
     return {
-        "user": _auth_user_payload(s, u),
+        "user": _auth_user_payload(s, user),
         "sessionCreated": True,
-        "requiresVerification": False,
+        "registrationCompleted": True,
     }
 
 
