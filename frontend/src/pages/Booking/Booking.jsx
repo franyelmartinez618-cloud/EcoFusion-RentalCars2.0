@@ -5,6 +5,7 @@ import { useAppData } from "../../context/AppDataContext";
 import { useAuth } from "../../context/AuthContext";
 import { apiClient } from "../../services/api";
 import { getVehicleImage } from "../../utils/vehicleImage";
+import LocationAutocomplete from "../../components/LocationAutocomplete/LocationAutocomplete";
 import { Link, navigate } from "../../utils/router";
 import "./Booking.css";
 
@@ -39,10 +40,13 @@ function Booking() {
     const [reservation, setReservation] = useState(null);
     const [error, setError] = useState("");
     const [identityRequired, setIdentityRequired] = useState(false);
+    const [resolvedLocations, setResolvedLocations] = useState([]);
 
     const activeLocations = useMemo(
-        () => (locations || []).filter((location) => location?.active !== false && location?.id != null),
-        [locations],
+        () => [...(locations || []), ...resolvedLocations]
+            .filter((location) => location?.active !== false && location?.id != null && location?.countryCode === "US" && location?.region === "California")
+            .filter((location, index, rows) => rows.findIndex((item) => String(item.id) === String(location.id)) === index),
+        [locations, resolvedLocations],
     );
     const money = (value) => {
         const amount = Number(value);
@@ -140,18 +144,29 @@ function Booking() {
                         <div className="booking-flow__grid">
                             <form className="booking-flow__form" onSubmit={submit}>
                                 <div className="booking-flow__section-title"><span>01</span><div><h2>{language === "es" ? "Fechas y ubicaciones" : "Dates and locations"}</h2><p>{language === "es" ? "Selecciona dónde recoges y devuelves el vehículo." : "Choose where you will pick up and return the vehicle."}</p></div></div>
-                                <label>{language === "es" ? "Lugar de recogida" : "Pickup location"}
-                                    <select value={pickupLocationId} onChange={(event) => { setPickupLocationId(event.target.value); if (returnLocationId === pickupLocationId) setReturnLocationId(event.target.value); }} required>
-                                        <option value="">{language === "es" ? "Selecciona una sede" : "Select a location"}</option>
-                                        {activeLocations.map((location) => <option key={location.id} value={String(location.id)}>{[location.name, location.city, location.region, location.countryCode].filter(Boolean).join(" · ")}</option>)}
-                                    </select>
-                                </label>
-                                <label>{language === "es" ? "Lugar de devolución" : "Return location"}
-                                    <select value={returnLocationId} onChange={(event) => setReturnLocationId(event.target.value)} required>
-                                        <option value="">{language === "es" ? "Selecciona una sede" : "Select a location"}</option>
-                                        {activeLocations.map((location) => <option key={location.id} value={String(location.id)}>{[location.name, location.city, location.region, location.countryCode].filter(Boolean).join(" · ")}</option>)}
-                                    </select>
-                                </label>
+                                <LocationAutocomplete
+                                    id="booking-pickup-location"
+                                    label={language === "es" ? "Lugar de recogida" : "Pickup location"}
+                                    locations={activeLocations}
+                                    value={pickupLocationId}
+                                    onChange={(value) => {
+                                        setPickupLocationId(value);
+                                        if (returnLocationId === pickupLocationId) setReturnLocationId(value);
+                                    }}
+                                    onResolved={(location) => setResolvedLocations((current) => [...current.filter((item) => String(item.id) !== String(location.id)), location])}
+                                    language={language}
+                                    placeholder={language === "es" ? "Busca una ciudad, zona o dirección de California" : "Search a California city, area or address"}
+                                />
+                                <LocationAutocomplete
+                                    id="booking-return-location"
+                                    label={language === "es" ? "Lugar de devolución" : "Return location"}
+                                    locations={activeLocations}
+                                    value={returnLocationId}
+                                    onChange={setReturnLocationId}
+                                    onResolved={(location) => setResolvedLocations((current) => [...current.filter((item) => String(item.id) !== String(location.id)), location])}
+                                    language={language}
+                                    placeholder={language === "es" ? "Busca una ciudad, zona o dirección de California" : "Search a California city, area or address"}
+                                />
                                 <div className="booking-flow__dates">
                                     <label>{language === "es" ? "Fecha de recogida" : "Pickup date"}<input type="date" min={today} value={pickupDate} onChange={(event) => { setPickupDate(event.target.value); if (returnDate && event.target.value > returnDate) setReturnDate(""); }} required /></label>
                                     <label>{language === "es" ? "Hora de recogida" : "Pickup time"}<input type="time" value={pickupTime} onChange={(event) => setPickupTime(event.target.value)} required /></label>
@@ -160,7 +175,7 @@ function Booking() {
                                 </div>
                                 {!user && <p className="booking-flow__notice">{language === "es" ? "Tendrás que iniciar sesión para confirmar la reserva." : "You must sign in to confirm this booking."}</p>}
                                 {user?.registrationRequired && <p className="booking-flow__notice">{language === "es" ? "Completa tu perfil y verificaciones para poder reservar." : "Complete your profile and verifications before booking."}</p>}
-                                {identityRequired && <div className="booking-flow__notice" role="alert"><strong>{language === "es" ? "Verificación de identidad pendiente" : "Identity verification required"}</strong><p>{language === "es" ? "Antes de solicitar un vehículo debes verificar tu documento de identidad y tu licencia vigente mediante nuestro proveedor seguro. La política de alquiler exige tener al menos 20 años." : "Before requesting a vehicle, verify your identity document and valid driver's license through our secure provider. Rental policy requires a minimum age of 20."}</p><Link to="/account?tab=profile" className="button button--primary">{language === "es" ? "Verificar mis documentos" : "Verify my documents"} →</Link></div>}
+                                {identityRequired && <div className="booking-flow__notice" role="alert"><strong>{language === "es" ? "Verificación de identidad pendiente" : "Identity verification required"}</strong><p>{language === "es" ? "Antes de solicitar un vehículo debes verificar tu documento de identidad y tu licencia vigente mediante nuestro proveedor seguro. La política de alquiler exige tener al menos 20 años." : "Before requesting a vehicle, verify your identity document and valid driver's license through our secure provider. Rental policy requires a minimum age of 20."}</p><Link to="/account?tab=identity" className="button button--primary">{language === "es" ? "Verificar mis documentos" : "Verify my documents"} →</Link></div>}
                                 {!activeLocations.length && <p className="booking-flow__notice">{language === "es" ? "No hay puntos de recogida activos disponibles. Contacta al equipo para recibir ayuda." : "No active pickup locations are available. Contact the team for assistance."}</p>}
                                 {error && <p className="booking-flow__error" role="alert">{error}</p>}
                                 <button className="booking-flow__submit" type="submit" disabled={busy || !activeLocations.length}>{busy ? (language === "es" ? "Comprobando disponibilidad…" : "Checking availability…") : (language === "es" ? "Consultar disponibilidad y reservar" : "Check availability and reserve")} <span>→</span></button>
