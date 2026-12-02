@@ -21,7 +21,7 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).with_name(".env"))
 
-from fastapi import FastAPI, Request, Response, HTTPException, Depends
+from fastapi import FastAPI, Request, Response, HTTPException, Depends, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
@@ -1709,6 +1709,39 @@ def send_admin_push_notifications(s: DBSession, title: str, message: str, link: 
         s.commit()
 
 
+ 
+def dispatch_admin_notification(
+    title: str,
+    email_message: str,
+    push_message: str,
+    link: str = "",
+) -> None:
+    """Deliver external admin alerts after the source request has already returned."""
+    session = SessionLocal()
+    try:
+        send_admin_notification_email(session, title, email_message, link)
+        send_admin_push_notifications(session, title, push_message, link)
+    except Exception as exc:
+        logger.warning("Admin notification dispatch failed (%s)", type(exc).__name__)
+    finally:
+        session.close()
+
+
+def dispatch_customer_notification_email(
+    user_id: int,
+    title: str,
+    message: str,
+    link: str = "",
+) -> None:
+    session = SessionLocal()
+    try:
+        send_customer_notification_email(session, user_id, title, message, link)
+    except Exception as exc:
+        logger.warning("Customer notification dispatch failed (%s)", type(exc).__name__)
+    finally:
+        session.close()
+
+
 def registration_email_code_hash(firebase_uid: str, salt: str, code: str) -> str:
     return hashlib.sha256(f"{firebase_uid}:{salt}:{code}".encode("utf-8")).hexdigest()
 
@@ -1926,7 +1959,12 @@ class IdentityStart(BaseModel):
 # ============================================================
 
 @app.post("/api/v1/contact")
-def create_contact_inquiry(payload: ContactInquiryCreate, request: Request, s: DBSession = Depends(db)):
+def create_contact_inquiry(
+    payload: ContactInquiryCreate,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    s: DBSession = Depends(db),
+):
     enforce_contact_ip_rate_limit(request)
     if payload.website.strip():
         return {"ok": True}
@@ -1945,8 +1983,13 @@ def create_contact_inquiry(payload: ContactInquiryCreate, request: Request, s: D
     s.flush()
     notify_admins(s, "inquiry", "Nueva consulta de contacto", f"{name}: {message[:180]}", "/panel?section=support")
     s.commit()
-    send_admin_notification_email(s, "Nueva consulta de contacto", f"{name}: {message[:180]}", "/panel?section=support")
-    send_admin_push_notifications(s, "Nueva consulta de contacto", "Abre el panel para revisar la nueva consulta.", "/panel?section=support")
+    background_tasks.add_task(
+        dispatch_admin_notification,
+        "Nueva consulta de contacto",
+        f"{name}: {message[:180]}",
+        "Abre el panel para revisar la nueva consulta.",
+        "/panel?section=support",
+    )
     return {"ok": True, "id": row.public_id, "status": row.status}
 
 
@@ -3681,6 +3724,7 @@ def my_payments(
 def create_reservation(
     payload: ReservationIn,
     request: Request,
+    background_tasks: BackgroundTasks,
     s: DBSession = Depends(db),
 ):
     sess, u = require_auth(
@@ -3832,8 +3876,13 @@ def create_reservation(
     )
 
     s.commit()
-    send_admin_notification_email(s, "Nueva solicitud de reserva", f"{vehicle.name} · {r.public_id}", "/panel?section=reservations")
-    send_admin_push_notifications(s, "Nueva solicitud de reserva", "Abre el panel para revisar la nueva solicitud.", "/panel?section=reservations")
+    background_tasks.add_task(
+        dispatch_admin_notification,
+        "Nueva solicitud de reserva",
+        f"{vehicle.name} · {r.public_id}",
+        "Abre el panel para revisar la nueva solicitud.",
+        "/panel?section=reservations",
+    )
 
     return {
         "id": r.public_id,
@@ -4686,6 +4735,7 @@ def update_admin_reservation_status(
     reservation_id: str,
     payload: ReservationStatusPatch,
     request: Request,
+    background_tasks: BackgroundTasks,
     s: DBSession = Depends(db),
 ):
     sess, u = require_auth(request, s, "admin")
@@ -4746,8 +4796,8 @@ def update_admin_reservation_status(
     audit(s, request, u.id, "update", "reservations", reservation.id, {"previousStatus": previous_status, "status": target})
     s.commit()
     if customer:
-        send_customer_notification_email(
-            s,
+        background_tasks.add_task(
+            dispatch_customer_notification_email,
             customer.user_id,
             "Actualización de tu reserva",
             f"Tu solicitud {reservation.public_id} cambió de {previous_status} a {target}.",
