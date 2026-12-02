@@ -101,10 +101,14 @@ export default {
       }
       const rateKey = await getRequestRateKey(request);
       const isCustomerAuthAction = pathname.startsWith("/api/v1/auth/");
+      const isContactAction = pathname === "/api/v1/contact";
+      const isBookingAction = pathname === "/api/v1/account/reservations";
 
       try {
         if (!(await allowRequest(env, "API_RATE_LIMITER", rateKey))) return rateLimitedResponse();
         if (isCustomerAuthAction && !(await allowRequest(env, "AUTH_RATE_LIMITER", rateKey))) return rateLimitedResponse();
+        if (isContactAction && !(await allowRequest(env, "CONTACT_RATE_LIMITER", rateKey))) return rateLimitedResponse();
+        if (isBookingAction && !(await allowRequest(env, "BOOKING_RATE_LIMITER", rateKey))) return rateLimitedResponse();
       } catch {
         return rateLimitUnavailableResponse();
       }
