@@ -51,37 +51,40 @@
 }
 
 html[data-theme="dark"]{
-    --color-nav-text:#d9eee3;
-    --color-nav-hover:#82edb7;
-    --color-nav-active:#67e6a8;
-    --color-nav-book:#9cf2c5;
-    --color-nav-book-bg:rgba(55,214,145,.16);
-    --color-primary:var(--ef-dark-primary);
-    --color-accent:#b47cff;
-    --color-heading-start:#7ee7ff;
-    --color-heading-mid:#b79aff;
-    --color-heading-end:#ff9acb;
-    --color-primary-dark:#26bd68;
-    --color-primary-light:#113b28;
-    --color-neon-green:var(--ef-dark-primary);
-    --color-neon-purple:var(--ef-dark-neon-purple);
+    --color-nav-text:#e7eedf;
+    --color-nav-hover:#c5dc9d;
+    --color-nav-active:#c5dc9d;
+    --color-nav-book:#d8edb6;
+    --color-nav-book-bg:rgba(169,214,111,.14);
+    --color-primary:#a9d66f;
+    --color-accent:#d0a56b;
+    --color-heading-start:#d4e9b0;
+    --color-heading-mid:#a9d66f;
+    --color-heading-end:#d8b37e;
+    --color-primary-dark:#6c9c42;
+    --color-primary-light:#293522;
+    --color-neon-green:#b7e68a;
+    --color-neon-purple:#d0a56b;
 
-    --color-background:#080a0e;
-    --color-surface:#0d1117;
-    --color-card:#121722;
-    --color-input:#0e131b;
-    --color-chip:#171d29;
-    --color-media:#0f141e;
+    --color-background:#0d100d;
+    --color-surface:#141813;
+    --color-card:#1b211a;
+    --color-input:#171d16;
+    --color-chip:#242d21;
+    --color-media:#141a14;
 
-    --color-text:#f3f6f4;
-    --color-text-secondary:#a4ada8;
-    --color-border:#27303a;
+    --color-text:#f0f3ec;
+    --color-text-secondary:#adb6a7;
+    --color-border:#354033;
 
-    --shadow-sm:0 10px 28px rgba(0,0,0,.24);
-    --shadow-md:0 18px 45px rgba(0,0,0,.3);
-    --shadow-lg:0 26px 80px rgba(0,0,0,.4);
-    --shadow-card:0 14px 38px rgba(0,0,0,.27);
-    --shadow-hover:0 25px 65px rgba(0,0,0,.38);
+    --color-white:#ffffff;
+    --color-black:#070907;
+
+    --shadow-sm:0 10px 28px rgba(0,0,0,.28);
+    --shadow-md:0 18px 45px rgba(0,0,0,.34);
+    --shadow-lg:0 26px 80px rgba(0,0,0,.46);
+    --shadow-card:0 14px 38px rgba(0,0,0,.32);
+    --shadow-hover:0 25px 65px rgba(0,0,0,.42);
 }
 
 /* Design System v2 */
