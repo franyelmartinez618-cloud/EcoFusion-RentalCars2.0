@@ -64,7 +64,8 @@ export default {
             // The admin Worker may call admin endpoints and read/clear its own server session only.
             const isAdminRoute = pathname.startsWith("/api/v1/admin/");
             const isAdminSessionRoute = pathname === "/api/v1/auth/me" || pathname === "/api/v1/auth/logout";
-            if (!isAdminRoute && !isAdminSessionRoute) {
+            const isNotificationRoute = pathname === "/api/v1/notifications" || pathname.startsWith("/api/v1/notifications/");
+            if (!isAdminRoute && !isAdminSessionRoute && !isNotificationRoute) {
                 return secureResponse(new Response("Not Found", { status: 404 }), { noStore: true });
             }
             const ip = request.headers.get("CF-Connecting-IP") || "unknown";
