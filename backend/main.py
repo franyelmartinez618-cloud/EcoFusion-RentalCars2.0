@@ -1376,12 +1376,18 @@ async def require_cloudflare_origin(request: Request, call_next):
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     cl = request.headers.get("content-length")
-
-    if cl and int(cl) > MAX_BODY_BYTES:
-        return Response(
-            status_code=413,
-            content="Request body too large",
-        )
+    body_limit = (
+        MAX_DRIVER_DOCUMENT_BODY_BYTES
+        if request.url.path == "/api/v1/account/booking-requests"
+        else MAX_BODY_BYTES
+    )
+    if cl:
+        try:
+            content_length = int(cl)
+        except (TypeError, ValueError):
+            return Response(status_code=400, content="Invalid request length")
+        if content_length < 0 or content_length > body_limit:
+            return Response(status_code=413, content="Request body too large")
 
     response = await call_next(request)
 
@@ -2064,6 +2070,12 @@ class ReservationIn(BaseModel):
     return_location_id: Optional[int] = Field(default=None, gt=0)
     notes: str = Field(default="", max_length=1000)
     currency: Literal["USD"] = "USD"
+
+
+class BookingRequestDecision(BaseModel):
+    decision: Literal["APPROVE", "REJECT"]
+    customer_message: str = Field(default="", max_length=500)
+    payment_url: str = Field(default="", max_length=2000)
 
 
 class ProfilePatch(BaseModel):
@@ -3851,26 +3863,17 @@ def my_payments(
     ]
 
 
-@app.post("/api/v1/account/reservations")
-def create_reservation(
+def create_reservation_record(
     payload: ReservationIn,
     request: Request,
-    background_tasks: BackgroundTasks,
-    s: DBSession = Depends(db),
+    s: DBSession,
+    customer: Customer,
+    initial_status: str,
 ):
-    sess, u = require_auth(
-        request,
-        s,
-        "client",
-    )
-
-    c = require_rental_ready(request, s, sess, u)
-
     if payload.return_at <= payload.pickup_at:
-        raise HTTPException(
-            400,
-            "Return date must be after pickup date",
-        )
+        raise HTTPException(400, "La devolución debe ser posterior a la recogida.")
+    if payload.pickup_at.date() < date.today():
+        raise HTTPException(422, "La fecha de recogida no puede estar en el pasado.")
 
     if payload.pickup_location_id is not None:
         pickup_location = s.query(Location).filter(
@@ -3878,55 +3881,43 @@ def create_reservation(
             Location.active.is_(True),
         ).first()
         if not pickup_location:
-            raise HTTPException(422, "Pickup location is not available")
+            raise HTTPException(422, "El lugar de recogida ya no está disponible.")
     if payload.return_location_id is not None:
         return_location = s.query(Location).filter(
             Location.id == payload.return_location_id,
             Location.active.is_(True),
         ).first()
         if not return_location:
-            raise HTTPException(422, "Return location is not available")
+            raise HTTPException(422, "El lugar de devolución ya no está disponible.")
 
-    # Lock the selected vehicle row until this booking transaction commits.
-    # This serializes competing reservations for the same vehicle on MySQL/TiDB.
     vehicle = (
         s.query(Vehicle)
         .filter(Vehicle.id == payload.vehicle_id)
         .with_for_update()
         .first()
     )
+    if not vehicle or vehicle.status != "ACTIVE":
+        raise HTTPException(404, "El vehículo seleccionado ya no está disponible.")
 
-    if (
-        not vehicle
-        or vehicle.status != "ACTIVE"
-    ):
-        raise HTTPException(
-            404,
-            "Vehicle unavailable",
-        )
-
+    blocking_statuses = [
+        "PENDING",
+        "PENDING_REVIEW",
+        "PENDING_PAYMENT",
+        "CONFIRMED",
+        "ACTIVE",
+    ]
     clash = (
         s.query(Reservation)
         .filter(
             Reservation.vehicle_id == vehicle.id,
-            Reservation.status.in_(
-                [
-                    "PENDING",
-                    "CONFIRMED",
-                    "ACTIVE",
-                ]
-            ),
+            Reservation.status.in_(blocking_statuses),
             Reservation.pickup_at < payload.return_at,
             Reservation.return_at > payload.pickup_at,
         )
         .first()
     )
-
     if clash:
-        raise HTTPException(
-            409,
-            "Vehicle is already reserved for those dates",
-        )
+        raise HTTPException(409, "El vehículo ya tiene una solicitud o reserva para esas fechas.")
 
     maintenance_clash = s.query(VehicleMaintenance.id).filter(
         VehicleMaintenance.vehicle_id == vehicle.id,
@@ -3935,16 +3926,9 @@ def create_reservation(
         VehicleMaintenance.end_at > payload.pickup_at,
     ).first()
     if maintenance_clash:
-        raise HTTPException(409, "Vehicle is in maintenance for those dates")
+        raise HTTPException(409, "El vehículo no está disponible durante ese periodo.")
 
-    days = max(
-        1,
-        (
-            payload.return_at.date()
-            - payload.pickup_at.date()
-        ).days,
-    )
-
+    days = max(1, (payload.return_at.date() - payload.pickup_at.date()).days)
     metadata = vehicle.metadata_json if isinstance(vehicle.metadata_json, dict) else {}
     offer_enabled = bool(metadata.get("offer_enabled"))
     offer_discount_percent = int(metadata.get("offer_discount_percent") or 0)
@@ -3953,29 +3937,22 @@ def create_reservation(
     applied_discount_percent = offer_discount_percent if offer_enabled else 0
     daily_rate = Decimal(vehicle.price_per_day)
     if applied_discount_percent:
-        daily_rate = (daily_rate * Decimal(100 - applied_discount_percent) / Decimal(100)).quantize(Decimal("0.01"))
-    subtotal = (
-        Decimal(days)
-        * daily_rate
-    )
-
-    taxes = (
-        subtotal * Decimal("0.0875")
-    ).quantize(
-        Decimal("0.01")
-    )
-
+        daily_rate = (
+            daily_rate * Decimal(100 - applied_discount_percent) / Decimal(100)
+        ).quantize(Decimal("0.01"))
+    subtotal = Decimal(days) * daily_rate
+    taxes = (subtotal * Decimal("0.0875")).quantize(Decimal("0.01"))
     total = subtotal + taxes
 
-    r = Reservation(
+    reservation = Reservation(
         public_id=f"RS-{uuid.uuid4().hex[:10].upper()}",
-        customer_id=c.id,
+        customer_id=customer.id,
         vehicle_id=vehicle.id,
         pickup_location_id=payload.pickup_location_id,
         return_location_id=payload.return_location_id or payload.pickup_location_id,
         pickup_at=payload.pickup_at,
         return_at=payload.return_at,
-        status="PENDING",
+        status=initial_status,
         currency=payload.currency,
         subtotal=subtotal,
         taxes=taxes,
@@ -3983,46 +3960,188 @@ def create_reservation(
         total=total,
         notes=payload.notes,
     )
-
-    s.add(r)
+    s.add(reservation)
     s.flush()
+    return reservation, vehicle, subtotal, taxes, total
 
+
+@app.post("/api/v1/account/booking-requests")
+async def create_booking_request(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    vehicle_id: int = Form(gt=0),
+    pickup_at: datetime = Form(),
+    return_at: datetime = Form(),
+    pickup_location_id: int = Form(gt=0),
+    return_location_id: int = Form(gt=0),
+    date_of_birth: date = Form(),
+    identity_expires_at: date = Form(),
+    license_expires_at: date = Form(),
+    documents_consent: bool = Form(),
+    document: UploadFile = File(),
+    s: DBSession = Depends(db),
+):
+    sess, user = require_auth(request, s, "client")
+    customer = s.query(Customer).filter_by(user_id=user.id).first()
+    if not customer:
+        raise HTTPException(409, "Completa tu perfil antes de solicitar un alquiler.")
+    if customer.status != "ACTIVE":
+        raise HTTPException(403, "Tu cuenta necesita completar su registro antes de continuar.")
+    require_csrf(request, sess)
+    if not documents_consent:
+        raise HTTPException(422, "Debes aceptar el uso de los documentos para revisar tu solicitud.")
+
+    pickup_date = pickup_at.date()
+    try:
+        age_at_pickup = validate_driver_dates(
+            date_of_birth=date_of_birth,
+            identity_expires_at=identity_expires_at,
+            license_expires_at=license_expires_at,
+            pickup_date=pickup_date,
+            minimum_age=MINIMUM_RENTAL_AGE,
+        )
+        raw_document = await document.read(MAX_DRIVER_DOCUMENT_BYTES + 1)
+        metadata = validate_document(document.filename or "", document.content_type or "", raw_document)
+        encrypted_document = encrypt_document(raw_document)
+    except RuntimeError as exc:
+        logger.error("Driver document encryption is unavailable.")
+        raise HTTPException(
+            503,
+            {
+                "code": "DOCUMENT_INTAKE_UNAVAILABLE",
+                "message": "La recepción segura de documentos no está disponible en este momento. Inténtalo más tarde o contacta con atención al cliente.",
+            },
+        ) from exc
+    except ValueError as exc:
+        message = str(exc)
+        if "minimum age" in message.lower():
+            message = f"Debes tener al menos {MINIMUM_RENTAL_AGE} años en la fecha de recogida."
+        elif "identity document" in message.lower():
+            message = "El documento de identidad debe estar vigente hasta la fecha de recogida."
+        elif "driver's license" in message.lower():
+            message = "La licencia de conducir debe estar vigente hasta la fecha de recogida."
+        elif "date of birth" in message.lower():
+            message = "Introduce una fecha de nacimiento válida."
+        elif "10 mb" in message.lower():
+            message = "El archivo no puede superar los 10 MB."
+        elif "pdf or word" in message.lower():
+            message = "Adjunta un PDF o documento Word DOCX con tu identificación y licencia."
+        elif "file format" in message.lower() or "pdf file" in message.lower() or "word document" in message.lower() or "active content" in message.lower() or "external links" in message.lower():
+            message = "El archivo no se pudo validar. Revisa que sea un PDF o DOCX válido y vuelve a intentarlo."
+        raise HTTPException(422, {"code": "DRIVER_DOCUMENT_INVALID", "message": message}) from exc
+    finally:
+        await document.close()
+
+    payload = ReservationIn(
+        vehicle_id=vehicle_id,
+        pickup_at=pickup_at,
+        return_at=return_at,
+        pickup_location_id=pickup_location_id,
+        return_location_id=return_location_id,
+        notes="",
+        currency="USD",
+    )
+    reservation, vehicle, subtotal, taxes, total = create_reservation_record(
+        payload,
+        request,
+        s,
+        customer,
+        "PENDING_REVIEW",
+    )
+    verification = DriverVerification(
+        public_id=f"DRV-{uuid.uuid4().hex[:12].upper()}",
+        reservation_id=reservation.id,
+        user_id=user.id,
+        date_of_birth=date_of_birth,
+        identity_expires_at=identity_expires_at,
+        license_expires_at=license_expires_at,
+        age_at_pickup=age_at_pickup,
+        original_filename=metadata.filename,
+        content_type=metadata.content_type,
+        file_size=metadata.size,
+        content_sha256=metadata.sha256,
+        encrypted_file=encrypted_document,
+        status="PENDING",
+    )
+    s.add(verification)
     notify_user(
-        s, u.id, "reservation", "Solicitud recibida",
-        f"Recibimos tu solicitud {r.public_id}. Te avisaremos cuando se actualice.",
+        s,
+        user.id,
+        "reservation",
+        "Solicitud recibida",
+        f"Recibimos tu solicitud {reservation.public_id} y tus documentos. Revisaremos la información antes de confirmar el alquiler. Todavía no se realizará ningún cobro.",
+        "/account?tab=reservations",
+    )
+    notify_admins(
+        s,
+        "reservation",
+        "Nueva solicitud para revisar",
+        f"{vehicle.name} · {reservation.public_id} · {age_at_pickup} años",
+        "/panel?section=verification",
+    )
+    audit(s, request, user.id, "create", "booking_requests", reservation.public_id, {
+        "vehicle_id": vehicle.id,
+        "age_at_pickup": age_at_pickup,
+        "document_type": metadata.content_type,
+        "document_size": metadata.size,
+    })
+    s.commit()
+    background_tasks.add_task(
+        dispatch_admin_notification,
+        "Nueva solicitud para revisar",
+        f"{vehicle.name} · {reservation.public_id}",
+        "Abre la sección de solicitudes para revisar los documentos.",
+        "/panel?section=verification",
+    )
+    return {
+        "id": reservation.public_id,
+        "status": reservation.status,
+        "subtotal": float(subtotal),
+        "taxes": float(taxes),
+        "total": float(total),
+        "currency": reservation.currency,
+        "message": "Tu solicitud fue recibida y está pendiente de revisión.",
+    }
+
+
+@app.post("/api/v1/account/reservations")
+def create_reservation(
+    payload: ReservationIn,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    s: DBSession = Depends(db),
+):
+    sess, user = require_auth(request, s, "client")
+    customer = require_rental_ready(request, s, sess, user)
+    reservation, vehicle, subtotal, taxes, total = create_reservation_record(
+        payload, request, s, customer, "PENDING"
+    )
+    notify_user(
+        s, user.id, "reservation", "Solicitud recibida",
+        f"Recibimos tu solicitud {reservation.public_id}. Te avisaremos cuando se actualice.",
         "/account?tab=reservations",
     )
     notify_admins(
         s, "reservation", "Nueva solicitud de reserva",
-        f"{vehicle.name} · {r.public_id}",
+        f"{vehicle.name} · {reservation.public_id}",
         "/panel?section=reservations",
     )
-    audit(
-        s,
-        request,
-        u.id,
-        "create",
-        "reservations",
-        r.id,
-    )
-
+    audit(s, request, user.id, "create", "reservations", reservation.id)
     s.commit()
     background_tasks.add_task(
         dispatch_admin_notification,
         "Nueva solicitud de reserva",
-        f"{vehicle.name} · {r.public_id}",
+        f"{vehicle.name} · {reservation.public_id}",
         "Abre el panel para revisar la nueva solicitud.",
         "/panel?section=reservations",
     )
-
     return {
-        "id": r.public_id,
+        "id": reservation.public_id,
         "subtotal": float(subtotal),
         "taxes": float(taxes),
         "total": float(total),
-        "currency": r.currency,
+        "currency": reservation.currency,
     }
-
 
 @app.get("/api/v1/vehicles/available")
 def list_available_vehicles(
