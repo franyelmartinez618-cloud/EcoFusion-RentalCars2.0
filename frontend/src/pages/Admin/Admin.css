@@ -306,7 +306,7 @@ html[data-theme="dark"] .admin-app {
 .admin-stat--unavailable:hover{border-color:var(--color-primary)}
 
 /* Compact F-only identity and warm carbon appearance for the admin console. */
-.admin-brand__mark{
+.admin-brand > .admin-brand__mark{
     width:48px!important;height:48px!important;flex:0 0 48px;
     display:grid;place-items:center;border:1px solid rgba(198,229,161,.42);
     border-radius:13px;background:linear-gradient(145deg,#c6e5a1,#829f5d);
