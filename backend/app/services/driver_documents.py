@@ -122,14 +122,18 @@ def validate_driver_dates(
     license_expires_at: date,
     pickup_date: date,
     minimum_age: int = 20,
+    rental_end_date: date | None = None,
 ) -> int:
-    """Return age on pickup date and reject underage/expired/future-date documents."""
+    """Return age at pickup and require both documents to remain valid through return."""
     if date_of_birth >= pickup_date:
         raise ValueError("Enter a valid date of birth.")
-    if identity_expires_at < pickup_date:
-        raise ValueError("The identity document must remain valid through the pickup date.")
-    if license_expires_at < pickup_date:
-        raise ValueError("The driver's license must remain valid through the pickup date.")
+    valid_through = rental_end_date or pickup_date
+    if valid_through < pickup_date:
+        raise ValueError("The return date cannot be before pickup.")
+    if identity_expires_at < valid_through:
+        raise ValueError("The identity document must remain valid through the rental return date.")
+    if license_expires_at < valid_through:
+        raise ValueError("The driver's license must remain valid through the rental return date.")
 
     age = pickup_date.year - date_of_birth.year
     if (pickup_date.month, pickup_date.day) < (date_of_birth.month, date_of_birth.day):
