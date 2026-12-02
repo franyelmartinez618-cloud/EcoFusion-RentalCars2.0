@@ -45,8 +45,6 @@ function BookingSearch() {
             showToast(t.homeUi.bookingDateError, "error");
             return;
         }
-        const selectedPickup = locationOptions.find((location) => String(location.id) === String(pickupLocation));
-        const selectedReturn = locationOptions.find((location) => String(location.id) === String(sameLocation ? pickupLocation : returnLocation));
         const search = {
             pickupLocationId: pickupLocation,
             returnLocationId: sameLocation ? pickupLocation : returnLocation,
