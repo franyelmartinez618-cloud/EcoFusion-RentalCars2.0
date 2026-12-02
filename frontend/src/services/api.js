@@ -9,7 +9,10 @@ function csrf() {
 
 export async function api(path, options = {}) {
   const method = (options.method || "GET").toUpperCase();
-  const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+  const responseType = options.responseType || "json";
+  const { responseType: _responseType, ...fetchOptions } = options;
+  const isFormData = typeof FormData !== "undefined" && fetchOptions.body instanceof FormData;
+  const headers = { ...(isFormData ? {} : { "Content-Type": "application/json" }), ...(fetchOptions.headers || {}) };
   if (!["GET", "HEAD", "OPTIONS"].includes(method)) headers["X-CSRF-Token"] = csrf();
   if (appCheck) {
     try {
@@ -19,16 +22,20 @@ export async function api(path, options = {}) {
       // Optional until App Check enforcement is enabled.
     }
   }
-  const response = await fetch(`${API}${path}`, { credentials: "include", ...options, headers });
+  const response = await fetch(`${API}${path}`, { credentials: "include", ...fetchOptions, headers });
+  if (response.ok && responseType === "blob") return response.blob();
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = data?.detail;
     const detailMessage = typeof detail === "string" ? detail : detail?.message;
     const code = detail?.code || data?.code || "";
     const internalDetail = /sql|database|mysql|sqlite|postgres|traceback|exception|stack|internal server|not configured|connection|constraint|table|column|firebase|square|persona|webhook|redis|backend|api/i;
-    const message = response.status >= 500 || (detailMessage && internalDetail.test(detailMessage))
-      ? "No pudimos completar la operación. Inténtalo de nuevo más tarde."
-      : response.status === 429
+    const safeBusinessCodes = ["DRIVER_DOCUMENT_INVALID", "DOCUMENT_INTAKE_UNAVAILABLE", "PAYMENT_NOT_AVAILABLE"];
+    const message = safeBusinessCodes.includes(code) && detailMessage
+      ? detailMessage
+      : response.status >= 500 || (detailMessage && internalDetail.test(detailMessage))
+        ? "No pudimos completar la operación. Inténtalo de nuevo más tarde."
+        : response.status === 429
         ? "Has realizado demasiadas solicitudes. Espera un momento y vuelve a intentarlo."
         : response.status === 401
           ? "Tu sesión no está activa. Inicia sesión para continuar."
@@ -64,11 +71,15 @@ export const apiClient = {
     return api(`/availability?${query.toString()}`);
   },
   createReservation: (payload) => api("/account/reservations", { method: "POST", body: JSON.stringify(payload) }),
+  createBookingRequest: (formData) => api("/account/booking-requests", { method: "POST", body: formData }),
   checkout: (reservationId) => api(`/account/reservations/${encodeURIComponent(reservationId)}/checkout`, { method: "POST" }),
   identityStatus: () => api("/account/identity"),
   identityStart: () => api("/account/identity/start", { method: "POST", body: JSON.stringify({}) }),
   adminVehicles: () => api("/admin/vehicles"),
   adminReservations: () => api("/admin/reservations"),
+  adminBookingRequests: () => api("/admin/booking-requests"),
+  adminBookingDocument: (reservationId) => api(`/admin/booking-requests/${encodeURIComponent(reservationId)}/document`, { responseType: "blob" }),
+  adminDecideBookingRequest: (reservationId, payload) => api(`/admin/booking-requests/${encodeURIComponent(reservationId)}/decision`, { method: "POST", body: JSON.stringify(payload) }),
   submitContactInquiry: (payload) => api("/contact", { method: "POST", body: JSON.stringify(payload) }),
   adminInquiries: () => api("/admin/inquiries"),
   reviews: () => api("/reviews"),
