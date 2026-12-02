@@ -3988,8 +3988,8 @@ def create_reservation_record(
 async def create_booking_request(
     request: Request,
     background_tasks: BackgroundTasks,
-    vehicle_id: int = Form(gt=0),
-    pickup_at: datetime = Form(),
+    vehicle_id: int = Form(..., gt=0),
+    pickup_at: datetime = Form(...),
     return_at: datetime = Form(),
     pickup_location_id: int = Form(gt=0),
     return_location_id: int = Form(gt=0),
@@ -3997,7 +3997,7 @@ async def create_booking_request(
     identity_expires_at: date = Form(),
     license_expires_at: date = Form(),
     documents_consent: bool = Form(),
-    document: UploadFile = File(),
+    document: UploadFile = File(...),
     s: DBSession = Depends(db),
 ):
     sess, user = require_auth(request, s, "client")
@@ -4037,9 +4037,9 @@ async def create_booking_request(
         if "minimum age" in message.lower():
             message = f"Debes tener al menos {MINIMUM_RENTAL_AGE} años en la fecha de recogida."
         elif "identity document" in message.lower():
-            message = "El documento de identidad debe estar vigente hasta la fecha de recogida."
+            message = "El documento de identidad debe estar vigente hasta la fecha de devolución."
         elif "driver's license" in message.lower():
-            message = "La licencia de conducir debe estar vigente hasta la fecha de recogida."
+            message = "La licencia de conducir debe estar vigente hasta la fecha de devolución."
         elif "date of birth" in message.lower():
             message = "Introduce una fecha de nacimiento válida."
         elif "10 mb" in message.lower():
