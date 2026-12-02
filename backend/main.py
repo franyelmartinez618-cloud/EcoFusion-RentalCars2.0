@@ -11,7 +11,7 @@ import uuid
 import threading
 import re
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Literal, Optional
@@ -22,7 +22,7 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).with_name(".env"))
 
-from fastapi import FastAPI, Request, Response, HTTPException, Depends, BackgroundTasks
+from fastapi import FastAPI, Request, Response, HTTPException, Depends, BackgroundTasks, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
@@ -206,6 +206,8 @@ SQUARE_BASE = (
     if SQUARE_ENV == "production"
     else "https://connect.squareupsandbox.com"
 )
+
+GOOGLE_PLACES_API_KEY = os.getenv("GOOGLE_PLACES_API_KEY", "").strip()
 
 PERSONA_API_KEY = os.getenv("PERSONA_API_KEY", "").strip()
 PERSONA_TEMPLATE_ID = os.getenv(
@@ -2094,6 +2096,10 @@ class AdminRecoveryEmailCompletePayload(BaseModel):
     new_password: str = Field(min_length=14, max_length=128)
 
 
+class LocationResolvePayload(BaseModel):
+    place_id: str = Field(min_length=10, max_length=256)
+
+
 class ContactInquiryCreate(BaseModel):
     name: str = Field(min_length=2, max_length=160)
     email: str = Field(default="", max_length=254)
@@ -3778,8 +3784,12 @@ def list_vehicles(
 def list_locations(s: DBSession = Depends(db)):
     rows = (
         s.query(Location)
-        .filter(Location.active.is_(True))
-        .order_by(Location.country_code.asc(), Location.city.asc(), Location.name.asc())
+        .filter(
+            Location.active.is_(True),
+            Location.country_code == "US",
+            Location.state_region == "California",
+        )
+        .order_by(Location.city.asc(), Location.name.asc())
         .all()
     )
     return [
@@ -3795,6 +3805,177 @@ def list_locations(s: DBSession = Depends(db)):
         }
         for row in rows
     ]
+
+
+@app.get("/api/v1/locations/search")
+async def search_california_locations(
+    query: str = Query(min_length=2, max_length=120),
+    s: DBSession = Depends(db),
+):
+    needle = f"%{query.strip()}%"
+    local_rows = (
+        s.query(Location)
+        .filter(
+            Location.active.is_(True),
+            Location.country_code == "US",
+            Location.state_region == "California",
+            or_(
+                Location.name.ilike(needle),
+                Location.city.ilike(needle),
+                Location.address.ilike(needle),
+            ),
+        )
+        .order_by(Location.city.asc(), Location.name.asc())
+        .limit(8)
+        .all()
+    )
+    local = [
+        {
+            "id": row.id,
+            "code": row.code,
+            "name": row.name,
+            "city": row.city,
+            "region": row.state_region,
+            "countryCode": row.country_code,
+            "address": row.address,
+            "timezone": row.timezone,
+        }
+        for row in local_rows
+    ]
+    if not GOOGLE_PLACES_API_KEY:
+        return {"configured": False, "locations": local, "suggestions": []}
+
+    body = {
+        "input": query.strip(),
+        "includedRegionCodes": ["us"],
+        "locationRestriction": {
+            "rectangle": {
+                "low": {"latitude": 32.5343, "longitude": -124.4096},
+                "high": {"latitude": 42.0095, "longitude": -114.1312},
+            }
+        },
+        "languageCode": "en",
+        "sessionToken": secrets.token_urlsafe(18),
+    }
+    try:
+        async with httpx.AsyncClient(timeout=8) as client:
+            response = await client.post(
+                "https://places.googleapis.com/v1/places:autocomplete",
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Goog-Api-Key": GOOGLE_PLACES_API_KEY,
+                    "X-Goog-FieldMask": (
+                        "suggestions.placePrediction.placeId,"
+                        "suggestions.placePrediction.text.text,"
+                        "suggestions.placePrediction.structuredFormat.mainText.text,"
+                        "suggestions.placePrediction.structuredFormat.secondaryText.text"
+                    ),
+                },
+                json=body,
+            )
+        if response.status_code >= 300:
+            logger.warning("Google Places autocomplete failed (%s)", response.status_code)
+            return {"configured": True, "locations": local, "suggestions": []}
+        data = response.json()
+    except Exception as exc:
+        logger.warning("Google Places autocomplete failed (%s)", type(exc).__name__)
+        return {"configured": True, "locations": local, "suggestions": []}
+
+    suggestions = []
+    for item in data.get("suggestions") or []:
+        place = item.get("placePrediction") or {}
+        place_id = str(place.get("placeId") or "").strip()
+        description = str((place.get("text") or {}).get("text") or "").strip()
+        if place_id and description:
+            suggestions.append({"placeId": place_id, "description": description})
+    return {"configured": True, "locations": local, "suggestions": suggestions[:5]}
+
+
+@app.post("/api/v1/locations/resolve")
+async def resolve_california_location(
+    payload: LocationResolvePayload,
+    s: DBSession = Depends(db),
+):
+    if not GOOGLE_PLACES_API_KEY:
+        raise HTTPException(503, "La búsqueda de direcciones de California aún no está configurada.")
+    place_id = payload.place_id.strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{10,256}", place_id):
+        raise HTTPException(422, "La ubicación seleccionada no es válida.")
+
+    try:
+        async with httpx.AsyncClient(timeout=8) as client:
+            response = await client.get(
+                f"https://places.googleapis.com/v1/places/{quote(place_id, safe='')}",
+                headers={
+                    "X-Goog-Api-Key": GOOGLE_PLACES_API_KEY,
+                    "X-Goog-FieldMask": "id,displayName,formattedAddress,addressComponents,location",
+                },
+            )
+        if response.status_code >= 300:
+            raise HTTPException(502, "Google no pudo verificar la dirección seleccionada.")
+        details = response.json()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("Google Places details failed (%s)", type(exc).__name__)
+        raise HTTPException(502, "No pudimos verificar la dirección seleccionada.") from exc
+
+    components = details.get("addressComponents") or []
+    component_by_type = {}
+    for component in components:
+        for component_type in component.get("types") or []:
+            component_by_type[component_type] = component
+    country = component_by_type.get("country") or {}
+    state = component_by_type.get("administrative_area_level_1") or {}
+    if country.get("shortText") != "US" or state.get("shortText") != "CA":
+        raise HTTPException(422, "Solo se aceptan ubicaciones dentro de California, Estados Unidos.")
+
+    coordinates = details.get("location") or {}
+    latitude = float(coordinates.get("latitude") or 0)
+    longitude = float(coordinates.get("longitude") or 0)
+    if not (32.50 <= latitude <= 42.02 and -124.50 <= longitude <= -114.10):
+        raise HTTPException(422, "La dirección no se encuentra dentro de California.")
+
+    display_name = str((details.get("displayName") or {}).get("text") or "").strip()
+    formatted_address = str(details.get("formattedAddress") or "").strip()
+    city = ""
+    for candidate_type in ("locality", "postal_town", "sublocality", "administrative_area_level_2"):
+        candidate = component_by_type.get(candidate_type) or {}
+        city = str(candidate.get("longText") or candidate.get("shortText") or "").strip()
+        if city:
+            break
+    if not display_name:
+        display_name = city or formatted_address[:120] or "California location"
+
+    code = "CA-GGL-" + hashlib.sha256(place_id.encode("utf-8")).hexdigest()[:22].upper()
+    row = s.query(Location).filter_by(code=code).first()
+    if row is None:
+        row = Location(
+            code=code,
+            name=display_name[:160],
+            city=city[:120] or display_name[:120],
+            state_region="California",
+            country_code="US",
+            address=formatted_address[:240],
+            timezone="America/Los_Angeles",
+            active=True,
+        )
+        s.add(row)
+        s.commit()
+        s.refresh(row)
+    elif not row.active:
+        row.active = True
+        s.commit()
+    return {
+        "id": row.id,
+        "code": row.code,
+        "name": row.name,
+        "city": row.city,
+        "region": row.state_region,
+        "countryCode": row.country_code,
+        "address": row.address,
+        "timezone": row.timezone,
+    }
 
 
 @app.get("/api/v1/admin/locations")
