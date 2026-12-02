@@ -175,7 +175,6 @@ function Payments({ t, payments, language = "es" }) {
     return <section className="account-panel">
         <div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.paymentsKicker}</span><h2>{t.accountPage.paymentHistory}</h2><p>{es ? "Los pagos pendientes pueden reabrirse en Square. La confirmación se refleja aquí después del aviso seguro del proveedor." : "Pending payments can be reopened in Square. Confirmation appears here after the provider's secure notification."}</p></div></div>
         <PaymentRows payments={payments} language={language} />
-        <div className="account-payment-note"><strong>{t.accountPage.squareReady}</strong><span>{t.accountPage.squareLater}</span></div>
     </section>;
 }
 function PaymentRows({ payments, language = "es" }) {
