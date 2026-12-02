@@ -237,13 +237,10 @@ FIREBASE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/secureto
 _firebase_jwk_client = jwt.PyJWKClient(FIREBASE_JWKS_URL, cache_jwk_set=True, lifespan=3600)
 
 def verify_firebase_id_token(id_token: str):
-    # Prefer the Admin SDK when configured because it can also check revocation.
-    if firebase_auth is not None and firebase_admin is not None:
-        try:
-            if firebase_admin._apps:
-                return firebase_auth.verify_id_token(id_token, check_revoked=True)
-        except Exception:
-            pass
+    # When the Admin SDK is initialized, revocation failures are final. Never
+    # fall back to signature-only JWT verification after a revoked/disabled token.
+    if firebase_auth is not None and firebase_admin is not None and firebase_admin._apps:
+        return firebase_auth.verify_id_token(id_token, check_revoked=True)
 
     signing_key = _firebase_jwk_client.get_signing_key_from_jwt(id_token).key
     return jwt.decode(
@@ -1512,6 +1509,36 @@ def current_session(
 
     if sess.expires_at < now():
         return None
+
+    # Customer sessions are tied to a live Firebase identity. If the identity
+    # was deleted or disabled in Firebase, invalidate every server session and
+    # deactivate the local customer record on the next authenticated request.
+    # Rental, payment and audit history is intentionally retained.
+    if user.role != "admin" and user.firebase_uid and firebase_auth is not None and firebase_admin is not None and firebase_admin._apps:
+        try:
+            firebase_record = firebase_auth.get_user(user.firebase_uid)
+            if getattr(firebase_record, "disabled", False):
+                raise firebase_auth.UserNotFoundError("Firebase account is disabled")
+        except firebase_auth.UserNotFoundError:
+            revoked_at = now()
+            s.query(UserSession).filter(
+                UserSession.user_id == user.id,
+                UserSession.revoked_at.is_(None),
+            ).update(
+                {UserSession.revoked_at: revoked_at},
+                synchronize_session=False,
+            )
+            user.active = False
+            customer = s.query(Customer).filter_by(user_id=user.id).first()
+            if customer:
+                customer.status = "INACTIVE"
+            s.commit()
+            return None
+        except Exception:
+            # If Firebase cannot confirm the account status, fail closed rather
+            # than treating a stale local cookie as a valid customer session.
+            logger.warning("Firebase account status check failed; session denied", exc_info=True)
+            return None
 
     # Legacy/Firebase admins are not allowed into the console. Only users with
     # a separate local admin credential may hold an administrator session.
