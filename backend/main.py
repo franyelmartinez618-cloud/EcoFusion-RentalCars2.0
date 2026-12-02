@@ -1937,6 +1937,8 @@ def create_contact_inquiry(payload: ContactInquiryCreate, request: Request, s: D
     s.flush()
     notify_admins(s, "inquiry", "Nueva consulta de contacto", f"{name}: {message[:180]}", "/panel?section=support")
     s.commit()
+    send_admin_notification_email(s, "Nueva consulta de contacto", f"{name}: {message[:180]}", "/panel?section=support")
+    send_admin_push_notifications(s, "Nueva consulta de contacto", f"{name}: {message[:180]}", "/panel?section=support")
     return {"ok": True, "id": row.public_id, "status": row.status}
 
 
@@ -2543,6 +2545,8 @@ def complete_customer_registration(
     ).strip()
     submitted_phone = payload.phone.strip()
     name = " ".join(payload.profile_name.split())[:160]
+    verification_method = payload.verification_method
+    email_challenge = None
 
     if not uid:
         raise HTTPException(401, "Firebase token has no user identity")
@@ -2558,16 +2562,38 @@ def complete_customer_registration(
         )
     if provider == "google.com" and (not email or not email_verified):
         raise HTTPException(403, "No se pudo verificar el correo de Google.")
-    if not verified_phone:
-        raise HTTPException(
-            403,
-            {
-                "code": "PHONE_NOT_VERIFIED",
-                "message": "Verifica tu número de teléfono antes de completar el registro.",
-            },
+
+    if verification_method == "phone":
+        if not verified_phone:
+            raise HTTPException(
+                403,
+                {
+                    "code": "PHONE_NOT_VERIFIED",
+                    "message": "Verifica tu teléfono por SMS o elige la confirmación por correo.",
+                },
+            )
+        if re.sub(r"\\D", "", verified_phone) != re.sub(r"\\D", "", submitted_phone):
+            raise HTTPException(403, "El teléfono verificado no coincide con el número del perfil.")
+        phone = verified_phone[:40]
+    else:
+        email_challenge = (
+            s.query(RegistrationEmailCode)
+            .filter_by(firebase_uid=uid, email=email)
+            .with_for_update()
+            .first()
         )
-    if re.sub(r"\D", "", verified_phone) != re.sub(r"\D", "", submitted_phone):
-        raise HTTPException(403, "El teléfono verificado no coincide con el número del perfil.")
+        if not email_verified or not email_challenge or not email_challenge.verified_at:
+            raise HTTPException(
+                403,
+                {
+                    "code": "EMAIL_CODE_NOT_VERIFIED",
+                    "message": "Confirma primero el código enviado a tu correo electrónico.",
+                },
+            )
+        if email_challenge.expires_at <= now():
+            raise HTTPException(410, "La verificación del correo venció. Solicita un nuevo código.")
+        phone = submitted_phone[:40]
+
     if payload.privacy_version != PRIVACY_VERSION or payload.terms_version != TERMS_VERSION:
         raise HTTPException(
             409,
@@ -2577,8 +2603,8 @@ def complete_customer_registration(
             },
         )
 
-    phone = verified_phone[:40]
-    candidate = _verified_registration_candidate(s, uid, email, phone)
+    candidate_phone = verified_phone if verification_method == "phone" else ""
+    candidate = _verified_registration_candidate(s, uid, email, candidate_phone)
     if candidate is not None and candidate.role == "admin":
         raise HTTPException(403, "Administrator accounts must use the separate administrator sign-in.")
     if candidate is not None:
@@ -2606,7 +2632,9 @@ def complete_customer_registration(
             name=name,
             email=email,
             phone=phone,
-            phone_verified=True,
+            phone_verified=verification_method == "phone",
+            contact_verified=True,
+            contact_verification_method=verification_method,
             role="client",
             provider=provider,
             active=True,
@@ -2622,7 +2650,9 @@ def complete_customer_registration(
     user.name = name
     user.email = email or user.email
     user.phone = phone
-    user.phone_verified = True
+    user.phone_verified = bool(user.phone_verified or verification_method == "phone")
+    user.contact_verified = True
+    user.contact_verification_method = verification_method
     user.provider = provider
     user.last_login_at = now()
     if not user.firebase_uid:
@@ -2635,7 +2665,7 @@ def complete_customer_registration(
             firebase_uid=uid,
             provider=provider,
             email=email,
-            phone=phone,
+            phone=(phone if verification_method == "phone" or user.phone_verified else ""),
             verified=True,
             created_at=now(),
             last_seen_at=now(),
@@ -2647,7 +2677,7 @@ def complete_customer_registration(
             raise HTTPException(409, {"code": "ACCOUNT_EXISTS", "message": "Ya existe una cuenta con estos datos verificados. Inicia sesión para continuar."})
         identity.provider = provider
         identity.email = email or identity.email
-        identity.phone = phone
+        identity.phone = phone if verification_method == "phone" or user.phone_verified else identity.phone
         identity.verified = True
         identity.last_seen_at = now()
 
@@ -2688,14 +2718,24 @@ def complete_customer_registration(
         "registration_completed",
         "users",
         user.id,
-        {"provider": provider, "emailVerified": bool(email_verified), "phoneVerified": True},
+        {
+            "provider": provider,
+            "emailVerified": bool(email_verified),
+            "phoneVerified": bool(user.phone_verified),
+            "contactVerificationMethod": verification_method,
+        },
     )
+    if email_challenge is not None:
+        s.delete(email_challenge)
     s.commit()
     set_cookies(response, sid, csrf)
     return {
         "user": _auth_user_payload(s, user),
         "sessionCreated": True,
         "registrationCompleted": True,
+        "contactVerified": True,
+        "contactVerificationMethod": verification_method,
+        "phoneVerified": bool(user.phone_verified),
     }
 
 
@@ -2886,6 +2926,8 @@ def admin_auth_bootstrap(
         raise HTTPException(404, "Not found")
 
     with _ADMIN_BOOTSTRAP_LOCK:
+        if s.query(AdminCredential).count() >= MAX_ADMIN_ACCOUNTS:
+            raise HTTPException(409, "El panel ya tiene sus cinco accesos administrativos configurados.")
         if s.query(AdminCredential).first():
             raise HTTPException(409, "An administrator is already configured.")
         username = payload.username.strip().casefold()
@@ -3786,6 +3828,8 @@ def create_reservation(
     )
 
     s.commit()
+    send_admin_notification_email(s, "Nueva solicitud de reserva", f"{vehicle.name} · {r.public_id}", "/panel?section=reservations")
+    send_admin_push_notifications(s, "Nueva solicitud de reserva", f"{vehicle.name} · {r.public_id}", "/panel?section=reservations")
 
     return {
         "id": r.public_id,
@@ -4697,6 +4741,14 @@ def update_admin_reservation_status(
         )
     audit(s, request, u.id, "update", "reservations", reservation.id, {"previousStatus": previous_status, "status": target})
     s.commit()
+    if customer:
+        send_customer_notification_email(
+            s,
+            customer.user_id,
+            "Actualización de tu reserva",
+            f"Tu solicitud {reservation.public_id} cambió de {previous_status} a {target}.",
+            "/account?tab=reservations",
+        )
     return {"ok": True, "id": reservation.public_id, "previousStatus": previous_status, "status": reservation.status}
 # ADMIN: PAYMENTS
 # ============================================================
