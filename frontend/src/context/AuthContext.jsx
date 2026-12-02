@@ -299,32 +299,8 @@ export function AuthProvider({ children }) {
                     throw new Error(latestTranslations.current.account.authErrors.generic);
                 }
 
-                let backendUser;
-                if (mode === "register") {
-                    backendUser = await exchangeOnce(
-                        firebaseAccount,
-                        firebaseAccount.displayName || "",
-                        "register",
-                    );
-                } else {
-                    try {
-                        backendUser = await exchangeOnce(firebaseAccount, "", "login");
-                    } catch (exchangeError) {
-                        if (exchangeError?.code !== "REGISTRATION_REQUIRED") throw exchangeError;
-                        backendUser = await exchangeOnce(
-                            firebaseAccount,
-                            firebaseAccount.displayName || "",
-                            "register",
-                        );
-                    }
-                }
-
+                await completeGoogleExchange(firebaseAccount, mode);
                 if (!mounted) return;
-                markTabAuthenticated();
-                setFirebaseUser(firebaseAccount);
-                userRef.current = backendUser;
-                setUser(backendUser);
-                setAuthError("");
             } catch (error) {
                 if (!mounted) return;
                 await signOut(auth).catch(() => {});
@@ -350,7 +326,7 @@ export function AuthProvider({ children }) {
 
         restoreGoogleSession();
         return () => { mounted = false; };
-    }, [exchangeOnce, markTabAuthenticated]);
+    }, [completeGoogleExchange]);
 
     useEffect(() => {
         if (!firebaseConfigured || !auth) {
@@ -431,9 +407,13 @@ export function AuthProvider({ children }) {
                 }
             } catch (error) {
                 if (mounted) {
-                    userRef.current = null;
-                    setUser(null);
-                    setAuthError(error.message);
+                    if (error?.code === "REGISTRATION_REQUIRED" && nextFirebaseUser) {
+                        activateRegistrationDraft(nextFirebaseUser);
+                    } else {
+                        userRef.current = null;
+                        setUser(null);
+                        setAuthError(firebaseError(error, latestTranslations.current));
+                    }
                 }
             } finally {
                 if (mounted) setLoading(false);
@@ -445,7 +425,7 @@ export function AuthProvider({ children }) {
             mounted = false;
             unsubscribe();
         };
-    }, [exchangeOnce, markTabAuthenticated]);
+    }, [activateRegistrationDraft, exchangeOnce, markTabAuthenticated]);
 
     const login = useCallback(async (email, password) => {
         ensureConfigured();
@@ -465,34 +445,32 @@ export function AuthProvider({ children }) {
             setUser(backendUser);
             return backendUser;
         } catch (error) {
-            // A valid Firebase identity is not enough: the server must already
-            // recognize an EcoFusion account. Route unknown Firebase accounts
-            // to registration instead of silently opening a customer session.
-            if (
-                error?.code === "REGISTRATION_REQUIRED"
-                || error?.code === "auth/user-not-found"
-                || error?.code === "auth/account-not-found"
-            ) {
-                const registrationEmail = error.data?.email || email.trim();
+            if (error?.code === "REGISTRATION_REQUIRED" && auth?.currentUser) {
+                const draft = activateRegistrationDraft(auth.currentUser);
+                return {
+                    registrationRequired: true,
+                    email: draft.email || email.trim(),
+                    user: draft,
+                };
+            }
+
+            // Firebase's user-not-found case means no provisional identity exists.
+            // Send the visitor to the registration form without creating any record.
+            if (error?.code === "auth/user-not-found" || error?.code === "auth/account-not-found") {
                 await signOut(auth).catch(() => {});
                 setFirebaseUser(null);
                 userRef.current = null;
                 setUser(null);
-                try {
-                    if (registrationEmail) {
-                        sessionStorage.setItem("ecofusion-registration-email", registrationEmail);
-                    }
-                } catch {}
                 return {
                     registrationRequired: true,
-                    email: registrationEmail,
+                    email: email.trim(),
                 };
             }
             throw new Error(firebaseError(error, latestTranslations.current));
         } finally {
             explicitAuthFlowRef.current = false;
         }
-    }, [exchangeOnce, markTabAuthenticated]);
+    }, [activateRegistrationDraft, exchangeOnce, markTabAuthenticated]);
 
     const register = useCallback(async (name, email, password) => {
         ensureConfigured();
@@ -501,17 +479,18 @@ export function AuthProvider({ children }) {
 
         try {
             const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
-            await updateProfile(credential.user, { displayName: name.trim() });
-            await exchangeOnce(credential.user, name.trim(), "register");
+            // Firebase keeps this provisional identity only so it can verify
+            // ownership of the email. No FRANKEY User/Customer/profile is written
+            // until the user completes profile, phone verification and consent.
             await sendEmailVerification(credential.user);
             await signOut(auth);
-            return { needsVerification: true, registrationCreated: true };
+            return { needsVerification: true, registrationCreated: false };
         } catch (error) {
             throw new Error(firebaseError(error, latestTranslations.current));
         } finally {
             explicitAuthFlowRef.current = false;
         }
-    }, [exchangeOnce]);
+    }, []);
 
     const loginGoogle = useCallback(async () => {
         ensureConfigured();
