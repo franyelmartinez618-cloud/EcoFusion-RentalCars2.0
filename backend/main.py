@@ -705,6 +705,11 @@ class Reservation(Base):
         DB_BIGINT, ForeignKey("locations.id", ondelete="SET NULL"), nullable=True, index=True
     )
 
+    # Google Places permits long-term storage of Place IDs, not its returned
+    # place names/addresses. These IDs are resolved again during booking.
+    pickup_place_id: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+    return_place_id: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+
     pickup_at: Mapped[datetime] = mapped_column(
         DateTime,
         index=True,
@@ -1199,6 +1204,10 @@ def ensure_reservation_location_columns(target_engine=None):
             connection.execute(text(
                 f"ALTER TABLE reservations ADD COLUMN return_location_id {column_type} NULL"
             ))
+        if "pickup_place_id" not in columns:
+            connection.execute(text("ALTER TABLE reservations ADD COLUMN pickup_place_id VARCHAR(256) NULL"))
+        if "return_place_id" not in columns:
+            connection.execute(text("ALTER TABLE reservations ADD COLUMN return_place_id VARCHAR(256) NULL"))
         if ("pickup_location_id",) not in index_columns:
             connection.execute(text(
                 "CREATE INDEX ix_reservations_pickup_location_id ON reservations (pickup_location_id)"
@@ -2212,6 +2221,8 @@ class ReservationIn(BaseModel):
     return_at: datetime
     pickup_location_id: Optional[int] = Field(default=None, gt=0)
     return_location_id: Optional[int] = Field(default=None, gt=0)
+    pickup_place_id: Optional[str] = Field(default=None, min_length=10, max_length=256, pattern=r"^[A-Za-z0-9_-]+$")
+    return_place_id: Optional[str] = Field(default=None, min_length=10, max_length=256, pattern=r"^[A-Za-z0-9_-]+$")
     notes: str = Field(default="", max_length=1000)
     currency: Literal["USD"] = "USD"
 
@@ -3917,26 +3928,23 @@ async def search_california_locations(
     return {"configured": True, "locations": local, "suggestions": suggestions[:5]}
 
 
-@app.post("/api/v1/locations/resolve")
-async def resolve_california_location(
-    payload: LocationResolvePayload,
-    s: DBSession = Depends(db),
-):
+def verify_california_google_place(place_id: str) -> dict:
+    """Resolve a Place ID and verify it belongs to California; retain no Google content."""
+    place_id = str(place_id or "").strip()
     if not GOOGLE_PLACES_API_KEY:
         raise HTTPException(503, "La búsqueda de direcciones de California aún no está configurada.")
-    place_id = payload.place_id.strip()
     if not re.fullmatch(r"[A-Za-z0-9_-]{10,256}", place_id):
         raise HTTPException(422, "La ubicación seleccionada no es válida.")
 
     try:
-        async with httpx.AsyncClient(timeout=8) as client:
-            response = await client.get(
-                f"https://places.googleapis.com/v1/places/{quote(place_id, safe='')}",
-                headers={
-                    "X-Goog-Api-Key": GOOGLE_PLACES_API_KEY,
-                    "X-Goog-FieldMask": "id,displayName,formattedAddress,addressComponents,location",
-                },
-            )
+        response = httpx.get(
+            f"https://places.googleapis.com/v1/places/{quote(place_id, safe='')}",
+            headers={
+                "X-Goog-Api-Key": GOOGLE_PLACES_API_KEY,
+                "X-Goog-FieldMask": "id,displayName,formattedAddress,addressComponents,location",
+            },
+            timeout=8,
+        )
         if response.status_code >= 300:
             raise HTTPException(502, "Google no pudo verificar la dirección seleccionada.")
         details = response.json()
@@ -3962,46 +3970,33 @@ async def resolve_california_location(
     if not (32.50 <= latitude <= 42.02 and -124.50 <= longitude <= -114.10):
         raise HTTPException(422, "La dirección no se encuentra dentro de California.")
 
-    display_name = str((details.get("displayName") or {}).get("text") or "").strip()
-    formatted_address = str(details.get("formattedAddress") or "").strip()
     city = ""
     for candidate_type in ("locality", "postal_town", "sublocality", "administrative_area_level_2"):
         candidate = component_by_type.get(candidate_type) or {}
         city = str(candidate.get("longText") or candidate.get("shortText") or "").strip()
         if city:
             break
-    if not display_name:
-        display_name = city or formatted_address[:120] or "California location"
 
-    code = "CA-GGL-" + hashlib.sha256(place_id.encode("utf-8")).hexdigest()[:22].upper()
-    row = s.query(Location).filter_by(code=code).first()
-    if row is None:
-        row = Location(
-            code=code,
-            name=display_name[:160],
-            city=city[:120] or display_name[:120],
-            state_region="California",
-            country_code="US",
-            address=formatted_address[:240],
-            timezone="America/Los_Angeles",
-            active=True,
-        )
-        s.add(row)
-        s.commit()
-        s.refresh(row)
-    elif not row.active:
-        row.active = True
-        s.commit()
+    # Names, formatted addresses and components are returned only for this
+    # short-lived selection UI. They are never persisted in the database.
     return {
-        "id": row.id,
-        "code": row.code,
-        "name": row.name,
-        "city": row.city,
-        "region": row.state_region,
-        "countryCode": row.country_code,
-        "address": row.address,
-        "timezone": row.timezone,
+        "id": f"google:{place_id}",
+        "placeId": place_id,
+        "name": str((details.get("displayName") or {}).get("text") or "").strip(),
+        "city": city,
+        "region": "California",
+        "countryCode": "US",
+        "address": str(details.get("formattedAddress") or "").strip(),
+        "timezone": "America/Los_Angeles",
+        "active": True,
     }
+
+
+@app.post("/api/v1/locations/resolve")
+def resolve_california_location(payload: LocationResolvePayload):
+    return verify_california_google_place(payload.place_id)
+
+
 
 
 @app.get("/api/v1/admin/locations")
