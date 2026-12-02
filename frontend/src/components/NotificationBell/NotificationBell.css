@@ -23,3 +23,7 @@
 .notification-bell__error{color:#bf3838}
 .notification-bell__panel>footer{padding:9px 14px;border-top:1px solid var(--color-border);text-align:right}
 @media(max-width:700px){.notification-bell__panel{position:fixed;top:72px;right:12px}}
+
+.notification-bell__push{padding:10px 15px;border-bottom:1px solid var(--color-border);background:var(--color-surface)}
+.notification-bell__push>button{padding:8px 10px;border:1px solid var(--color-border);border-radius:9px;background:var(--color-card);color:var(--color-text);font-size:10px;font-weight:850}
+.notification-bell__push>p{margin:7px 0 0;color:var(--color-text-secondary);font-size:10px;line-height:1.45}

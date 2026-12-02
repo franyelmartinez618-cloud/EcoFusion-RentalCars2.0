@@ -413,7 +413,7 @@ function Admin() {
                         <button type="button" className="admin-control" onClick={toggleLanguage} aria-label={t.common.changeLanguage || "Change language"}><span className="admin-control__label">{t.admin.language}</span><strong>{language.toUpperCase()}</strong></button>
                         <button type="button" className="admin-control admin-control--theme" onClick={toggleTheme} aria-label={t.common.changeTheme || "Change theme"}><span className="admin-control__icon">{theme === "light" ? "☾" : "☀"}</span><span>{theme === "light" ? t.admin.dark : t.admin.light}</span></button>
                     </div>
-                    <NotificationBell language={language} compact />
+                    <NotificationBell language={language} compact pushAdmin />
                     <button type="button" className="admin-control admin-refresh-control" onClick={() => refreshRemote()} title={language === "es" ? "Actualizar datos" : "Refresh data"}>↻</button>
                     <span className="admin-user">{user?.email}</span>
                     <button type="button" className="admin-logout" onClick={async () => { await logout(); window.location.href = (window.__ECOFUSION_ADMIN_STANDALONE__ === true || window.__FRANKEY_ADMIN_STANDALONE__ === true) ? "/" : (window.__ECOFUSION_ADMIN_BASE__ || "/admin/login"); }}>{t.common.signOut}</button>

@@ -69,7 +69,7 @@ async function req(path, options = {}) {
                 ? "Has realizado demasiadas solicitudes. Espera un momento y vuelve a intentarlo."
                 : response.status === 401
                     ? "Tu sesión no está activa. Inicia sesión para continuar."
-                    : ["ACCOUNT_EXISTS", "EMAIL_NOT_VERIFIED", "PHONE_NOT_VERIFIED", "CONSENT_VERSION_MISMATCH", "REGISTRATION_REQUIRED"].includes(code) && detailMessage
+                    : ["ACCOUNT_EXISTS", "EMAIL_NOT_VERIFIED", "PHONE_NOT_VERIFIED", "EMAIL_CODE_NOT_VERIFIED", "CONSENT_VERSION_MISMATCH", "REGISTRATION_REQUIRED"].includes(code) && detailMessage
                     ? detailMessage
                     : response.status === 403
                         ? "No tienes permiso para realizar esta acción."
@@ -655,12 +655,26 @@ export function AuthProvider({ children }) {
                 "expired-callback": () => {},
             });
 
-            await recaptchaRef.current.render();
-            confirmationRef.current = await linkWithPhoneNumber(
-                current,
-                phoneNumber.trim(),
-                recaptchaRef.current,
-            );
+            let sendTimeout;
+            try {
+                const sendOperation = (async () => {
+                    await recaptchaRef.current.render();
+                    return linkWithPhoneNumber(
+                        current,
+                        phoneNumber.trim(),
+                        recaptchaRef.current,
+                    );
+                })();
+                const timeoutOperation = new Promise((_, reject) => {
+                    sendTimeout = window.setTimeout(
+                        () => reject(new Error("El envío del SMS está tardando demasiado. Revisa tu conexión e inténtalo otra vez.")),
+                        30000,
+                    );
+                });
+                confirmationRef.current = await Promise.race([sendOperation, timeoutOperation]);
+            } finally {
+                if (sendTimeout) window.clearTimeout(sendTimeout);
+            }
             return true;
         } catch (error) {
             clearRecaptcha();
@@ -689,6 +703,8 @@ export function AuthProvider({ children }) {
                     ...userRef.current,
                     phone: firebaseUser.phoneNumber || requestedPhone,
                     phoneVerified: true,
+                    contactVerified: true,
+                    contactVerificationMethod: "phone",
                 };
                 setFirebaseUser(firebaseUser);
                 userRef.current = draft;
@@ -803,9 +819,64 @@ export function AuthProvider({ children }) {
         }
     }, [activateRegistrationDraft, clearRecaptcha, exchangeOnce, markTabAuthenticated]);
 
+    
+    const startEmailRegistrationVerification = useCallback(async () => {
+        const current = auth?.currentUser || firebaseUser;
+        if (!current) throw new Error("Inicia sesión de nuevo para verificar tu correo.");
+        const idToken = await current.getIdToken(true);
+        return req("/auth/registration/email-code", {
+            method: "POST",
+            body: JSON.stringify({ id_token: idToken }),
+        });
+    }, [firebaseUser]);
+
+    const confirmEmailRegistrationVerification = useCallback(async (code) => {
+        const current = auth?.currentUser || firebaseUser;
+        if (!current) throw new Error("Inicia sesión de nuevo para verificar tu correo.");
+        const cleanCode = String(code || "").trim();
+        if (!/^[0-9]{6}$/.test(cleanCode)) {
+            throw new Error("Ingresa el código de seis dígitos que enviamos a tu correo.");
+        }
+        const idToken = await current.getIdToken(true);
+        await req("/auth/registration/email-code/verify", {
+            method: "POST",
+            body: JSON.stringify({ id_token: idToken, code: cleanCode }),
+        });
+        await current.reload();
+        await current.getIdToken(true);
+
+        if (userRef.current?.registrationDraft) {
+            const draft = {
+                ...userRef.current,
+                emailVerified: true,
+                contactVerified: true,
+                contactVerificationMethod: "email",
+            };
+            setFirebaseUser(current);
+            userRef.current = draft;
+            setUser(draft);
+            return draft;
+        }
+
+        const data = await req("/auth/me");
+        if (data?.authenticated && data.user) {
+            sessionOwnedRef.current = true;
+            userRef.current = {
+                ...data.user,
+                contactVerified: true,
+                contactVerificationMethod: "email",
+            };
+            setFirebaseUser(current);
+            setUser(userRef.current);
+            return userRef.current;
+        }
+        return null;
+    }, [firebaseUser]);
+
     const completeRegistration = useCallback(async ({
         profileName,
         phone,
+        verificationMethod = "phone",
         privacyVersion,
         termsVersion,
         marketingOptIn = false,
@@ -819,6 +890,7 @@ export function AuthProvider({ children }) {
                 id_token: idToken,
                 profile_name: profileName,
                 phone,
+                verification_method: verificationMethod,
                 privacy_version: privacyVersion,
                 terms_version: termsVersion,
                 marketing_opt_in: Boolean(marketingOptIn),
@@ -894,6 +966,8 @@ export function AuthProvider({ children }) {
         confirmPhoneCode,
         startPhoneVerification,
         confirmPhoneVerification,
+        startEmailRegistrationVerification,
+        confirmEmailRegistrationVerification,
         completeRegistration,
         refreshSession,
         logout,
@@ -912,6 +986,8 @@ export function AuthProvider({ children }) {
         confirmPhoneCode,
         startPhoneVerification,
         confirmPhoneVerification,
+        startEmailRegistrationVerification,
+        confirmEmailRegistrationVerification,
         completeRegistration,
         refreshSession,
         logout,

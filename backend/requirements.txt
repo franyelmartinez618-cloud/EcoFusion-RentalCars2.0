@@ -12,3 +12,4 @@ python-multipart>=0.0.20,<1
 python-dotenv>=1.0,<2
 
 PyJWT>=2.10,<3
+pywebpush>=2.4,<3
