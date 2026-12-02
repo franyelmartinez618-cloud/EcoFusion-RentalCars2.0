@@ -1919,6 +1919,7 @@ def send_user_device_push_notifications(s: DBSession, user_id: int, title: str, 
         return
 
     subscriptions = s.query(UserPushSubscription).filter_by(user_id=int(user_id)).limit(12).all()
+    removed = False
     payload = json.dumps({
         "title": str(title)[:140],
         "body": str(message)[:240],
@@ -1942,8 +1943,11 @@ def send_user_device_push_notifications(s: DBSession, user_id: int, title: str, 
             logger.warning("Device push delivery failed (%s)", status or type(exc).__name__)
             if status in {404, 410}:
                 s.delete(subscription)
+                removed = True
         except Exception as exc:
             logger.warning("Device push delivery failed (%s)", type(exc).__name__)
+    if removed:
+        s.commit()
 
 
 @event.listens_for(DBSession, "after_commit")
