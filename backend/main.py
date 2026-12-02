@@ -4398,6 +4398,9 @@ def create_customer_review(payload: CustomerReviewCreate, request: Request, s: D
         raise HTTPException(404, "No encontramos esa reserva en tu cuenta.")
     if reservation.status != "COMPLETED":
         raise HTTPException(409, "Solo puedes valorar un viaje finalizado.")
+    vehicle = s.query(Vehicle).filter(Vehicle.id == reservation.vehicle_id).first()
+    if not vehicle:
+        raise HTTPException(404, "El vehículo de esa reserva ya no está disponible.")
     if s.query(CustomerReview.id).filter(CustomerReview.reservation_id == reservation.id).first():
         raise HTTPException(409, "Ya enviaste una valoración para este viaje.")
     quote = payload.quote.strip()
