@@ -2038,6 +2038,42 @@ def exchange_firebase(
             },
         )
 
+    # Resolve the verified identity without writes first. Incomplete legacy
+    # customers are sent back through onboarding without adding a provider link
+    # or opening a server session before the final registration transaction.
+    login_candidate = _verified_registration_candidate(
+        s,
+        uid,
+        email if identity_verified else "",
+        phone if identity_verified else "",
+    )
+    if login_candidate is None:
+        raise HTTPException(
+            409,
+            {
+                "code": "REGISTRATION_REQUIRED",
+                "message": "Completa el registro de FRANKEY antes de continuar.",
+                "email": email,
+            },
+        )
+    if login_candidate.role == "admin":
+        raise HTTPException(
+            403,
+            "Administrator accounts must use the separate administrator sign-in.",
+        )
+    if not login_candidate.active:
+        raise HTTPException(403, "Esta cuenta está desactivada. Contacta con soporte.")
+    login_customer = s.query(Customer).filter_by(user_id=login_candidate.id).first()
+    if login_customer is None or login_customer.status != "ACTIVE":
+        raise HTTPException(
+            409,
+            {
+                "code": "REGISTRATION_REQUIRED",
+                "message": "Completa todos los pasos del registro de FRANKEY antes de iniciar sesión.",
+                "email": email,
+            },
+        )
+
     u, identity, match_type = _find_user_for_firebase_identity(
         s,
         uid,
