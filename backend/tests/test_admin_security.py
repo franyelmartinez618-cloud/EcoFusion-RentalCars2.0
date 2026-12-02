@@ -16,6 +16,8 @@ from main import (
     hash_admin_secret,
     square_checkout_idempotency_key,
     verify_admin_secret,
+    MAX_ADMIN_ACCOUNTS,
+    registration_email_code_hash,
 )
 
 
@@ -31,6 +33,18 @@ class AdminCredentialSecurityTests(unittest.TestCase):
     def test_wrong_password_is_rejected(self):
         encoded = hash_admin_secret("A-Strong-Test-Password-2026!")
         self.assertFalse(verify_admin_secret("wrong-password", encoded))
+
+    def test_admin_access_limit_is_five(self):
+        self.assertEqual(MAX_ADMIN_ACCOUNTS, 5)
+
+    def test_registration_email_code_hash_is_salted_to_the_firebase_identity(self):
+        first = registration_email_code_hash("firebase-user-1", "salt-a", "123456")
+        same = registration_email_code_hash("firebase-user-1", "salt-a", "123456")
+        other_salt = registration_email_code_hash("firebase-user-1", "salt-b", "123456")
+        other_user = registration_email_code_hash("firebase-user-2", "salt-a", "123456")
+        self.assertEqual(first, same)
+        self.assertNotEqual(first, other_salt)
+        self.assertNotEqual(first, other_user)
 
     def test_malformed_hash_is_rejected_safely(self):
         for malformed in ("", "pbkdf2_sha256$0$bad$bad", "other$600000$00$00"):
