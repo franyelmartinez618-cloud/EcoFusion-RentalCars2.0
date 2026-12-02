@@ -119,7 +119,7 @@ function Booking() {
                     <div className="booking-flow__heading">
                         <span className="page-hero__eyebrow">{language === "es" ? "RESERVA SEGURA" : "SECURE BOOKING"}</span>
                         <h1>{language === "es" ? "Completa tu reserva" : "Complete your booking"}</h1>
-                        <p>{language === "es" ? "Confirma el vehículo, las sedes y las fechas antes de continuar al pago." : "Confirm your vehicle, locations and dates before continuing to payment."}</p>
+                        <p>{language === "es" ? "Confirma el vehículo, las sedes y las fechas para enviar tu solicitud de alquiler." : "Confirm your vehicle, locations and dates to submit your rental request."}</p>
                     </div>
 
                     {reservation ? (
@@ -160,7 +160,7 @@ function Booking() {
                                 {!activeLocations.length && <p className="booking-flow__notice">{language === "es" ? "No hay sedes activas disponibles en el backend. El administrador debe configurar los puntos reales de recogida y devolución." : "No active locations are available from the backend. An administrator must configure the real pickup and return points."}</p>}
                                 {error && <p className="booking-flow__error" role="alert">{error}</p>}
                                 <button className="booking-flow__submit" type="submit" disabled={busy || !activeLocations.length}>{busy ? (language === "es" ? "Comprobando disponibilidad…" : "Checking availability…") : (language === "es" ? "Consultar disponibilidad y reservar" : "Check availability and reserve")} <span>→</span></button>
-                                <small className="booking-flow__fineprint">{language === "es" ? "La reserva requiere una cuenta activa y verificación de identidad. El pago se procesa de forma segura mediante el proveedor configurado." : "Booking requires an active account and identity verification. Payment is processed securely by the configured provider."}</small>
+                                <small className="booking-flow__fineprint">{language === "es" ? "La solicitud requiere una cuenta activa y documentos verificados. El pago se habilita únicamente después de la aprobación del equipo." : "A rental request requires an active account and verified documents. Payment is enabled only after team approval."}</small>
                             </form>
 
                             <aside className="booking-flow__vehicle">
