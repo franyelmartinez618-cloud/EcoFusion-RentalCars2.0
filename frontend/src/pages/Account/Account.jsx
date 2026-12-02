@@ -154,7 +154,7 @@ function Reservations({ t, reservations, language = "es" }) {
     const formatDate = (value) => value ? new Date(value).toLocaleDateString(es ? "es-CO" : "en-US", { year: "numeric", month: "short", day: "numeric" }) : "";
     const money = (value, currency = "USD") => new Intl.NumberFormat(es ? "es-CO" : "en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(Number(value || 0));
     return <section className="account-panel">
-        <div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.reservationsKicker}</span><h2>{t.accountPage.reservations}</h2><p>{es ? "Revisa tus solicitudes y paga de forma segura cuando el checkout esté habilitado." : "Review your requests and pay securely when checkout is enabled."}</p></div><Link className="button button--primary" to="/vehicles">{t.accountPage.bookVehicle}</Link></div>
+        <div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.reservationsKicker}</span><h2>{t.accountPage.reservations}</h2><p>{es ? "Revisa el estado de tus solicitudes. El pago se habilita cuando el equipo aprueba el alquiler." : "Review your request status. Payment becomes available once the team approves the rental."}</p></div><Link className="button button--primary" to="/vehicles">{t.accountPage.bookVehicle}</Link></div>
         {paymentError && <p className="account-checkout-message account-checkout-message--error" role="alert">{paymentError}</p>}
         {paymentInfo && <p className="account-checkout-message" role="status">{paymentInfo}</p>}
         {reservations.length === 0 ? <p className="account-review-empty">{es ? "Todavía no tienes reservas." : "You have no reservations yet."}</p> :
