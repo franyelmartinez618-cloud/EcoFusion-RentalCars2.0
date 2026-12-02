@@ -28,7 +28,7 @@ function Account() {
         }).finally(() => active && setServerLoading(false));
         return () => { active = false; };
     }, [user?.id]);
-    const [active, setActive] = useState("overview");
+    const [active, setActive] = useState(() => new URLSearchParams(window.location.search).get("tab") || "overview");
     const profile = user || account.currentUser || { name: "Customer", email: "", phone: "" };
     const tabs = [["overview", t.accountPage.overview], ["reservations", t.accountPage.reservations], ["payments", t.accountPage.payments], ["reviews", language === "es" ? "Mis valoraciones" : "My reviews"], ["profile", t.accountPage.profile]];
     const myReservations = useMemo(() => serverLoading ? cachedReservations.filter((r) => r.customer === profile.name) : serverReservations, [serverLoading, cachedReservations, serverReservations, profile.name]);
@@ -37,6 +37,7 @@ function Account() {
     return <PageShell>
         <section className="account-page"><div className="container">
             <div className="account-hero"><div><span className="page-hero__eyebrow">{t.accountPage.eyebrow}</span><h1>{t.accountPage.accountTitle}</h1><p>{t.accountPage.description}</p></div><Link className="button button--primary" to="/vehicles">{t.accountPage.bookAnother} <span>→</span></Link></div>
+            {profile.registrationRequired && <div className="account-setup-reminder"><div><strong>{language === "es" ? "Termina de configurar tu cuenta" : "Finish setting up your account"}</strong><p>{language === "es" ? "Puedes consultar tu cuenta ahora. Para reservar debes completar el perfil, verificar el teléfono y aceptar los términos." : "You can use your account now. To book, complete your profile, verify your phone and accept the terms."}</p></div><Link className="button button--primary" to="/complete-account">{language === "es" ? "Completar registro" : "Complete registration"} →</Link></div>}
             <div className="account-layout">
                 <aside className="account-sidebar"><div className="account-profile"><Avatar name={profile.name} photoURL={firebaseUser?.photoURL} /><strong>{profile.name}</strong><span>{profile.email}</span><button type="button" className="account-link-button" onClick={async()=>{await logout();navigate("/sign-in")}}>{t.common.signOut}</button></div><nav>{tabs.map(([key,label]) => <button key={key} className={active===key?"is-active":""} type="button" onClick={()=>setActive(key)}>{label}<span>→</span></button>)}</nav></aside>
                 <main className="account-main">
