@@ -1747,9 +1747,11 @@ def _user_registration_state(s: DBSession, u: User):
         or consent_row.terms_version != TERMS_VERSION
     )
 
+    # Phone-only accounts are valid when the phone is the verified Firebase
+    # sign-in identity. Email/password and Google accounts must have an email.
     profile_required = (
         not u.name.strip()
-        or not u.email.strip()
+        or (not u.email.strip() and u.provider != "phone")
         or not u.phone.strip()
     )
     phone_required = bool(u.phone.strip()) and not bool(u.phone_verified)
