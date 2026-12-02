@@ -29,9 +29,12 @@ export default function NotificationBell({ language = "es", compact = false, pus
         }
     }, [es]);
     useEffect(() => {
-        refresh();
-        const timer = window.setInterval(refresh, 30000);
-        return () => window.clearInterval(timer);
+        const initialRefresh = window.setTimeout(() => { void refresh(); }, 0);
+        const timer = window.setInterval(() => { void refresh(); }, 30000);
+        return () => {
+            window.clearTimeout(initialRefresh);
+            window.clearInterval(timer);
+        };
     }, [refresh]);
     const enableAdminPush = async () => {
         setPushBusy(true);
