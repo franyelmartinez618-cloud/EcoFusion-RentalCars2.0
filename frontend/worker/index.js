@@ -128,13 +128,21 @@ export default {
       return withSecurityHeaders(notFound(), { noStore: true, noIndex: true });
     }
 
-    const assetResponse = await env.ASSETS.fetch(request);
-    const acceptsHtml = request.headers.get("Accept")?.toLowerCase().includes("text/html");
-    if (assetResponse.status === 404 && acceptsHtml && ["GET", "HEAD"].includes(request.method)) {
+    // Serve the SPA document for clean client routes while keeping query parameters
+    // (for example the selected vehicle on /book) and leaving file requests untouched.
+    const isDocumentRoute = ["GET", "HEAD"].includes(request.method)
+      && request.headers.get("Accept")?.toLowerCase().includes("text/html")
+      && pathname !== "/"
+      && !pathname.split("/").pop()?.includes(".");
+    if (isDocumentRoute) {
       const appShell = new URL(request.url);
       appShell.pathname = "/";
-      return withSecurityHeaders(await env.ASSETS.fetch(new Request(appShell, request)));
+      return withSecurityHeaders(await env.ASSETS.fetch(new Request(appShell, {
+        method: request.method,
+        headers: request.headers,
+      })));
     }
-    return withSecurityHeaders(assetResponse);
+
+    return withSecurityHeaders(await env.ASSETS.fetch(request));
   },
 };
