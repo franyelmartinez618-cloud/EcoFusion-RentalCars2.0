@@ -784,6 +784,12 @@ export function AuthProvider({ children }) {
             clearRecaptcha();
             return backendUser;
         } catch (error) {
+            if (mode === "register" && error?.code === "ACCOUNT_EXISTS") {
+                await signOut(auth).catch(() => {});
+                setFirebaseUser(null);
+                userRef.current = null;
+                setUser(null);
+            }
             throw new Error(firebaseError(error, latestTranslations.current));
         } finally {
             explicitAuthFlowRef.current = false;
