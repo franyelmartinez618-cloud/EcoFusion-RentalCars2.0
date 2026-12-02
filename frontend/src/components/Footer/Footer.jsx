@@ -21,8 +21,8 @@ function Footer() {
                             src="/frankey-corporate-logo.webp?v=1"
                             alt="Frankey RentalsCars"
                             className="footer__logo-image"
-                            width={900}
-                            height={180}
+                            width={520}
+                            height={173}
                         />
                     </Link>
                     <p>{t.footer.description}</p>
