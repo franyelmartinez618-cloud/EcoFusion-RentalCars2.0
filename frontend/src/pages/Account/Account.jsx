@@ -160,7 +160,7 @@ function Reservations({ t, reservations, language = "es" }) {
         {reservations.length === 0 ? <p className="account-review-empty">{es ? "Todavía no tienes reservas." : "You have no reservations yet."}</p> :
             <div className="account-list">{reservations.map((r) => {
                 const status = String(r.status || "").toUpperCase();
-                const canPay = ["PENDING", "PAYMENT_PENDING"].includes(status);
+                const canPay = status === "CONFIRMED";
                 const dateRange = r.dates || [formatDate(r.pickupAt), formatDate(r.returnAt)].filter(Boolean).join(" – ");
                 return <article className="account-list-row account-reservation-row" key={r.id}>
                     <div><strong>{r.vehicle}</strong><span>{r.id} · {dateRange}</span></div>
