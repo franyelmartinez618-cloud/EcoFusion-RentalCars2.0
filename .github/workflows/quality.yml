@@ -59,6 +59,9 @@ jobs:
           src/pages/Booking/Booking.jsx
           src/components/Footer/Footer.jsx
           src/pages/Admin/AdminLogin.jsx
+          src/pages/Admin/Admin.jsx
+          src/pages/Account/Account.jsx
+          src/components/IdentityVerification.jsx
           src/components/NotificationBell/NotificationBell.jsx
           src/pages/About/About.jsx
           src/pages/Contact/Contact.jsx
