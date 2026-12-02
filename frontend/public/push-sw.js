@@ -12,8 +12,8 @@ self.addEventListener("push", (event) => {
         : "/account?tab=notifications";
     event.waitUntil(self.registration.showNotification(title, {
         body,
-        icon: "/favicon.png",
-        badge: "/favicon.png",
+        icon: "/frankey-logo-mark.webp",
+        badge: "/frankey-logo-mark.webp",
         tag: "frankey-" + Date.now(),
         renotify: true,
         data: { url: target },
