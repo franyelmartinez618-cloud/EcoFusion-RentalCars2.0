@@ -1,8 +1,5 @@
 const PHONE_COUNTRIES = {
     US: { dial: "+1", digits: 10, label: "United States (+1)" },
-    CA: { dial: "+1", digits: 10, label: "Canada (+1)" },
-    CO: { dial: "+57", digits: 10, label: "Colombia (+57)" },
-    MX: { dial: "+52", digits: 10, label: "Mexico (+52)" },
 };
 
 const COUNTRY_BY_DIAL = Object.entries(PHONE_COUNTRIES)
