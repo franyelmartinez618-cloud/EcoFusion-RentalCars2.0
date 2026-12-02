@@ -23,7 +23,7 @@ export default function IdentityVerification() {
 
   useEffect(() => {
     let active = true;
-    refresh().catch(() => {});
+    void Promise.resolve().then(() => refresh()).catch(() => {});
     const timer = window.setInterval(() => {
       if (active) refresh().catch(() => {});
     }, 8000);
@@ -42,8 +42,8 @@ export default function IdentityVerification() {
       setStatus(data.status || "pending");
       setIdentityUrl(data.url || "");
       if (data.url) {
-        window.open(data.url, "_blank", "noopener,noreferrer");
-        setMessage("Se abrió la verificación de identidad.");
+        setMessage("Abriendo la verificación segura…");
+        window.location.assign(data.url);
       }
     } catch (err) {
       setError(err.message || "No se pudo iniciar la verificación.");
@@ -72,7 +72,7 @@ export default function IdentityVerification() {
     </div>
 
     {!configured && !verified && (
-      <p className="identity-privacy">La verificación de identidad es opcional por ahora y todavía no está configurada.</p>
+      <p className="identity-privacy">La verificación segura todavía no está disponible. Podrás continuar cuando el servicio esté habilitado.</p>
     )}
 
     {error && <p className="auth-error">{error}</p>}
@@ -83,6 +83,7 @@ export default function IdentityVerification() {
     </button>
 
     {identityUrl && <a className="text-link identity-reopen-link" href={identityUrl} target="_blank" rel="noreferrer">Abrir verificación</a>}
+    <p className="identity-privacy">Sube o captura las imágenes de tu identificación y licencia directamente en el proceso seguro del proveedor. No envíes documentos por correo ni adjuntes archivos Word/PDF en esta página. La política de alquiler exige mínimo 20 años y licencia vigente; la aprobación final depende de la revisión de identidad.</p>
     <p className="identity-privacy">{t.identity.privacy}</p>
   </section>;
 }

@@ -52,3 +52,9 @@ input,select,textarea{color:inherit}
 :where(h1,h2,.home-hero__copy h1,.home-section-head h2,.vehicles-page__heading h1,.booking-flow__heading h1,.page-hero h1) {
     text-wrap:balance;
 }
+
+/* Consistent softly rounded form controls across the public site and admin. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),select,textarea{
+    border-radius:10px;
+}
+:where(input,select,textarea)::placeholder{color:var(--color-text-secondary);opacity:.78}

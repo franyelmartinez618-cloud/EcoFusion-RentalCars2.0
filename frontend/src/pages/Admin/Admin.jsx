@@ -11,19 +11,19 @@ const PUBLIC_SITE_URL = "https://frankey-rentalscars.frankeyrcs.workers.dev/";
 
 const moduleDefs = [
     ["overview", "◫"], ["vehicles", "▣"], ["reservations", "□"], ["payments", "$"],
-    ["reviews", "★"], ["content", "▤"], ["support", "?"], ["maintenance", "⚙"], ["settings", "☷"],
+    ["reviews", "★"], ["content", "▤"], ["support", "?"], ["maintenance", "⚙"],
 ];
 
 const collectionFields = {
     vehicles: ["id", "name", "slug", "category", "pricePerDay", "seats", "transmission", "fuel", "color", "year", "luggage", "description", "features", "gallery", "location", "status", "imageUrl", "offerEnabled", "offerTitle", "offerDiscountPercent"],
-    reservations: ["id", "customer", "vehicle", "pickupAt", "returnAt", "status", "total", "currency"],
+    reservations: ["id", "customer", "vehicle", "pickupAt", "returnAt", "identityStatus", "status", "total", "currency"],
     payments: ["id", "reservation", "customer", "amount", "status", "method", "date", "squareStatus"],
     reviews: ["id", "name", "email", "vehicle", "rating", "status", "quote", "createdAt"],
     support: ["id", "name", "email", "phone", "message", "status", "createdAt"],
     maintenance: ["id", "vehicle", "startAt", "endAt", "reason", "status"],
 };
 
-function labelize(value) { return value.replace(/([A-Z])/g, " $1").replace(/[_\.]/g, " ").replace(/^./, (c) => c.toUpperCase()); }
+function labelize(value) { return value.replace(/([A-Z])/g, " $1").replace(/[_.]/g, " ").replace(/^./, (c) => c.toUpperCase()); }
 function valueType(field) { return ["price", "pricePerDay", "total", "rating", "reservations", "seats", "luggage", "year", "mileage", "stock", "vehicleId", "offerDiscountPercent"].includes(field) ? "number" : field === "date" ? "date" : ["startAt", "endAt"].includes(field) ? "datetime-local" : "text"; }
 
 function CRUDTable({ t, title, rows = [], type, onAdd, onEdit, onDelete, allowDelete = true, allowEdit = true }) {
@@ -33,25 +33,24 @@ function CRUDTable({ t, title, rows = [], type, onAdd, onEdit, onDelete, allowDe
     return <section className="admin-panel">
         <div className="admin-panel__header"><div><span className="admin-kicker">{t.admin.crudKicker}</span><h2>{title}</h2></div>{onAdd && <button className="admin-button admin-button--primary" type="button" onClick={onAdd}>+ {t.common.addRecord}</button>}</div>
         <div className="admin-toolbar"><label className="admin-search">⌕<input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.admin.searchPlaceholder} /></label><span>{filtered.length} {t.common.records}</span></div>
-        <div className="admin-table-wrap"><div className="admin-table-scroll"><table><thead><tr>{fields.map((field) => <th key={field}>{labelize(field)}</th>)}<th>{t.admin.actions}</th></tr></thead><tbody>{filtered.map((row) => <tr key={row.id}>{fields.map((field) => <td key={field}>{field === "rating" ? `${row[field]}/5` : ["price","total","amount"].includes(field) ? `$${row[field]}` : String(row[field] ?? "—")}</td>)}<td><div className="admin-row-actions">{allowEdit && <button type="button" onClick={() => onEdit(row)}>{t.common.edit}</button>}{allowDelete && <button type="button" onClick={() => onDelete(row.id)}>{t.common.delete}</button>}</div></td></tr>)}</tbody></table></div></div>
+        <div className="admin-table-wrap"><div className="admin-table-scroll"><table><thead><tr>{fields.map((field) => <th key={field}>{labelize(field)}</th>)}<th>{t.admin.actions}</th></tr></thead><tbody>{filtered.map((row) => <tr key={row.id}>{fields.map((field) => <td key={field}>{field === "rating" ? `${row[field]}/5` : field === "identityStatus" ? ({ verified: "Verificada", pending: "En revisión", review: "Revisión manual", failed: "No aprobada", not_started: "Sin iniciar" }[String(row[field] || "not_started")] || "Sin iniciar") : ["price","total","amount"].includes(field) ? `${row[field]}` : String(row[field] ?? "—")}</td>)}<td><div className="admin-row-actions">{allowEdit && <button type="button" onClick={() => onEdit(row)}>{t.common.edit}</button>}{allowDelete && <button type="button" onClick={() => onDelete(row.id)}>{t.common.delete}</button>}</div></td></tr>)}</tbody></table></div></div>
     </section>;
 }
 
 function Editor({ t, type, row, onCancel, onSave, vehicles = [], language }) {
-    const fields = type === "maintenance" ? ["vehicleId", "startAt", "endAt", "reason", "status"] : collectionFields[type] || ["id", "status", "notes"];
+    const fields = type === "maintenance" ? ["vehicleId", "startAt", "endAt", "reason", "status"] : type === "reservations" ? [...collectionFields.reservations, "reviewReason"] : collectionFields[type] || ["id", "status", "notes"];
     const [draft, setDraft] = useState({ ...row });
     const set = (key, value) => setDraft((current) => ({ ...current, [key]: value }));
     const save = (event) => { event.preventDefault(); onSave(draft); };
     return <div className="admin-modal-backdrop" role="presentation"><div className="admin-modal" role="dialog" aria-modal="true"><div className="admin-modal__header"><div><span className="admin-kicker">{type === "content" ? t.admin.visualContent : t.admin.crudEditor}</span><h2>{row.__new ? t.admin.add : `${t.admin.editRecord} ${row.id || t.admin.editContent}`}</h2></div><button type="button" onClick={onCancel} aria-label={t.common.close}>×</button></div><form className="admin-modal__form" onSubmit={save}>
-        {fields.map((field) => <label key={field}>{labelize(field)}{type === "vehicles" && field === "offerEnabled" ? <span className="admin-switch-field"><input type="checkbox" checked={draft[field] === true || draft[field] === "true"} onChange={(event) => set(field, event.target.checked)} />{language === "es" ? "Activar promoción para este vehículo" : "Enable this vehicle offer"}</span> : type === "reservations" && field === "status" ? <select value={draft[field] ?? "PENDING"} onChange={(event) => set(field, event.target.value)}><option value="PENDING">Pending</option><option value="CONFIRMED">Confirmed</option><option value="REJECTED">Rejected</option><option value="CANCELLED">Cancelled</option><option value="ACTIVE">Active</option><option value="COMPLETED">Completed</option></select> : type === "support" && field === "status" ? <select value={draft[field] ?? "PENDING"} onChange={(event) => set(field, event.target.value)}><option value="PENDING">Pending</option><option value="IN_PROGRESS">In progress</option><option value="RESOLVED">Resolved</option></select> : type === "maintenance" && field === "status" ? <select value={draft[field] ?? "ACTIVE"} onChange={(event) => set(field, event.target.value)}><option value="ACTIVE">{language === "es" ? "Activo" : "Active"}</option><option value="CANCELLED">{language === "es" ? "Cancelado" : "Cancelled"}</option></select> : type === "reviews" && field === "status" ? <select value={draft[field] ?? "PENDING"} onChange={(event) => set(field, event.target.value)}><option value="PENDING">PENDING</option><option value="PUBLISHED">PUBLISHED</option><option value="HIDDEN">HIDDEN</option><option value="REJECTED">REJECTED</option></select> : (type === "reviews" || (type === "reservations" && field !== "status")) ? <input readOnly value={draft[field] ?? ""} /> : type === "maintenance" && field === "vehicleId" ? <select required value={draft[field] ?? ""} onChange={(event) => set(field, Number(event.target.value))}><option value="">{language === "es" ? "Selecciona un vehículo" : "Select a vehicle"}</option>{vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.name} · #{vehicle.id}</option>)}</select> : type === "vehicles" && ["description", "features", "gallery"].includes(field) ? <textarea rows={field === "description" ? 4 : 3} placeholder={field === "features" ? (language === "es" ? "Una característica por línea" : "One feature per line") : field === "gallery" ? (language === "es" ? "Una URL segura https por línea" : "One https URL per line") : ""} value={Array.isArray(draft[field]) ? draft[field].join("\n") : draft[field] ?? ""} onChange={(event) => set(field, ["features", "gallery"].includes(field) ? event.target.value.split(/[,\n]/).map((item) => item.trim()).filter(Boolean) : event.target.value)} /> : type === "support" ? <textarea readOnly rows={field === "message" ? 6 : 2} value={draft[field] ?? ""} /> : <input required={type === "vehicles" ? ["id", "name", "slug", "seats", "transmission", "pricePerDay"].includes(field) : type === "maintenance" ? ["vehicleId", "startAt", "endAt", "reason"].includes(field) : field === "id" || field === "name"} type={valueType(field)} min={field === "offerDiscountPercent" ? 1 : undefined} max={field === "offerDiscountPercent" ? 70 : undefined} step={field === "offerDiscountPercent" ? 1 : undefined} value={valueType(field) === "datetime-local" ? String(draft[field] ?? "").slice(0, 16) : draft[field] ?? (field === "offerEnabled" ? false : "")} onChange={(event) => set(field, valueType(field) === "number" ? Number(event.target.value) : event.target.value)} />}</label>)}
+        {fields.map((field) => <label key={field}>{labelize(field)}{type === "vehicles" && field === "offerEnabled" ? <span className="admin-switch-field"><input type="checkbox" checked={draft[field] === true || draft[field] === "true"} onChange={(event) => set(field, event.target.checked)} />{language === "es" ? "Activar promoción para este vehículo" : "Enable this vehicle offer"}</span> : type === "reservations" && field === "status" ? <select value={draft[field] ?? "PENDING"} onChange={(event) => set(field, event.target.value)}><option value="PENDING">{language === "es" ? "Pendiente de revisión" : "Awaiting review"}</option><option value="CONFIRMED">{language === "es" ? "Aprobar solicitud" : "Approve request"}</option><option value="REJECTED">{language === "es" ? "Rechazar solicitud" : "Reject request"}</option><option value="CANCELLED">{language === "es" ? "Cancelar" : "Cancel"}</option><option value="ACTIVE">{language === "es" ? "En curso" : "Active"}</option><option value="COMPLETED">{language === "es" ? "Completada" : "Completed"}</option></select> : type === "support" && field === "status" ? <select value={draft[field] ?? "PENDING"} onChange={(event) => set(field, event.target.value)}><option value="PENDING">Pending</option><option value="IN_PROGRESS">In progress</option><option value="RESOLVED">Resolved</option></select> : type === "maintenance" && field === "status" ? <select value={draft[field] ?? "ACTIVE"} onChange={(event) => set(field, event.target.value)}><option value="ACTIVE">{language === "es" ? "Activo" : "Active"}</option><option value="CANCELLED">{language === "es" ? "Cancelado" : "Cancelled"}</option></select> : type === "reviews" && field === "status" ? <select value={draft[field] ?? "PENDING"} onChange={(event) => set(field, event.target.value)}><option value="PENDING">PENDING</option><option value="PUBLISHED">PUBLISHED</option><option value="HIDDEN">HIDDEN</option><option value="REJECTED">REJECTED</option></select> : type === "reservations" && field === "reviewReason" ? <textarea rows={3} maxLength={500} placeholder={language === "es" ? "Obligatorio al rechazar: explica qué debe corregir el cliente." : "Required when rejecting: explain what the customer needs to correct."} value={draft[field] ?? ""} onChange={(event) => set(field, event.target.value)} /> : (type === "reviews" || (type === "reservations" && field !== "status" && field !== "reviewReason")) ? <input readOnly value={draft[field] ?? ""} /> : type === "maintenance" && field === "vehicleId" ? <select required value={draft[field] ?? ""} onChange={(event) => set(field, Number(event.target.value))}><option value="">{language === "es" ? "Selecciona un vehículo" : "Select a vehicle"}</option>{vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.name} · #{vehicle.id}</option>)}</select> : type === "vehicles" && ["description", "features", "gallery"].includes(field) ? <textarea rows={field === "description" ? 4 : 3} placeholder={field === "features" ? (language === "es" ? "Una característica por línea" : "One feature per line") : field === "gallery" ? (language === "es" ? "Una URL segura https por línea" : "One https URL per line") : ""} value={Array.isArray(draft[field]) ? draft[field].join("\n") : draft[field] ?? ""} onChange={(event) => set(field, ["features", "gallery"].includes(field) ? event.target.value.split(/[,\n]/).map((item) => item.trim()).filter(Boolean) : event.target.value)} /> : type === "support" ? <textarea readOnly rows={field === "message" ? 6 : 2} value={draft[field] ?? ""} /> : <input required={type === "vehicles" ? ["id", "name", "slug", "seats", "transmission", "pricePerDay"].includes(field) : type === "maintenance" ? ["vehicleId", "startAt", "endAt", "reason"].includes(field) : field === "id" || field === "name"} type={valueType(field)} min={field === "offerDiscountPercent" ? 1 : undefined} max={field === "offerDiscountPercent" ? 70 : undefined} step={field === "offerDiscountPercent" ? 1 : undefined} value={valueType(field) === "datetime-local" ? String(draft[field] ?? "").slice(0, 16) : draft[field] ?? (field === "offerEnabled" ? false : "")} onChange={(event) => set(field, valueType(field) === "number" ? Number(event.target.value) : event.target.value)} />}</label>)}
         <div className="admin-modal__actions"><button className="admin-button" type="button" onClick={onCancel}>{t.common.cancel}</button><button className="admin-button admin-button--primary" type="submit">{t.common.save}</button></div>
     </form></div></div>;
 }
 
 
-function Overview({ t, remote, remoteErrors = [], onModule, language }) {
+function Overview({ t, remote, remoteErrors = [], onModule, language, now }) {
     const pendingReservations = remote.reservations.filter((row) => row.status === "PENDING").length;
-    const now = Date.now();
     const overlapsNow = (start, end) => {
         const from = Date.parse(start || "");
         const until = Date.parse(end || "");
@@ -118,45 +117,8 @@ function ContentManager({ t, app, flash, language }) {
     </section>;
 }
 
-function Settings({ t, settings, setSettings, flash, language }) {
-    const [draft, setDraft] = useState(settings);
-    useEffect(() => setDraft(settings), [settings]);
-    const save = async () => {
-        try {
-            await apiClient.adminUpdateSiteConfiguration({ settings: draft });
-            setSettings(draft);
-            flash(language === "es" ? "Preferencias guardadas." : "Preferences saved.");
-        } catch (error) { flash(error.message || t.admin.saveFailed || "Save failed"); }
-    };
-    return <section className="admin-panel">
-        <div className="admin-panel__header"><div><span className="admin-kicker">{t.admin.settingsKicker}</span><h2>{language === "es" ? "Preferencias generales" : "General preferences"}</h2><p>{language === "es" ? "Nombre comercial, país, moneda y política general. La paleta visual de la web no se administra desde aquí." : "Company name, country, currency and general policy. Website colors are not managed here."}</p></div></div>
-        <div className="settings-grid">
-            <label>{t.admin.companyName}<input value={draft.companyName || ""} onChange={(event) => setDraft({ ...draft, companyName: event.target.value })} /></label>
-            <label>{t.admin.country}<select value={draft.country || "US"} onChange={(event) => setDraft({ ...draft, country: event.target.value })}><option value="US">{t.admin.unitedStates}</option><option value="CO">{t.admin.colombia}</option></select></label>
-            <label>{t.admin.currency}<select value={draft.currency || "USD"} onChange={(event) => setDraft({ ...draft, currency: event.target.value })}><option>USD</option></select></label>
-            <label>{t.admin.rentalPolicy}<input value={draft.defaultRentalPolicy || ""} onChange={(event) => setDraft({ ...draft, defaultRentalPolicy: event.target.value })} /></label>
-        </div>
-        <div className="settings-actions"><button className="admin-button admin-button--primary" type="button" onClick={save}>{t.admin.saveSettings}</button></div>
-    </section>;
-}
-
 function PaymentsManager({ t, rows, language }) {
-    const [squareConfigured, setSquareConfigured] = useState(null);
-    const [squareWebhookConfigured, setSquareWebhookConfigured] = useState(false);
-    const [checking, setChecking] = useState(true);
     const es = language === "es";
-    useEffect(() => {
-        let active = true;
-        apiClient.security()
-            .then((status) => {
-                if (!active) return;
-                setSquareConfigured(Boolean(status?.squareConfigured));
-                setSquareWebhookConfigured(Boolean(status?.squareWebhookConfigured));
-            })
-            .catch(() => active && setSquareConfigured(false))
-            .finally(() => active && setChecking(false));
-        return () => { active = false; };
-    }, []);
     const paid = rows.filter((row) => String(row.status).toUpperCase() === "PAID");
     const pending = rows.filter((row) => String(row.status).toUpperCase() === "PENDING");
     const totalPaid = paid.reduce((sum, row) => sum + Number(row.amount || 0), 0);
@@ -164,23 +126,13 @@ function PaymentsManager({ t, rows, language }) {
     const statusLabel = (status) => ({ PAID: es ? "Pagado" : "Paid", PENDING: es ? "Pendiente" : "Pending", FAILED: es ? "Fallido" : "Failed", CANCELED: es ? "Cancelado" : "Canceled" }[String(status || "").toUpperCase()] || status || "—");
     return <section className="admin-payments">
         <div className="admin-panel">
-            <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "COBROS Y TRANSACCIONES" : "CHECKOUT AND TRANSACTIONS"}</span><h2>{t.admin.modules.payments}</h2><p>{es ? "Consulta los pagos creados por reservas. El estado final se actualiza mediante la confirmación firmada de Square." : "Review payments created from reservations. Final status is updated by Square's signed webhook."}</p></div></div>
+            <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "COBROS Y TRANSACCIONES" : "CHECKOUT AND TRANSACTIONS"}</span><h2>{t.admin.modules.payments}</h2><p>{es ? "Consulta los pagos de tus reservas. Los importes se actualizan cuando Square confirma cada operación." : "Review payments for your reservations. Amounts update when Square confirms each transaction."}</p></div></div>
             <div className="admin-payment-stats">
                 <article><span>{es ? "Total recibido" : "Total received"}</span><strong>{money(totalPaid)}</strong></article>
                 <article><span>{es ? "Pagos confirmados" : "Confirmed payments"}</span><strong>{paid.length}</strong></article>
                 <article><span>{es ? "Pendientes" : "Pending"}</span><strong>{pending.length}</strong></article>
             </div>
-            <div className={squareConfigured && squareWebhookConfigured ? "admin-payment-connection is-ready" : "admin-payment-connection"}>
-                <span className="admin-payment-connection__dot" />
-                <div><strong>{checking ? (es ? "Comprobando Square…" : "Checking Square…") : !squareConfigured ? (es ? "Checkout no configurado" : "Checkout not configured") : squareWebhookConfigured ? (es ? "Checkout y webhook configurados" : "Checkout and webhook configured") : (es ? "Falta configurar webhook" : "Webhook setup incomplete")}</strong>
-                    <p>{!squareConfigured
-                        ? (es ? "Faltan el Access Token y el Location ID privados de Square. No se pueden crear cobros en línea." : "Square's private Access Token and Location ID are missing. Online checkout cannot be created.")
-                        : !squareWebhookConfigured
-                            ? (es ? "El checkout puede crearse, pero falta la clave de firma o la URL del webhook. Los pagos no se confirmarán automáticamente hasta completar esa configuración." : "Checkout can be created, but the webhook signature key or notification URL is missing. Payments will not be confirmed automatically until configured.")
-                            : (es ? "Checkout y webhook aparecen configurados. Square notifica cada resultado a la API para confirmar pagos y generar facturas." : "Checkout and webhook appear configured. Square notifies the API of each result to confirm payments and create invoices.")}</p>
-                </div>
-            </div>
-            <div className="admin-payment-flow"><strong>{es ? "Flujo de pago" : "Payment flow"}</strong><span>{es ? "1. El cliente crea una reserva." : "1. Customer creates a reservation."}</span><span>{es ? "2. Desde su cuenta pulsa Pagar ahora y abre el checkout seguro de Square." : "2. From their account they select Pay now and open Square's secure checkout."}</span><span>{es ? "3. Square notifica el resultado; el sistema confirma la reserva y genera la factura." : "3. Square sends the result; the system confirms the reservation and creates the invoice."}</span></div>
+            <div className="admin-payment-flow"><strong>{es ? "Proceso de alquiler y pago" : "Rental and payment process"}</strong><span>{es ? "1. El cliente envía una solicitud de alquiler." : "1. The customer submits a rental request."}</span><span>{es ? "2. El equipo revisa la identidad y aprueba o rechaza la solicitud." : "2. The team reviews identity and approves or rejects the request."}</span><span>{es ? "3. Tras la aprobación, el cliente puede abrir el enlace seguro de pago desde su cuenta." : "3. After approval, the customer can open the secure payment link from their account."}</span><span>{es ? "4. Square confirma el pago y se actualiza el estado de la transacción." : "4. Square confirms payment and the transaction status is updated."}</span></div>
         </div>
         <div className="admin-panel">
             <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "HISTORIAL" : "HISTORY"}</span><h2>{es ? "Transacciones" : "Transactions"}</h2></div><span className="admin-payment-count">{rows.length} {es ? "registros" : "records"}</span></div>
@@ -202,10 +154,19 @@ function Admin() {
     const [remote, setRemote] = useState({ vehicles: [], reservations: [], payments: [], invoices: [], inquiries: [], maintenance: [], reviews: [] });
     const [serverReady, setServerReady] = useState(false);
     const [remoteErrors, setRemoteErrors] = useState([]);
-    const [active, setActive] = useState(() => new URLSearchParams(window.location.search).get("section") || "overview");
+    const [active, setActive] = useState(() => {
+        const requested = new URLSearchParams(window.location.search).get("section") || "overview";
+        return moduleDefs.some(([key]) => key === requested) ? requested : "overview";
+    });
     const [editor, setEditor] = useState(null);
     const [toast, setToast] = useState("");
+    const [currentTime] = useState(() => Date.now());
     const seedStarted = useRef(false);
+    const flash = (message) => {
+        setToast(message);
+        window.clearTimeout(window.__efToast);
+        window.__efToast = window.setTimeout(() => setToast(""), 3000);
+    };
     useEffect(() => {
         let idleTimer;
         let signedOut = false;
@@ -305,15 +266,10 @@ function Admin() {
     };
 
     useEffect(() => {
-        refreshRemote().catch(() => { setServerReady(false); setRemoteErrors(["dashboard"]); });
+        void Promise.resolve().then(() => refreshRemote()).catch(() => { setServerReady(false); setRemoteErrors(["dashboard"]); });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    const flash = (message) => {
-        setToast(message);
-        window.clearTimeout(window.__efToast);
-        window.__efToast = window.setTimeout(() => setToast(""), 3000);
-    };
     const collections = {
         vehicles: remote.vehicles,
         reservations: remote.reservations,
@@ -369,7 +325,7 @@ function Admin() {
                 if (isNew) await apiClient.adminCreateMaintenance({ vehicle_id: Number(payload.vehicleId), start_at: payload.startAt, end_at: payload.endAt, reason: payload.reason });
                 else await apiClient.adminUpdateMaintenance(payload.id, payload.status);
             } else if (type === "reservations") {
-                await apiClient.adminUpdateReservation(payload.id, payload.status);
+                await apiClient.adminUpdateReservation(payload.id, payload.status, payload.reviewReason || "");
             } else if (type === "support") {
                 await apiClient.adminUpdateInquiryStatus(payload.id, payload.status);
             } else if (type === "reviews") {
@@ -400,7 +356,7 @@ function Admin() {
 
     return <div className="admin-app">
         <aside className="admin-sidebar">
-            <div className="admin-brand"><img src="/frankey-selected-logo.webp?v=2" alt="Frankey RentalsCars" width={640} height={213} style={{ width: "min(100%, 200px)", height: "auto", maxHeight: "none", aspectRatio: "640 / 213", objectFit: "contain", flex: "0 1 auto" }}/><div><small>{t.admin.console}</small></div></div>
+            <div className="admin-brand" aria-label="Frankey RentalsCars"><span className="admin-brand__mark">F</span></div>
             <nav>{moduleDefs.map(([key, icon]) => <button key={key} className={active === key ? "is-active" : ""} type="button" onClick={() => setActive(key)}><span>{icon}</span>{titles[key]}</button>)}</nav>
             <a className="admin-back" href={PUBLIC_SITE_URL}>← {t.common.backToWebsite}</a>
         </aside>
@@ -426,7 +382,7 @@ function Admin() {
                     <button type="button" onClick={() => refreshRemote()}>{language === "es" ? "Reintentar" : "Retry"}</button>
                 </div>}
                 {!serverReady && <div className="admin-module-warning" role="status">{language === "es" ? "Conectando con los datos del negocio…" : "Connecting to business data…"}</div>}
-                {active === "overview" && <Overview t={t} remote={remote} remoteErrors={remoteErrors} onModule={setActive} language={language} />}
+                {active === "overview" && <Overview t={t} remote={remote} remoteErrors={remoteErrors} onModule={setActive} language={language} now={currentTime} />}
                 {active === "vehicles" && <CRUDTable t={t} title={titles.vehicles} rows={collections.vehicles} type="vehicles" onAdd={() => openEditor("vehicles")} onEdit={(row) => openEditor("vehicles", row)} onDelete={(id) => remove("vehicles", id)} allowEdit allowDelete />}
                 {active === "reservations" && <CRUDTable t={t} title={titles.reservations} rows={collections.reservations} type="reservations" onEdit={(row) => openEditor("reservations", row)} allowEdit allowDelete={false} />}
                 {active === "payments" && <PaymentsManager t={t} rows={collections.payments} language={language} />}
@@ -435,7 +391,6 @@ function Admin() {
                 {active === "support" && <section><p className="admin-notice">{language === "es" ? "Los mensajes enviados desde Contacto aparecen aquí para seguimiento. Actualiza su estado cuando los atiendas." : "Messages sent from Contact appear here for follow-up. Update the status as you handle them."}</p><CRUDTable t={t} title={titles.support} rows={collections.support} type="support" onEdit={(row) => openEditor("support", row)} allowEdit allowDelete={false}/></section>}
                 {active === "maintenance" && <section><p className="admin-notice">{language === "es" ? "Programa un periodo en el que un vehículo no estará disponible. El sistema evita solaparlo con reservas activas." : "Schedule a period when a vehicle is unavailable. The system prevents overlap with active reservations."}</p><CRUDTable t={t} title={titles.maintenance} rows={collections.maintenance} type="maintenance" onAdd={() => openEditor("maintenance")} onEdit={(row) => openEditor("maintenance", row)} allowEdit allowDelete={false}/></section>}
                 {active === "content" && <ContentManager t={t} app={app} flash={flash} language={language}/>}
-                {active === "settings" && <Settings t={t} settings={app.settings} setSettings={app.setSettings} flash={flash}/>}
                 {toast && <div className="admin-toast" role="status">{toast}</div>}
                 {editor && <Editor t={t} type={editor.type} row={editor.row} vehicles={remote.vehicles} language={language} onCancel={() => setEditor(null)} onSave={save}/>}
             </div>

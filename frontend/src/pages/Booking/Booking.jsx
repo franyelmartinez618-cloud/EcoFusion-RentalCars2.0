@@ -31,9 +31,14 @@ function Booking() {
     const [returnDate, setReturnDate] = useState(saved.returnDate || "");
     const [pickupTime, setPickupTime] = useState(saved.pickupTime || "10:00");
     const [returnTime, setReturnTime] = useState(saved.returnTime || "10:00");
+    const [today] = useState(() => {
+        const date = new Date();
+        return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    });
     const [busy, setBusy] = useState(false);
     const [reservation, setReservation] = useState(null);
     const [error, setError] = useState("");
+    const [identityRequired, setIdentityRequired] = useState(false);
 
     const activeLocations = useMemo(
         () => (locations || []).filter((location) => location?.active !== false && location?.id != null),
@@ -48,6 +53,7 @@ function Booking() {
     const submit = async (event) => {
         event.preventDefault();
         setError("");
+        setIdentityRequired(false);
         setReservation(null);
         if (!vehicle || !Number.isFinite(Number(vehicle.id))) {
             setError(language === "es" ? "No encontramos el vehículo seleccionado. Vuelve a elegirlo en la flota." : "We couldn't find the selected vehicle. Choose it again from the fleet.");
@@ -83,6 +89,12 @@ function Booking() {
         const returnAt = `${returnDate}T${returnTime}:00`;
         setBusy(true);
         try {
+            const identity = await apiClient.identityStatus();
+            if (identity?.status !== "verified") {
+                setIdentityRequired(true);
+                setBusy(false);
+                return;
+            }
             const check = await apiClient.availability(vehicle.id, pickupAt, returnAt);
             if (!check?.available) {
                 throw new Error(language === "es" ? "Este vehículo no está disponible para esas fechas. Elige otras fechas o un vehículo diferente." : "This vehicle is not available for those dates. Choose other dates or another vehicle.");
@@ -97,18 +109,6 @@ function Booking() {
                 notes: "",
             });
             setReservation(created);
-            try {
-                const payment = await apiClient.checkout(created.id);
-                if (payment?.checkoutUrl) {
-                    window.location.assign(payment.checkoutUrl);
-                    return;
-                }
-            } catch {
-                // Keep the reservation reference visible if the payment provider is not configured.
-                setError(language === "es"
-                    ? `La reserva ${created.id} quedó creada como pendiente, pero el pago en línea no está habilitado todavía. Contacta a Frankey para completar el pago.`
-                    : `Reservation ${created.id} was created as pending, but online payment is not enabled yet. Contact Frankey to complete payment.`);
-            }
         } catch (requestError) {
             setError(requestError?.message || (language === "es" ? "No pudimos completar la reserva." : "We couldn't complete the reservation."));
         } finally {
@@ -123,14 +123,15 @@ function Booking() {
                     <div className="booking-flow__heading">
                         <span className="page-hero__eyebrow">{language === "es" ? "RESERVA SEGURA" : "SECURE BOOKING"}</span>
                         <h1>{language === "es" ? "Completa tu reserva" : "Complete your booking"}</h1>
-                        <p>{language === "es" ? "Confirma el vehículo, las sedes y las fechas antes de continuar al pago." : "Confirm your vehicle, locations and dates before continuing to payment."}</p>
+                        <p>{language === "es" ? "Confirma el vehículo, las sedes y las fechas para enviar tu solicitud de alquiler." : "Confirm your vehicle, locations and dates to submit your rental request."}</p>
                     </div>
 
                     {reservation ? (
                         <section className="booking-flow__confirmation">
                             <span className="booking-flow__success">✓ {language === "es" ? "Reserva creada" : "Reservation created"}</span>
-                            <h2>{language === "es" ? "Tu reserva está pendiente de pago" : "Your reservation is awaiting payment"}</h2>
+                            <h2>{language === "es" ? "Tu solicitud está en revisión" : "Your request is under review"}</h2>
                             <p>{language === "es" ? "Referencia" : "Reference"}: <strong>{reservation.id}</strong></p>
+                            <p>{language === "es" ? "El equipo revisará tus datos y la documentación. Te avisaremos cuando la solicitud sea aprobada o si necesitamos que corrijas algo. Después podrás continuar al pago seguro desde tu cuenta." : "Our team will review your details and documents. We will notify you when the request is approved or if anything needs attention. You can then continue to secure payment from your account."}</p>
                             <p>{language === "es" ? "Total estimado" : "Estimated total"}: <strong>{money(reservation.total)}</strong></p>
                             {error && <p className="booking-flow__notice">{error}</p>}
                             <Link className="button button--primary" to="/account">{language === "es" ? "Ver mi cuenta" : "View my account"}</Link>
@@ -152,17 +153,18 @@ function Booking() {
                                     </select>
                                 </label>
                                 <div className="booking-flow__dates">
-                                    <label>{language === "es" ? "Fecha de recogida" : "Pickup date"}<input type="date" value={pickupDate} onChange={(event) => setPickupDate(event.target.value)} required /></label>
+                                    <label>{language === "es" ? "Fecha de recogida" : "Pickup date"}<input type="date" min={today} value={pickupDate} onChange={(event) => { setPickupDate(event.target.value); if (returnDate && event.target.value > returnDate) setReturnDate(""); }} required /></label>
                                     <label>{language === "es" ? "Hora de recogida" : "Pickup time"}<input type="time" value={pickupTime} onChange={(event) => setPickupTime(event.target.value)} required /></label>
-                                    <label>{language === "es" ? "Fecha de devolución" : "Return date"}<input type="date" min={pickupDate || undefined} value={returnDate} onChange={(event) => setReturnDate(event.target.value)} required /></label>
+                                    <label>{language === "es" ? "Fecha de devolución" : "Return date"}<input type="date" min={pickupDate || today} value={returnDate} onChange={(event) => setReturnDate(event.target.value)} required /></label>
                                     <label>{language === "es" ? "Hora de devolución" : "Return time"}<input type="time" value={returnTime} onChange={(event) => setReturnTime(event.target.value)} required /></label>
                                 </div>
                                 {!user && <p className="booking-flow__notice">{language === "es" ? "Tendrás que iniciar sesión para confirmar la reserva." : "You must sign in to confirm this booking."}</p>}
                                 {user?.registrationRequired && <p className="booking-flow__notice">{language === "es" ? "Completa tu perfil y verificaciones para poder reservar." : "Complete your profile and verifications before booking."}</p>}
-                                {!activeLocations.length && <p className="booking-flow__notice">{language === "es" ? "No hay sedes activas disponibles en el backend. El administrador debe configurar los puntos reales de recogida y devolución." : "No active locations are available from the backend. An administrator must configure the real pickup and return points."}</p>}
+                                {identityRequired && <div className="booking-flow__notice" role="alert"><strong>{language === "es" ? "Verificación de identidad pendiente" : "Identity verification required"}</strong><p>{language === "es" ? "Antes de solicitar un vehículo debes verificar tu documento de identidad y tu licencia vigente mediante nuestro proveedor seguro. La política de alquiler exige tener al menos 20 años." : "Before requesting a vehicle, verify your identity document and valid driver's license through our secure provider. Rental policy requires a minimum age of 20."}</p><Link to="/account?tab=profile" className="button button--primary">{language === "es" ? "Verificar mis documentos" : "Verify my documents"} →</Link></div>}
+                                {!activeLocations.length && <p className="booking-flow__notice">{language === "es" ? "No hay puntos de recogida activos disponibles. Contacta al equipo para recibir ayuda." : "No active pickup locations are available. Contact the team for assistance."}</p>}
                                 {error && <p className="booking-flow__error" role="alert">{error}</p>}
                                 <button className="booking-flow__submit" type="submit" disabled={busy || !activeLocations.length}>{busy ? (language === "es" ? "Comprobando disponibilidad…" : "Checking availability…") : (language === "es" ? "Consultar disponibilidad y reservar" : "Check availability and reserve")} <span>→</span></button>
-                                <small className="booking-flow__fineprint">{language === "es" ? "La reserva requiere una cuenta activa y verificación de identidad. El pago se procesa de forma segura mediante el proveedor configurado." : "Booking requires an active account and identity verification. Payment is processed securely by the configured provider."}</small>
+                                <small className="booking-flow__fineprint">{language === "es" ? "La solicitud requiere una cuenta activa y documentos verificados. El pago se habilita únicamente después de la aprobación del equipo." : "A rental request requires an active account and verified documents. Payment is enabled only after team approval."}</small>
                             </form>
 
                             <aside className="booking-flow__vehicle">
