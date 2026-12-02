@@ -64,9 +64,13 @@ export default function Navbar() {
         return () => window.removeEventListener("scroll", fn);
     }, []);
     useEffect(() => {
-        setAccountMenuOpen(false);
-        setMenuOpen(false);
-    }, [path]);
+        const closeMenusOnNavigation = () => {
+            setAccountMenuOpen(false);
+            setMenuOpen(false);
+        };
+        window.addEventListener("popstate", closeMenusOnNavigation);
+        return () => window.removeEventListener("popstate", closeMenusOnNavigation);
+    }, []);
 
     useEffect(() => {
         if (!accountMenuOpen) return undefined;
