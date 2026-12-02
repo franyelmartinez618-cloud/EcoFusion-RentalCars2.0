@@ -8,6 +8,8 @@ import "./Account.css";
 import IdentityVerification from "../../components/IdentityVerification";
 import { apiClient } from "../../services/api";
 
+const ACCOUNT_TAB_KEYS = ["overview", "reservations", "payments", "reviews", "profile", "identity"];
+
 function statusClass(status = "") { return `account-status account-status--${status.toLowerCase().replace(/[^a-z]+/g, "-")}`; }
 
 function Avatar({ name = "Usuario", photoURL = "" }) { const [failed,setFailed] = useState(false); const initials = name.trim().split(/\s+/).slice(0,2).map((x)=>x[0]).join("").toUpperCase() || "US"; return photoURL && !failed ? <img className="account-avatar account-avatar--photo" src={photoURL} alt="Foto de perfil" referrerPolicy="no-referrer" onError={()=>setFailed(true)} /> : <div className="account-avatar">{initials}</div>; }
@@ -33,16 +35,15 @@ function Account() {
         }).finally(() => active && setServerLoading(false));
         return () => { active = false; };
     }, [user?.id]);
-    const availableTabs = ["overview", "reservations", "payments", "reviews", "profile", "identity"];
     const [active, setActive] = useState(() => {
         const params = new URLSearchParams(window.location.search);
         const requested = params.get("tab");
-        return availableTabs.includes(requested) ? requested : (params.has("payment") ? "payments" : "overview");
+        return ACCOUNT_TAB_KEYS.includes(requested) ? requested : (params.has("payment") ? "payments" : "overview");
     });
     useEffect(() => {
         const syncTabFromUrl = () => {
             const requested = new URLSearchParams(window.location.search).get("tab");
-            if (availableTabs.includes(requested)) setActive(requested);
+            if (ACCOUNT_TAB_KEYS.includes(requested)) setActive(requested);
         };
         window.addEventListener("popstate", syncTabFromUrl);
         return () => window.removeEventListener("popstate", syncTabFromUrl);
