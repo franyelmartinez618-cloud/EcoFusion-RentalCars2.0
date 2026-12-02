@@ -23,7 +23,7 @@ export default function IdentityVerification() {
 
   useEffect(() => {
     let active = true;
-    refresh().catch(() => {});
+    void Promise.resolve().then(() => refresh()).catch(() => {});
     const timer = window.setInterval(() => {
       if (active) refresh().catch(() => {});
     }, 8000);
