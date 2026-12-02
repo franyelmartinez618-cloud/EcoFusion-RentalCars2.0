@@ -69,6 +69,9 @@ jobs:
           src/services/api.js
           src/services/firebase.js
           src/services/identity.js
+          worker/index.js
+          worker/admin-index.js
+          public/admin-push-sw.js
       - name: Build production bundle
         working-directory: frontend
         run: npm run build
