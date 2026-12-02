@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import PageShell from "../../components/PageShell/PageShell";
 import { Link, navigate } from "../../utils/router";
 import { useAuth } from "../../context/AuthContext";
@@ -9,8 +9,18 @@ import "../SimplePages.css";
 import "./AccountSetup.css";
 
 export default function AccountSetup() {
-  const { user, firebaseUser, refreshSession, logout, startPhoneVerification, confirmPhoneVerification, completeRegistration } = useAuth();
-  const { translations: t } = useApp();
+  const {
+    user,
+    firebaseUser,
+    refreshSession,
+    logout,
+    startPhoneVerification,
+    confirmPhoneVerification,
+    startEmailRegistrationVerification,
+    confirmEmailRegistrationVerification,
+    completeRegistration,
+  } = useAuth();
+  const { translations: t, language } = useApp();
   const [step, setStep] = useState(1);
   const [name, setName] = useState(() => {
     let savedName = "";
@@ -21,6 +31,8 @@ export default function AccountSetup() {
   const [phoneCountry, setPhoneCountry] = useState(getPhoneCountryFromNumber(user?.phone || firebaseUser?.phoneNumber || "") || "US");
   const isDraftRegistration = Boolean(user?.registrationDraft);
   const [verificationCode, setVerificationCode] = useState("");
+  const [verificationMethod, setVerificationMethod] = useState("phone");
+  const [emailCodeAvailable, setEmailCodeAvailable] = useState(false);
   const [codeSent, setCodeSent] = useState(false);
   const [privacy, setPrivacy] = useState(false);
   const [terms, setTerms] = useState(false);
@@ -28,6 +40,14 @@ export default function AccountSetup() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  useEffect(() => {
+    let active = true;
+    apiClient.registrationOptions()
+      .then((options) => { if (active) setEmailCodeAvailable(Boolean(options?.emailCodeEnabled)); })
+      .catch(() => { if (active) setEmailCodeAvailable(false); });
+    return () => { active = false; };
+  }, []);
+
   const saveProfile = async () => {
     setError("");
     if (name.trim().length < 2) {
@@ -63,7 +83,22 @@ export default function AccountSetup() {
     }
   };
 
-  const verifyPhone = async () => {
+  const startEmail = async () => {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await startEmailRegistrationVerification();
+      setCodeSent(true);
+      setMessage(language === "es" ? "Te enviamos un código de seis dígitos a tu correo." : "We sent a six-digit code to your email.");
+    } catch (err) {
+      setError(err.message || (language === "es" ? "No pudimos enviar el código al correo." : "We could not send the email code."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const verifyContact = async () => {
     setBusy(true);
     setError("");
     setMessage("");
@@ -72,10 +107,14 @@ export default function AccountSetup() {
         setError(t.homeUi.phoneCodeInvalid);
         return;
       }
-      await confirmPhoneVerification(verificationCode);
+      if (verificationMethod === "email") {
+        await confirmEmailRegistrationVerification(verificationCode);
+      } else {
+        await confirmPhoneVerification(verificationCode);
+      }
       setCodeSent(false);
       setVerificationCode("");
-      setMessage(t.homeUi.phoneVerified);
+      setMessage(language === "es" ? "Medio de contacto verificado correctamente." : "Your contact method was verified.");
       setStep(3);
     } catch (err) {
       setError(err.message || t.homeUi.phoneVerificationFailure);
@@ -95,6 +134,7 @@ export default function AccountSetup() {
       await completeRegistration({
         profileName: name.trim(),
         phone: normalizePhoneNumber(phone, phoneCountry),
+        verificationMethod,
         privacyVersion: "2026-09-16",
         termsVersion: "2026-09-16",
         marketingOptIn: marketing,
@@ -116,7 +156,7 @@ export default function AccountSetup() {
     setMessage("");
     try {
       if (await saveProfile()) {
-        if (isDraftRegistration && (user?.phoneVerified || firebaseUser?.phoneNumber)) {
+        if (isDraftRegistration && (user?.contactVerified || user?.phoneVerified || firebaseUser?.phoneNumber)) {
           setPhone(firebaseUser?.phoneNumber || phone);
           setStep(3);
         } else {
@@ -206,30 +246,72 @@ export default function AccountSetup() {
             {step === 2 && (
               <section className="registration-panel">
                 <span className="registration-panel__kicker">02</span>
-                <h2>{t.homeUi.registrationStepPhone}</h2>
-                <p>{t.homeUi.registrationPhoneDescription}</p>
+                <h2>{language === "es" ? "Verificar medio de contacto" : "Verify a contact method"}</h2>
+                <p>{language === "es" ? "Confirma que tienes acceso a tu teléfono o correo. Puedes elegir el canal que te resulte más cómodo." : "Confirm that you can access your phone or email. Choose whichever contact method is more convenient."}</p>
                 <div className="registration-profile-summary">
                   <strong>{name}</strong>
                   <span>{user?.email || firebaseUser?.email}</span>
                   <span>{normalizePhoneNumber(phone, phoneCountry)}</span>
                 </div>
-                <div id="recaptcha-container" className="registration-recaptcha" />
+
+                <div className="registration-contact-methods" role="group" aria-label={language === "es" ? "Método de verificación" : "Verification method"}>
+                  <button
+                    type="button"
+                    className={verificationMethod === "phone" ? "registration-contact-method is-selected" : "registration-contact-method"}
+                    onClick={() => { setVerificationMethod("phone"); setCodeSent(false); setVerificationCode(""); setError(""); setMessage(""); }}
+                    disabled={busy}
+                  >
+                    <strong>{language === "es" ? "SMS al teléfono" : "SMS to phone"}</strong>
+                    <span>{normalizePhoneNumber(phone, phoneCountry)}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={verificationMethod === "email" ? "registration-contact-method is-selected" : "registration-contact-method"}
+                    onClick={() => { setVerificationMethod("email"); setCodeSent(false); setVerificationCode(""); setError(""); setMessage(""); }}
+                    disabled={busy || !isDraftRegistration || !emailCodeAvailable}
+                    aria-describedby="email-verification-availability"
+                  >
+                    <strong>{language === "es" ? "Código por correo" : "Email code"}</strong>
+                    <span>{user?.email || firebaseUser?.email}</span>
+                  </button>
+                </div>
+                {verificationMethod === "email" && !emailCodeAvailable && (
+                  <p id="email-verification-availability" className="registration-hint">
+                    {language === "es" ? "El envío de códigos por correo estará disponible cuando se conecte el proveedor de correo transaccional." : "Email codes will be available once the transactional email provider is connected."}
+                  </p>
+                )}
+                {verificationMethod === "email" && !isDraftRegistration && (
+                  <p className="registration-hint">
+                    {language === "es" ? "Este método está disponible para registros nuevos." : "This method is available for new registrations."}
+                  </p>
+                )}
+                {verificationMethod === "phone" && <div id="recaptcha-container" className="registration-recaptcha" />}
+
                 {!codeSent ? (
                   <div className="registration-actions">
                     <button type="button" className="button-secondary" onClick={() => setStep(1)} disabled={busy}>{t.homeUi.backRegistration}</button>
-                    <button type="button" onClick={startPhone} disabled={busy}>{busy ? t.homeUi.sendingPhoneCode : t.homeUi.sendPhoneCode}</button>
+                    <button
+                      type="button"
+                      onClick={verificationMethod === "email" ? startEmail : startPhone}
+                      disabled={busy || (verificationMethod === "email" && (!emailCodeAvailable || !isDraftRegistration))}
+                    >
+                      {busy
+                        ? (verificationMethod === "email" ? (language === "es" ? "Enviando correo…" : "Sending email…") : t.homeUi.sendingPhoneCode)
+                        : (verificationMethod === "email" ? (language === "es" ? "Enviar código por correo" : "Send email code") : t.homeUi.sendPhoneCode)}
+                    </button>
                   </div>
                 ) : (
-                  <form className="simple-form" onSubmit={(e) => { e.preventDefault(); verifyPhone(); }}>
+                  <form className="simple-form" onSubmit={(e) => { e.preventDefault(); verifyContact(); }}>
                     <label>{t.account.verificationCode}<input inputMode="numeric" maxLength={6} value={verificationCode} onChange={e => setVerificationCode(e.target.value.replace(/\D/g, ""))} autoComplete="one-time-code" required /></label>
-                    {error && <p className="auth-error">{error}</p>}
-                    {message && <p className="auth-success">{message}</p>}
+                    <p className="registration-hint">{language === "es" ? "El código tiene seis dígitos y caduca en diez minutos." : "The code has six digits and expires in ten minutes."}</p>
                     <div className="registration-actions">
-                      <button type="button" className="button-secondary" onClick={() => { setCodeSent(false); setVerificationCode(""); setError(""); }} disabled={busy}>{t.homeUi.changePhone}</button>
+                      <button type="button" className="button-secondary" onClick={() => { setCodeSent(false); setVerificationCode(""); setError(""); setMessage(""); }} disabled={busy}>{language === "es" ? "Cambiar método" : "Change method"}</button>
                       <button type="submit" disabled={busy}>{busy ? t.homeUi.verifyingPhone : t.homeUi.verifyPhone}</button>
                     </div>
                   </form>
                 )}
+                {error && <p className="auth-error" role="alert">{error}</p>}
+                {message && <p className="auth-success" role="status">{message}</p>}
               </section>
             )}
 
