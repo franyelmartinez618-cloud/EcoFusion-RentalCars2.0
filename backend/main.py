@@ -932,7 +932,8 @@ class AdminPushSubscription(Base):
 
     id: Mapped[int] = mapped_column(DB_BIGINT, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(DB_BIGINT, ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    endpoint: Mapped[str] = mapped_column(String(2048), unique=True)
+    endpoint: Mapped[str] = mapped_column(Text)
+    endpoint_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     p256dh: Mapped[str] = mapped_column(String(256))
     auth: Mapped[str] = mapped_column(String(256))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
@@ -1945,7 +1946,7 @@ def create_contact_inquiry(payload: ContactInquiryCreate, request: Request, s: D
     notify_admins(s, "inquiry", "Nueva consulta de contacto", f"{name}: {message[:180]}", "/panel?section=support")
     s.commit()
     send_admin_notification_email(s, "Nueva consulta de contacto", f"{name}: {message[:180]}", "/panel?section=support")
-    send_admin_push_notifications(s, "Nueva consulta de contacto", f"{name}: {message[:180]}", "/panel?section=support")
+    send_admin_push_notifications(s, "Nueva consulta de contacto", "Abre el panel para revisar la nueva consulta.", "/panel?section=support")
     return {"ok": True, "id": row.public_id, "status": row.status}
 
 
@@ -2504,13 +2505,6 @@ def verify_registration_email_code(
         challenge.attempts += 1
         s.commit()
         raise HTTPException(400, "El código no es válido. Revisa el mensaje e inténtalo otra vez.")
-
-    if firebase_auth is None or not firebase_ready():
-        raise HTTPException(503, "La verificación de identidad no está disponible temporalmente.")
-    try:
-        firebase_auth.update_user(uid, email_verified=True)
-    except Exception as exc:
-        raise HTTPException(502, "No pudimos confirmar el correo en el proveedor de identidad.") from exc
 
     challenge.verified_at = clock
     challenge.expires_at = clock + __import__("datetime").timedelta(hours=24)
@@ -3139,11 +3133,13 @@ def save_admin_push_subscription(
     if not endpoint.startswith("https://") or not p256dh or not auth_key:
         raise HTTPException(422, "La suscripción del navegador no es válida.")
 
-    subscription = s.query(AdminPushSubscription).filter_by(endpoint=endpoint).with_for_update().first()
+    endpoint_hash = hashlib.sha256(endpoint.encode("utf-8")).hexdigest()
+    subscription = s.query(AdminPushSubscription).filter_by(endpoint_hash=endpoint_hash).with_for_update().first()
     if subscription is None:
         subscription = AdminPushSubscription(
             user_id=user.id,
             endpoint=endpoint,
+            endpoint_hash=endpoint_hash,
             p256dh=p256dh[:256],
             auth=auth_key[:256],
             created_at=now(),
@@ -3165,7 +3161,8 @@ def remove_admin_push_subscription(
 ):
     sess, user = require_auth(request, s, "admin")
     require_csrf(request, sess)
-    s.query(AdminPushSubscription).filter_by(user_id=user.id, endpoint=payload.endpoint.strip()).delete(synchronize_session=False)
+    endpoint_hash = hashlib.sha256(payload.endpoint.strip().encode("utf-8")).hexdigest()
+    s.query(AdminPushSubscription).filter_by(user_id=user.id, endpoint_hash=endpoint_hash).delete(synchronize_session=False)
     s.commit()
     return {"ok": True}
 
@@ -3836,7 +3833,7 @@ def create_reservation(
 
     s.commit()
     send_admin_notification_email(s, "Nueva solicitud de reserva", f"{vehicle.name} · {r.public_id}", "/panel?section=reservations")
-    send_admin_push_notifications(s, "Nueva solicitud de reserva", f"{vehicle.name} · {r.public_id}", "/panel?section=reservations")
+    send_admin_push_notifications(s, "Nueva solicitud de reserva", "Abre el panel para revisar la nueva solicitud.", "/panel?section=reservations")
 
     return {
         "id": r.public_id,
