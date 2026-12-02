@@ -1,0 +1,35 @@
+.device-push-prompt{
+    display:flex;align-items:center;justify-content:space-between;gap:16px;
+    padding:14px 16px;margin:0 0 14px;border:1px solid var(--color-border);
+    border-radius:13px;background:var(--color-surface);color:var(--color-text);
+}
+.device-push-prompt strong{display:block;font-size:12px}
+.device-push-prompt p{margin:4px 0 0;color:var(--color-text-secondary);font-size:11px;line-height:1.5}
+.device-push-prompt button{
+    flex:0 0 auto;min-height:38px;padding:0 14px;border:1px solid var(--color-primary);
+    border-radius:9px;background:var(--color-primary);color:#fff;font-size:11px;font-weight:850;cursor:pointer;
+}
+.device-push-prompt button:disabled{opacity:.6;cursor:wait}
+.device-push-prompt__error{color:#c43b49!important}
+.notification-inbox{min-width:0}
+.notification-inbox__read-all,.notification-inbox__item-actions button{
+    border:1px solid var(--color-border);border-radius:8px;background:var(--color-surface);
+    color:var(--color-text-secondary);padding:8px 10px;font:inherit;font-size:10px;font-weight:800;cursor:pointer;
+}
+.notification-inbox__read-all:disabled{opacity:.45;cursor:not-allowed}
+.notification-inbox__empty{display:grid;place-items:center;min-height:180px;padding:20px;text-align:center;color:var(--color-text-secondary);font-size:13px}
+.notification-inbox__error{margin:14px 18px;color:#c43b49;font-size:12px}
+.notification-inbox__list{display:grid}
+.notification-inbox__item{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:16px 18px;border-bottom:1px solid var(--color-border)}
+.notification-inbox__item:last-child{border-bottom:0}
+.notification-inbox__item.is-unread{background:color-mix(in srgb,var(--color-primary) 5%,var(--color-card))}
+.notification-inbox__item-main{min-width:0}
+.notification-inbox__item-main strong{font-size:12px;color:var(--color-text)}
+.notification-inbox__item-main p{margin:5px 0;color:var(--color-text-secondary);font-size:11px;line-height:1.5}
+.notification-inbox__item-main small{color:var(--color-text-secondary);font-size:9px}
+.notification-inbox__item-actions{display:flex;align-items:center;gap:10px;flex:0 0 auto}
+.notification-inbox__item-actions a{color:var(--color-primary);font-size:10px;font-weight:850}
+@media(max-width:600px){
+    .device-push-prompt{align-items:flex-start;flex-direction:column}
+    .notification-inbox__item{align-items:flex-start;flex-direction:column}
+}
