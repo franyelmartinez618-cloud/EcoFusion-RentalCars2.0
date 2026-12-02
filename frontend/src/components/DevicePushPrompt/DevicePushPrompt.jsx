@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "../../services/api";
+import "../NotificationInbox/NotificationInbox.css";
 
 function decodeApplicationServerKey(value) {
     const normalized = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
@@ -70,7 +71,7 @@ export default function DevicePushPrompt({ language = "es", compact = false }) {
         return () => { active = false; };
     }, [activate]);
 
-    if (["checking", "enabled", "unsupported", "unconfigured"].includes(state)) return null;
+    if (["checking", "enabled", "unsupported"].includes(state)) return null;
 
     return (
         <section className={"device-push-prompt" + (compact ? " device-push-prompt--compact" : "")} aria-live="polite">
@@ -83,8 +84,10 @@ export default function DevicePushPrompt({ language = "es", compact = false }) {
                     {busy ? (es ? "Activando…" : "Enabling…") : (es ? "Activar una vez" : "Enable once")}
                 </button>
             </>}
-            {state === "denied" && <p>{es ? "Las notificaciones están bloqueadas en el navegador. Permítelas desde la configuración del sitio para recibir avisos." : "Notifications are blocked in this browser. Allow them in this site's settings to receive alerts."}</p>}
+            {state === "unconfigured" && <p>{es ? "Las notificaciones del sistema aún no están configuradas en el servidor. Los avisos seguirán guardándose dentro de tu cuenta." : "System notifications are not configured on the server yet. Alerts will still be saved in your account."}</p>}
+            {state === "denied" && <p>{es ? "Las notificaciones están bloqueadas en el navegador. Permítelas desde la configuración del sitio para recibir avisos." : "Notifications are blocked in this browser. Allow them in browser settings to receive alerts."}</p>}
             {error && <p className="device-push-prompt__error" role="alert">{error}</p>}
+            {state === "error" && <button type="button" onClick={() => activate(false)} disabled={busy}>{es ? "Reintentar" : "Retry"}</button>}
         </section>
     );
 }
