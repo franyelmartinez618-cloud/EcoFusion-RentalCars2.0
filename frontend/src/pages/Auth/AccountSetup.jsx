@@ -135,7 +135,10 @@ export default function AccountSetup() {
     setError("");
     setMessage("");
     try {
-      if (await saveConsent()) navigate("/account");
+      if (await saveConsent()) {
+        if (isDraftRegistration) await refreshSession();
+        navigate("/account");
+      }
     } catch (err) {
       setError(err.message || t.homeUi.setupFailure);
     } finally {
