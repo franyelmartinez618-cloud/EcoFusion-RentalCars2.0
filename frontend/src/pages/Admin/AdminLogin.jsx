@@ -19,6 +19,10 @@ export default function AdminLogin() {
     const [username, setUsername] = useState("");
     const [password, setPassword] = useState("");
     const [recoveryCode, setRecoveryCode] = useState("");
+    const [recoveryEmail, setRecoveryEmail] = useState("");
+    const [emailCode, setEmailCode] = useState("");
+    const [emailDestination, setEmailDestination] = useState("");
+    const [codeSent, setCodeSent] = useState(false);
     const [newPassword, setNewPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
     const [error, setError] = useState("");
@@ -55,11 +59,42 @@ export default function AdminLogin() {
         }
     };
 
+    const startRecovery = async (event) => {
+        event.preventDefault();
+        setError("");
+        setNotice("");
+        setRotatedRecoveryCode("");
+        setBusy(true);
+        try {
+            const result = await api("/admin/auth/recovery/email/start", {
+                method: "POST",
+                body: JSON.stringify({
+                    username: username.trim(),
+                    recovery_code: recoveryCode.trim(),
+                    email: recoveryEmail.trim(),
+                }),
+            });
+            if (!result?.ok || !result?.sent) throw new Error("No pudimos enviar el código de recuperación.");
+            setEmailDestination(result.email || "");
+            setEmailCode("");
+            setCodeSent(true);
+            setNotice("Enviamos un código de un solo uso a " + (result.email || "tu correo") + ". Vence en 10 minutos.");
+        } catch (err) {
+            setError(err?.message || "No se pudo enviar el código de recuperación.");
+        } finally {
+            setBusy(false);
+        }
+    };
+
     const submitRecovery = async (event) => {
         event.preventDefault();
         setError("");
         setNotice("");
         setRotatedRecoveryCode("");
+        if (!/^[0-9]{6}$/.test(emailCode.trim())) {
+            setError("Introduce el código de seis dígitos que enviamos a tu correo.");
+            return;
+        }
         if (newPassword.length < 14) {
             setError("La nueva contraseña debe tener al menos 14 caracteres.");
             return;
@@ -70,23 +105,24 @@ export default function AdminLogin() {
         }
         setBusy(true);
         try {
-            const result = await api("/admin/auth/recover", {
+            const result = await api("/admin/auth/recovery/email/complete", {
                 method: "POST",
                 body: JSON.stringify({
                     username: username.trim(),
-                    recovery_code: recoveryCode.trim(),
+                    code: emailCode.trim(),
                     new_password: newPassword,
                 }),
             });
-            if (!result?.ok || !result?.recovery_code) {
-                throw new Error("No se pudieron verificar los datos de recuperación. Comprueba el usuario y el código e inténtalo más tarde.");
-            }
+            if (!result?.ok || !result?.recovery_code) throw new Error("No se pudieron verificar el código y la recuperación.");
             setRotatedRecoveryCode(result.recovery_code);
-            setNotice("Contraseña actualizada. El código de recuperación anterior ya no sirve. Guarda este nuevo código fuera del ordenador y no cierres esta pantalla hasta haberlo guardado.");
+            setNotice("Contraseña actualizada y correo vinculado. El código de recuperación anterior ya no sirve. Guarda este nuevo código en un lugar seguro.");
             setPassword("");
             setRecoveryCode("");
+            setRecoveryEmail("");
+            setEmailCode("");
             setNewPassword("");
             setConfirmPassword("");
+            setCodeSent(false);
         } catch (err) {
             setError(err?.message || "No se pudo recuperar el acceso.");
         } finally {
@@ -113,7 +149,7 @@ export default function AdminLogin() {
                 <p>
                     {mode === "login"
                         ? "Usa las credenciales privadas creadas directamente en el servidor. Este acceso no utiliza Google ni el correo de clientes."
-                        : "Para restablecer el acceso necesitas el código de recuperación guardado fuera de la web. No se envía ningún correo."}
+                        : "Primero validamos tu código de recuperación y enviamos otro código aleatorio al correo que vincules. Después podrás cambiar la contraseña."}
                 </p>
 
                 <div className="admin-auth-tabs" role="group" aria-label="Tipo de acceso">
@@ -136,22 +172,38 @@ export default function AdminLogin() {
                         <button type="submit" disabled={busy}>{busy ? "Verificando acceso…" : "Entrar al panel"}</button>
                     </form>
                 ) : (
-                    <form className="simple-form" onSubmit={submitRecovery}>
-                        <label>Usuario administrador
-                            <input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" minLength={3} maxLength={80} required />
-                        </label>
-                        <label>Código de recuperación
-                            <input value={recoveryCode} onChange={(event) => setRecoveryCode(event.target.value)} autoComplete="off" spellCheck="false" minLength={20} maxLength={160} required />
-                        </label>
-                        <label>Nueva contraseña (mínimo 14 caracteres)
-                            <input type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} autoComplete="new-password" minLength={14} maxLength={128} required />
-                        </label>
-                        <label>Confirmar nueva contraseña
-                            <input type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" minLength={14} maxLength={128} required />
-                        </label>
-                        {error && <p className="auth-error" role="alert">{error}</p>}
-                        <button type="submit" disabled={busy}>{busy ? "Comprobando código…" : "Restablecer contraseña"}</button>
-                    </form>
+                    {!codeSent ? (
+                        <form className="simple-form" onSubmit={startRecovery}>
+                            <label>Usuario administrador
+                                <input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" minLength={3} maxLength={80} required />
+                            </label>
+                            <label>Código de recuperación de emergencia
+                                <input value={recoveryCode} onChange={(event) => setRecoveryCode(event.target.value)} autoComplete="off" spellCheck="false" minLength={20} maxLength={160} required />
+                            </label>
+                            <label>Correo que quieres vincular
+                                <input type="email" value={recoveryEmail} onChange={(event) => setRecoveryEmail(event.target.value)} autoComplete="email" maxLength={254} placeholder="admin@tudominio.com" />
+                                <small className="admin-recovery-hint">La primera vez se vincula después de confirmar el código. Si ya vinculaste un correo, déjalo vacío para usarlo.</small>
+                            </label>
+                            {error && <p className="auth-error" role="alert">{error}</p>}
+                            <button type="submit" disabled={busy}>{busy ? "Enviando código…" : "Enviar código al correo"}</button>
+                        </form>
+                    ) : (
+                        <form className="simple-form" onSubmit={submitRecovery}>
+                            <p className="admin-recovery-destination">Código enviado a <strong>{emailDestination}</strong>. Comprueba también la carpeta de correo no deseado.</p>
+                            <label>Código de seis dígitos
+                                <input inputMode="numeric" autoComplete="one-time-code" value={emailCode} onChange={(event) => setEmailCode(event.target.value.replace(/\D/g, "").slice(0, 6))} minLength={6} maxLength={6} required />
+                            </label>
+                            <label>Nueva contraseña (mínimo 14 caracteres)
+                                <input type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} autoComplete="new-password" minLength={14} maxLength={128} required />
+                            </label>
+                            <label>Confirmar nueva contraseña
+                                <input type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" minLength={14} maxLength={128} required />
+                            </label>
+                            {error && <p className="auth-error" role="alert">{error}</p>}
+                            <button type="submit" disabled={busy}>{busy ? "Verificando código…" : "Verificar y restablecer contraseña"}</button>
+                            <button type="button" className="admin-recovery-back" onClick={() => { setCodeSent(false); setEmailCode(""); setError(""); setNotice(""); }} disabled={busy}>Usar otro correo o código</button>
+                        </form>
+                    )}
                 )}
 
                 {notice && <p className="admin-recovery-notice" role="status">{notice}</p>}
