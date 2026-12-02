@@ -4921,7 +4921,14 @@ def update_admin_reservation_status(
             s, customer.user_id, "reservation", title, message,
             "/account?tab=reservations",
         )
-    audit(s, request, u.id, "update", "reservations", reservation.id, {"previousStatus": previous_status, "status": target})
+    audit(
+        s, request, u.id, "update", "reservations", reservation.id,
+        {
+            "previousStatus": previous_status,
+            "status": target,
+            "reviewReason": payload.reason.strip() if target == "REJECTED" else "",
+        },
+    )
     s.commit()
     if customer:
         background_tasks.add_task(
