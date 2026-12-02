@@ -31,3 +31,12 @@
 .account-setup-reminder p{margin:5px 0 0;color:var(--color-text-secondary);font-size:11px;line-height:1.55}
 .account-setup-reminder .button{flex:0 0 auto;min-height:38px;padding:0 13px;font-size:11px}
 @media(max-width:620px){.account-setup-reminder{align-items:stretch;flex-direction:column}.account-setup-reminder .button{width:100%;justify-content:center}}
+
+.account-checkout-message{margin:0 0 14px;padding:11px 13px;border:1px solid color-mix(in srgb,var(--color-primary) 32%,var(--color-border));border-radius:10px;background:color-mix(in srgb,var(--color-primary) 6%,var(--color-card));color:var(--color-text);font-size:11px;line-height:1.55}
+.account-checkout-message--error{border-color:color-mix(in srgb,#c34c4c 38%,var(--color-border));background:color-mix(in srgb,#c34c4c 6%,var(--color-card));color:var(--color-text)}
+.account-reservation-row{grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:14px}
+.account-reservation-row__total{display:grid;justify-items:end;gap:5px}
+.account-pay-now{min-height:36px;padding:0 12px;font-size:10px;white-space:nowrap}
+.account-pay-now:disabled{opacity:.58;cursor:wait}
+.account-pay-link{display:inline-flex;margin-top:6px;color:var(--color-primary);font-size:10px;font-weight:850;text-decoration:none}
+@media(max-width:680px){.account-reservation-row{grid-template-columns:minmax(0,1fr) auto}.account-reservation-row__total{grid-column:2;grid-row:1}.account-pay-now{grid-column:1/-1;width:100%;justify-content:center}}
