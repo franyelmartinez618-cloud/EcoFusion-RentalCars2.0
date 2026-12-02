@@ -18,11 +18,16 @@ function Account() {
     const { account, reservations: cachedReservations, payments: cachedPayments, vehicles } = useAppData();
     const [serverReservations, setServerReservations] = useState([]);
     const [serverPayments, setServerPayments] = useState([]);
+    const [paymentAvailable, setPaymentAvailable] = useState(false);
     const [serverLoading, setServerLoading] = useState(true);
     useEffect(() => {
         let active = true;
-        Promise.all([apiClient.myReservations(), apiClient.myPayments()]).then(([rs, ps]) => {
-            if (active) { setServerReservations(rs || []); setServerPayments(ps || []); }
+        Promise.all([apiClient.myReservations(), apiClient.myPayments(), apiClient.paymentOptions()]).then(([rs, ps, options]) => {
+            if (active) {
+                setServerReservations(rs || []);
+                setServerPayments(ps || []);
+                setPaymentAvailable(Boolean(options?.onlinePaymentAvailable));
+            }
         }).catch(() => {
             if (active) { setServerReservations([]); setServerPayments([]); }
         }).finally(() => active && setServerLoading(false));
@@ -45,7 +50,7 @@ function Account() {
                 <aside className="account-sidebar"><div className="account-profile"><Avatar name={profile.name} photoURL={firebaseUser?.photoURL} /><strong>{profile.name}</strong><span>{profile.email}</span><button type="button" className="account-link-button" onClick={async()=>{await logout();navigate("/sign-in")}}>{t.common.signOut}</button></div><nav>{tabs.map(([key,label]) => <button key={key} className={active===key?"is-active":""} type="button" onClick={()=>setActive(key)}>{label}<span>→</span></button>)}</nav></aside>
                 <main className="account-main">
                     {active === "overview" && <Overview t={t} user={profile} next={next} payments={myPayments} reservations={myReservations} serverLoading={serverLoading} logout={logout} />}
-                    {active === "reservations" && <Reservations t={t} reservations={myReservations} vehicles={vehicles} language={language} />}
+                    {active === "reservations" && <Reservations t={t} reservations={myReservations} vehicles={vehicles} language={language} paymentAvailable={paymentAvailable} />}
                     {active === "payments" && <Payments t={t} payments={myPayments} language={language} />}
                     {active === "reviews" && <CustomerReviews reservations={myReservations} language={language} />}
                     {active === "profile" && <><Profile t={t} user={profile} firebaseUser={firebaseUser} linkGoogle={linkGoogle} /><IdentityVerification /></>}
@@ -129,7 +134,7 @@ function Overview({ t, user, next, payments, reservations, serverLoading, logout
         <p className="account-note">{t.accountPage.signedInAs} <strong>{user.email || user.phone || "Customer"}</strong></p>
     </>;
 }
-function Reservations({ t, reservations, language = "es" }) {
+function Reservations({ t, reservations, language = "es", paymentAvailable = false }) {
     const es = language === "es";
     const [payingId, setPayingId] = useState("");
     const [paymentError, setPaymentError] = useState("");
@@ -160,12 +165,13 @@ function Reservations({ t, reservations, language = "es" }) {
         {reservations.length === 0 ? <p className="account-review-empty">{es ? "Todavía no tienes reservas." : "You have no reservations yet."}</p> :
             <div className="account-list">{reservations.map((r) => {
                 const status = String(r.status || "").toUpperCase();
-                const canPay = status === "CONFIRMED";
+                const canPay = status === "CONFIRMED" && paymentAvailable;
                 const dateRange = r.dates || [formatDate(r.pickupAt), formatDate(r.returnAt)].filter(Boolean).join(" – ");
                 return <article className="account-list-row account-reservation-row" key={r.id}>
                     <div><strong>{r.vehicle}</strong><span>{r.id} · {dateRange}</span></div>
                     <div className="account-reservation-row__total"><strong>{money(r.total, r.currency)}</strong><span className={statusClass(r.status)}>{status.replaceAll("_", " ")}</span></div>
                     {canPay && <button type="button" className="button button--primary account-pay-now" disabled={payingId === r.id} onClick={() => startCheckout(r)}>{payingId === r.id ? (es ? "Abriendo pago…" : "Opening checkout…") : (es ? "Pagar ahora" : "Pay now")} →</button>}
+                    {status === "CONFIRMED" && !paymentAvailable && <p className="account-checkout-message">{es ? "Tu solicitud fue aprobada. Te avisaremos cuando el enlace de pago seguro esté disponible." : "Your request was approved. We will notify you when your secure payment link is available."}</p>}
                 </article>;
             })}</div>}
     </section>;
