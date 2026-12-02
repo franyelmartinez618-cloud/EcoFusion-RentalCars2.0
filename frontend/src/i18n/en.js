@@ -768,7 +768,7 @@ const en = {
     admin: {
         console: "Admin Console",
         modules: {
-            overview: "Overview", vehicles: "Vehicles", reservations: "Reservations", payments: "Payments", customers: "Customers", reviews: "Ratings & reviews", content: "Site content", locations: "Locations", offers: "Offers", support: "Support", maintenance: "Maintenance", gps: "GPS", database: "Database CRUD", settings: "Settings"
+            overview: "Overview", vehicles: "Vehicles", reservations: "Reservations", payments: "Payments", customers: "Customers", reviews: "Ratings & reviews", content: "Site content", locations: "Locations", offers: "Offers", support: "Support", maintenance: "Maintenance", gps: "GPS", database: "Business records", settings: "Settings"
         },
         manage: "Manage",
         status: "Protected server session",
@@ -805,7 +805,7 @@ const en = {
         recordId: "Record ID",
         jsonPayload: "JSON payload",
         visualContent: "VISUAL CONTENT",
-        crudEditor: "CRUD EDITOR",
+        crudEditor: "EDIT RECORD",
         editContent: "Edit content",
         add: "Add",
         editRecord: "Edit",
