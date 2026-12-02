@@ -47,14 +47,6 @@ async function getRequestRateKey(request) {
   return digestRateKey(identity);
 }
 
-// Keep repeated administrator credential attempts distinct without exposing the account name.
-async function getAdminCredentialKey(request) {
-  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-  const payload = await request.clone().json().catch(() => ({}));
-  const username = String(payload?.username || "unknown").trim().toLowerCase().slice(0, 64) || "unknown";
-  return { ip, usernameKey: await digestRateKey(`${ip}:${username}`) };
-}
-
 function rateLimitUnavailableResponse() {
   return withSecurityHeaders(new Response(JSON.stringify({
     detail: "La protección de solicitudes no está disponible temporalmente.",
