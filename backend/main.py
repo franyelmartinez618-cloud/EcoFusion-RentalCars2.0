@@ -3614,7 +3614,7 @@ def admin_security_recovery_email_start(
     require_csrf(request, sess)
 
     destination = payload.email.strip().lower()
-    if not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}", destination) or len(destination) > 254:
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]{2,}", destination) or len(destination) > 254:
         raise HTTPException(422, "Introduce un correo electrónico válido.")
 
     other_binding = s.query(AdminRecoveryEmail).filter(
