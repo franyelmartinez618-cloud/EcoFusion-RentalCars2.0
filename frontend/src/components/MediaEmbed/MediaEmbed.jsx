@@ -1,3 +1,5 @@
+import "./MediaEmbed.css";
+
 function resolveMedia(url, requestedType = "image") {
     let parsed;
     try {
@@ -10,7 +12,7 @@ function resolveMedia(url, requestedType = "image") {
     const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
     const videoFile = /\.(mp4|m4v|webm|ogv|ogg|m3u8)(?:$|\?)/i.test(parsed.href);
 
-    if (host === "youtu.be" || host.endsWith("youtube.com") || host === "youtube-nocookie.com") {
+    if (host === "youtu.be" || host === "youtube.com" || host.endsWith(".youtube.com") || host === "youtube-nocookie.com") {
         const id = host === "youtu.be"
             ? parsed.pathname.split("/").filter(Boolean)[0]
             : parsed.searchParams.get("v") || parsed.pathname.match(/\/(?:shorts|embed|live)\/([^/?]+)/)?.[1];
