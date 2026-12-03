@@ -104,7 +104,7 @@ export default function Navbar() {
             <div className="container navbar__container">
                 <Link to="/" className="navbar__brand" onClick={closeMenu} aria-label="Frankey RentalsCars">
                     <img
-                        src="/frankey-selected-logo.webp?v=2"
+                        src="/frankey-selected-logo.webp?v=3"
                         alt="Frankey RentalsCars"
                         className="navbar__logo-image navbar__logo-image--full"
                         width={900}

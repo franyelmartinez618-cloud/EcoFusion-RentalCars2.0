@@ -51,41 +51,41 @@
 }
 
 html[data-theme="dark"]{
-    /* The dark theme keeps the same emerald/teal brand, with brighter contrast. */
-    --color-nav-text:#e4f5eb;
-    --color-nav-hover:#8af0bd;
-    --color-nav-active:#56dc99;
-    --color-nav-book:#72eeb0;
-    --color-nav-book-bg:rgba(77,214,141,.15);
-    --color-primary:#4dd68d;
-    --color-accent:#42bdb3;
-    --color-heading-start:#9af0bd;
-    --color-heading-mid:#5cdda0;
-    --color-heading-end:#64d4ce;
-    --color-primary-dark:#168b59;
-    --color-primary-light:#193a2a;
-    --color-neon-green:#52ff9b;
-    --color-neon-purple:#54c8cf;
+    /* Slate and midnight-blue surfaces keep the brand green as a controlled accent. */
+    --color-nav-text:#e7eef7;
+    --color-nav-hover:#9de6c3;
+    --color-nav-active:#73d9ad;
+    --color-nav-book:#8de6bd;
+    --color-nav-book-bg:rgba(115,217,173,.13);
+    --color-primary:#72d6a7;
+    --color-accent:#73c7d3;
+    --color-heading-start:#dceaf7;
+    --color-heading-mid:#a9e5cd;
+    --color-heading-end:#82cbd8;
+    --color-primary-dark:#287b62;
+    --color-primary-light:#213c41;
+    --color-neon-green:#86e3b8;
+    --color-neon-purple:#8da6dd;
 
-    --color-background:#0c1712;
-    --color-surface:#12231a;
-    --color-card:#182b20;
-    --color-input:#14261c;
-    --color-chip:#20382a;
-    --color-media:#0f1e16;
+    --color-background:#101827;
+    --color-surface:#172337;
+    --color-card:#1d2c42;
+    --color-input:#18273c;
+    --color-chip:#283a52;
+    --color-media:#111d2e;
 
-    --color-text:#eff9f2;
-    --color-text-secondary:#b2c9ba;
-    --color-border:#355341;
+    --color-text:#f1f5fa;
+    --color-text-secondary:#bdc9d8;
+    --color-border:#3a4b63;
 
     --color-white:#ffffff;
-    --color-black:#050d08;
+    --color-black:#080e18;
 
-    --shadow-sm:0 8px 24px rgba(0,0,0,.2);
-    --shadow-md:0 16px 40px rgba(0,0,0,.28);
-    --shadow-lg:0 24px 70px rgba(0,0,0,.38);
-    --shadow-card:0 12px 35px rgba(0,0,0,.24);
-    --shadow-hover:0 20px 55px rgba(0,0,0,.34);
+    --shadow-sm:0 8px 24px rgba(0,0,0,.22);
+    --shadow-md:0 16px 40px rgba(0,0,0,.3);
+    --shadow-lg:0 24px 70px rgba(0,0,0,.42);
+    --shadow-card:0 12px 35px rgba(0,0,0,.28);
+    --shadow-hover:0 20px 55px rgba(0,0,0,.38);
 }
 /* Design System v2 */
 :root{

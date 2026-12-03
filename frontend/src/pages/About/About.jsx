@@ -1,6 +1,7 @@
 import PageShell from "../../components/PageShell/PageShell";
 import { useApp } from "../../context/AppContext";
 import { useAppData } from "../../context/AppDataContext";
+import MediaEmbed from "../../components/MediaEmbed/MediaEmbed";
 import "../SimplePages.css";
 import "./About.css";
 
@@ -9,6 +10,10 @@ function About() {
     const { translations: t, language } = useApp();
     const { content } = useAppData();
     const copy = content.copy?.[language] || {};
+    const polishedCopy = (key, fallback, legacy = []) => {
+        const saved = String(copy[key] || "").trim();
+        return !saved || legacy.includes(saved) ? fallback : saved;
+    };
 
     return (
         <PageShell>
@@ -22,9 +27,13 @@ function About() {
                     </div>
                     <figure className="about-hero__visual">
                         {content.aboutImageUrl ? (
-                            content.aboutMediaType === "video"
-                                ? <video src={content.aboutImageUrl} controls muted playsInline preload="metadata" aria-label={language === "es" ? "Vídeo de Nosotros" : "About section video"} />
-                                : <img src={content.aboutImageUrl} alt={language === "es" ? "Imagen de Frankey RentalsCars" : "Frankey RentalsCars about image"} loading="lazy" />
+                            <MediaEmbed
+                                url={content.aboutImageUrl}
+                                type={content.aboutMediaType}
+                                alt={language === "es" ? "Contenido multimedia de Nosotros" : "About section media"}
+                                language={language}
+                                className="about-hero__media"
+                            />
                         ) : (
                             <div className="about-hero__media-placeholder">
                                 <span>FRANKEY RENTALSCARS</span>
@@ -43,13 +52,13 @@ function About() {
                     <div className="about-page__intro">
                         <article className="about-page__mission">
                             <span className="page-hero__eyebrow">{t.about.missionKicker}</span>
-                            <h2>{copy.aboutMissionTitle || t.about.missionTitle}</h2>
-                            <p>{copy.aboutMissionDescription || t.about.missionDescription}</p>
+                            <h2>{polishedCopy("aboutMissionTitle", t.about.missionTitle, ["Nuestra misión", "Our mission"])}</h2>
+                            <p>{polishedCopy("aboutMissionDescription", t.about.missionDescription, ["Hacer que el alquiler de vehículos sea más sencillo, transparente y agradable para cada viaje.", "Make vehicle rental easier, more transparent and more enjoyable for every journey."])}</p>
                         </article>
                         <article className="about-page__statement">
                             <span className="about-page__statement-mark" aria-hidden="true">F</span>
-                            <h2>{copy.aboutPromiseTitle || t.about.promiseTitle}</h2>
-                            <p>{copy.aboutPromiseDescription || t.about.promiseDescription}</p>
+                            <h2>{polishedCopy("aboutPromiseTitle", t.about.promiseTitle, ["Una experiencia clara desde el principio", "A clear experience from the start"])}</h2>
+                            <p>{polishedCopy("aboutPromiseDescription", t.about.promiseDescription, ["Queremos que puedas comparar opciones, entender los pasos y gestionar tus datos desde un mismo lugar, sin perderte en el proceso.", "We want you to compare options, understand the steps and manage your details in one place without getting lost in the process."])}</p>
                         </article>
                     </div>
 

@@ -255,3 +255,11 @@
 .home-hero__media-placeholder small{max-width:360px;color:var(--color-text-secondary);font-size:11px;line-height:1.55}
 @media(max-width:980px){.home-hero__visual{min-height:340px!important}}
 @media(max-width:680px){.home-hero__visual{min-height:270px!important;padding:16px!important}.home-hero__media-placeholder{min-height:220px}}
+
+
+/* Social and hosted media use a responsive frame without competing with the hero layout. */
+.home-hero__media{width:100%;height:100%;min-height:260px;max-height:360px;aspect-ratio:16/9;flex:1 1 auto;border-radius:18px}
+.home-hero__media>img{object-fit:cover}
+.home-hero__media>iframe{object-fit:initial}
+@media(max-width:980px){.home-hero__media{min-height:220px;max-height:320px}}
+@media(max-width:680px){.home-hero__media{min-height:190px;max-height:260px}}

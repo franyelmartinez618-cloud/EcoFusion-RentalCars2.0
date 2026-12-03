@@ -2,6 +2,7 @@ import Navbar from "../../components/Navbar/Navbar";
 import Footer from "../../components/Footer/Footer";
 import BookingSearch from "../../components/BookingSearch/BookingSearch";
 import VehicleCard from "../../components/VehicleCard/VehicleCard";
+import MediaEmbed from "../../components/MediaEmbed/MediaEmbed";
 import { useApp } from "../../context/AppContext";
 import { useAppData } from "../../context/AppDataContext";
 import { Link } from "../../utils/router";
@@ -39,9 +40,14 @@ function Home() {
                         <div className="home-hero__visual" aria-label={language === "es" ? "Vehículo destacado Frankey" : "Featured Frankey vehicle"}>
                             <div className="home-hero__visual-glow" />
                             {content.heroImageUrl ? (
-                                content.heroMediaType === "video"
-                                    ? <video className="home-hero__image home-hero__media-video" src={content.heroImageUrl} controls muted playsInline preload="metadata" aria-label={language === "es" ? "Vídeo principal de Frankey RentalsCars" : "Frankey RentalsCars homepage video"} />
-                                    : <img className="home-hero__image home-hero__media-image" src={content.heroImageUrl} alt={copy.heroTitle || t.hero.title} fetchPriority="high" />
+                                <MediaEmbed
+                                    url={content.heroImageUrl}
+                                    type={content.heroMediaType}
+                                    alt={language === "es" ? "Contenido multimedia principal de Frankey RentalsCars" : "Frankey RentalsCars main media"}
+                                    language={language}
+                                    priority
+                                    className="home-hero__media"
+                                />
                             ) : (
                                 <div className="home-hero__media-placeholder">
                                     <span>FRANKEY RENTALSCARS</span>

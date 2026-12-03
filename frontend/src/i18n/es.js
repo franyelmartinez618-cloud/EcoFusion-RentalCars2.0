@@ -485,15 +485,15 @@ const es = {
 
     about: {
         eyebrow: "SOBRE Frankey RentalsCars",
-        title: "Creado para ofrecer mejores experiencias de alquiler",
+        title: "Movilidad confiable para descubrir California a tu ritmo",
         description:
-            "Frankey RentalsCars combina vehículos Toyota confiables, tecnología sencilla y una experiencia de alquiler centrada en el cliente.",
-        missionTitle: "Nuestra misión",
+            "En Frankey RentalsCars reunimos una flota Toyota seleccionada, información clara y un proceso de alquiler pensado para que cada trayecto comience con confianza.",
+        missionTitle: "Hacer que cada viaje empiece con confianza",
         missionDescription:
-            "Hacer que el alquiler de vehículos sea más sencillo, transparente y agradable para cada viaje.",
-        missionKicker: "NUESTRA MISIÓN",
-        promiseTitle: "Una experiencia clara desde el principio",
-        promiseDescription: "Queremos que puedas comparar opciones, entender los pasos y gestionar tus datos desde un mismo lugar, sin perderte en el proceso.",
+            "Nuestra misión es ofrecer una forma de alquilar más clara, ágil y confiable: vehículos bien presentados, condiciones transparentes y acompañamiento oportuno desde la elección hasta la devolución.",
+        missionKicker: "NUESTRO COMPROMISO",
+        promiseTitle: "Un alquiler sencillo, de principio a fin",
+        promiseDescription: "Te damos la información que necesitas para decidir con tranquilidad: opciones comparables, pasos definidos y atención cercana cuando la necesites. Así puedes concentrarte en el viaje, no en trámites confusos.",
     },
 
     contact: {

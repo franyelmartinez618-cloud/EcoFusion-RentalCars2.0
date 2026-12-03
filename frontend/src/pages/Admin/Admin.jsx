@@ -5,6 +5,7 @@ import { useAppData } from "../../context/AppDataContext";
 import { useAuth } from "../../context/AuthContext";
 import { apiClient } from "../../services/api";
 import AdminNotificationConsent from "../../components/AdminNotificationConsent/AdminNotificationConsent";
+import MediaEmbed from "../../components/MediaEmbed/MediaEmbed";
 import AdminSecuritySettings from "../../components/AdminSecuritySettings/AdminSecuritySettings";
 import AdminVehicleEditor from "../../components/AdminVehicleEditor/AdminVehicleEditor";
 import VehicleCard from "../../components/VehicleCard/VehicleCard";
@@ -30,17 +31,73 @@ const collectionFields = {
 function labelize(value) { return value.replace(/([A-Z])/g, " $1").replace(/[_.]/g, " ").replace(/^./, (c) => c.toUpperCase()); }
 function valueType(field) { return ["price", "pricePerDay", "total", "rating", "reservations", "seats", "luggage", "year", "mileage", "stock", "vehicleId", "offerDiscountPercent"].includes(field) ? "number" : field === "date" ? "date" : ["startAt", "endAt"].includes(field) ? "datetime-local" : "text"; }
 
-function CRUDTable({ t, title, rows = [], type, onAdd, onEdit, onDelete, allowDelete = true, allowEdit = true }) {
+function CRUDTable({ t, title, rows = [], type, onAdd, onEdit, onDelete, allowDelete = true, allowEdit = true, language = "es" }) {
     const [query, setQuery] = useState("");
     const fields = collectionFields[type] || Object.keys(rows[0] || { id: "", status: "", notes: "" });
     const filtered = rows.filter((row) => !query.trim() || Object.values(row).some((value) => String(value).toLowerCase().includes(query.toLowerCase())));
+
+    if (type === "vehicles") {
+        const es = language === "es";
+        const statusLabels = {
+            ACTIVE: es ? "Publicado" : "Published",
+            HIDDEN: es ? "No publicado" : "Unpublished",
+            MAINTENANCE: es ? "En mantenimiento" : "In maintenance",
+        };
+        return <section className="admin-panel">
+            <div className="admin-panel__header">
+                <div><span className="admin-kicker">{t.admin.crudKicker}</span><h2>{title}</h2><p>{es ? "Una ficha clara por vehículo. Abre Editar para modificar todos sus datos, fotografías, características y ofertas." : "One clear card per vehicle. Open Edit to update its details, photos, features and offers."}</p></div>
+                {onAdd && <button className="admin-button admin-button--primary" type="button" onClick={onAdd}>+ {t.common.addRecord}</button>}
+            </div>
+            <div className="admin-toolbar">
+                <label className="admin-search">⌕<input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.admin.searchPlaceholder} /></label>
+                <span>{filtered.length} {t.common.records}</span>
+            </div>
+            <div className="admin-vehicle-list">
+                {filtered.length === 0 && <div className="admin-vehicle-list__empty">{es ? "No hay vehículos que coincidan con la búsqueda." : "No vehicles match this search."}</div>}
+                {filtered.map((row) => {
+                    const image = row.imageUrl || row.image_url || row.image || "";
+                    const rawPrice = row.pricePerDay ?? row.price_per_day ?? row.price;
+                    const amount = Number(rawPrice);
+                    const price = Number.isFinite(amount) ? new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(amount) : (es ? "Consultar precio" : "Price on request");
+                    const status = String(row.status || "HIDDEN").toUpperCase();
+                    const isOffer = row.offerEnabled === true || row.offer_enabled === true || row.offerEnabled === "true" || row.offer_enabled === "true";
+                    const category = row.categoryLabel || row.category || (es ? "Vehículo" : "Vehicle");
+                    const description = String(row.description || "").trim();
+                    const featureCount = Array.isArray(row.features) ? row.features.length : 0;
+                    return <article className="admin-vehicle-row" key={row.id ?? row.slug}>
+                        <div className="admin-vehicle-row__image">
+                            {image ? <img src={image} alt={row.name || "Vehicle"} loading="lazy" decoding="async" /> : <span aria-hidden="true">FR</span>}
+                        </div>
+                        <div className="admin-vehicle-row__content">
+                            <div className="admin-vehicle-row__title">
+                                <div><strong>{row.name || (es ? "Vehículo sin nombre" : "Unnamed vehicle")}</strong><span>{category}{row.year ? " · " + row.year : ""}</span></div>
+                                <span className={"admin-vehicle-status admin-vehicle-status--" + status.toLowerCase()}>{statusLabels[status] || status}</span>
+                            </div>
+                            {description && <p>{description.length > 150 ? description.slice(0, 147) + "…" : description}</p>}
+                            <div className="admin-vehicle-row__meta">
+                                <strong>{price}<small> / {es ? "día" : "day"}</small></strong>
+                                {row.seats != null && <span>{row.seats} {es ? "asientos" : "seats"}</span>}
+                                {row.transmission && <span>{row.transmission}</span>}
+                                {featureCount > 0 && <span>{featureCount} {es ? "características" : "features"}</span>}
+                                {isOffer && <span className="admin-vehicle-offer-tag">{row.offerTitle || (es ? "Oferta activa" : "Active offer")}{Number(row.offerDiscountPercent || row.offer_discount_percent) > 0 ? " · -" + Number(row.offerDiscountPercent || row.offer_discount_percent) + "%" : ""}</span>}
+                            </div>
+                        </div>
+                        <div className="admin-vehicle-row__actions">
+                            {allowEdit && <button type="button" className="admin-vehicle-edit" onClick={() => onEdit(row)}>{t.common.edit}</button>}
+                            {allowDelete && <button type="button" className="admin-vehicle-delete" onClick={() => onDelete(row.id)}>{t.common.delete}</button>}
+                        </div>
+                    </article>;
+                })}
+            </div>
+        </section>;
+    }
+
     return <section className="admin-panel">
         <div className="admin-panel__header"><div><span className="admin-kicker">{t.admin.crudKicker}</span><h2>{title}</h2></div>{onAdd && <button className="admin-button admin-button--primary" type="button" onClick={onAdd}>+ {t.common.addRecord}</button>}</div>
         <div className="admin-toolbar"><label className="admin-search">⌕<input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.admin.searchPlaceholder} /></label><span>{filtered.length} {t.common.records}</span></div>
         <div className="admin-table-wrap"><div className="admin-table-scroll"><table><thead><tr>{fields.map((field) => <th key={field}>{labelize(field)}</th>)}<th>{t.admin.actions}</th></tr></thead><tbody>{filtered.map((row) => <tr key={row.id}>{fields.map((field) => <td key={field}>{field === "rating" ? `${row[field]}/5` : field === "identityStatus" ? ({ verified: "Verificada", pending: "En revisión", review: "Revisión manual", failed: "No aprobada", not_started: "Sin iniciar" }[String(row[field] || "not_started")] || "Sin iniciar") : ["price","total","amount"].includes(field) ? `${row[field]}` : String(row[field] ?? "—")}</td>)}<td><div className="admin-row-actions">{allowEdit && <button type="button" onClick={() => onEdit(row)}>{t.common.edit}</button>}{allowDelete && <button type="button" onClick={() => onDelete(row.id)}>{t.common.delete}</button>}</div></td></tr>)}</tbody></table></div></div>
     </section>;
 }
-
 function Editor({ t, type, row, onCancel, onSave, vehicles = [], language }) {
     const fields = type === "maintenance" ? ["vehicleId", "startAt", "endAt", "reason", "status"] : type === "reservations" ? [...collectionFields.reservations, "reviewReason"] : collectionFields[type] || ["id", "status", "notes"];
     const [draft, setDraft] = useState({ ...row });
@@ -168,9 +225,7 @@ function ContentManager({ t, app, flash, language }) {
             <div className="admin-media-editor__grid">
                 <div className="admin-media-editor__preview">
                     {mediaUrl ? (
-                        mediaType === "video"
-                            ? <video src={mediaUrl} controls muted playsInline preload="metadata" />
-                            : <img src={mediaUrl} alt={media.title} loading="lazy" />
+                        <MediaEmbed url={mediaUrl} type={mediaType} alt={media.title} language={language} className="admin-media-embed" />
                     ) : (
                         <div className="admin-media-editor__empty"><span>▧</span><strong>{es ? "Espacio listo para contenido" : "Media slot ready"}</strong><small>{media.empty}</small></div>
                     )}
@@ -187,7 +242,7 @@ function ContentManager({ t, app, flash, language }) {
                     <div className="admin-media-editor__formats">
                         <strong>{es ? "Formatos recomendados" : "Recommended formats"}</strong>
                         <span>Imágenes: PNG · JPG · JPEG · WebP · AVIF</span>
-                        <span>Vídeo: MP4 (H.264) · WebM</span>
+                        <span>{es ? "Vídeo: YouTube · TikTok · Instagram · Vimeo · MP4/WebM" : "Video: YouTube · TikTok · Instagram · Vimeo · MP4/WebM"}</span>
                         <small>{es ? "La carga directa desde el ordenador o galería se habilitará al activar Cloudflare R2 en la cuenta. Por ahora, vincula una URL HTTPS; no se simula una subida que aún no está disponible." : "Direct upload from a computer or gallery will be enabled once Cloudflare R2 is activated. For now, link an HTTPS URL; uploads are not simulated."}</small>
                     </div>
                 </div>
@@ -442,7 +497,6 @@ function Admin() {
         <aside className="admin-sidebar">
             <div className="admin-brand" aria-label="Frankey RentalsCars — Panel administrativo"><img className="admin-brand__mark-image" src="/frankey-logo-mark.webp" alt="" aria-hidden="true" /><span className="admin-brand__label">Panel administrativo</span></div>
             <nav>{moduleDefs.map(([key, icon]) => <button key={key} className={active === key ? "is-active" : ""} type="button" onClick={() => setActive(key)}><span>{icon}</span>{titles[key] || (key === "notifications" ? (language === "es" ? "Notificaciones" : "Notifications") : key)}</button>)}</nav>
-            <a className="admin-back" href={PUBLIC_SITE_URL}>← {t.common.backToWebsite}</a>
         </aside>
         <main className="admin-main">
             <header className="admin-topbar">
@@ -456,7 +510,6 @@ function Admin() {
                     <button type="button" className="admin-control admin-refresh-control" onClick={() => refreshRemote()} title={language === "es" ? "Actualizar datos" : "Refresh data"}>↻</button>
                     <span className="admin-user">{user?.email}</span>
                     <button type="button" className="admin-logout" onClick={async () => { try { sessionStorage.removeItem("frankey-admin-device-push:session:" + String(user?.id || "admin")); } catch { /* Optional storage. */ } await logout(); window.location.href = (window.__ECOFUSION_ADMIN_STANDALONE__ === true || window.__FRANKEY_ADMIN_STANDALONE__ === true) ? "/" : (window.__ECOFUSION_ADMIN_BASE__ || "/admin/login"); }}>{t.common.signOut}</button>
-                    <a href={PUBLIC_SITE_URL}>{t.common.viewSite}</a>
                 </div>
             </header>
             <div className="admin-content">
@@ -474,7 +527,7 @@ function Admin() {
                             <VehicleCard preview compact vehicle={{...seedVehicles[0], id:"PREVIEW-FIVE", slug:"preview-five-features", name:"Toyota Prius · 5 características", description:language === "es" ? "Ejemplo de ficha con cinco características." : "Example vehicle with five features.", year:2024, color:"Plata", airConditioning:true, fuel:"Hybrid", features:[]}} />
                         </div>
                     </section>
-                    <CRUDTable t={t} title={titles.vehicles} rows={collections.vehicles} type="vehicles" onAdd={() => openEditor("vehicles")} onEdit={(row) => openEditor("vehicles", row)} onDelete={(id) => remove("vehicles", id)} allowEdit allowDelete />
+                    <CRUDTable t={t} title={titles.vehicles} rows={collections.vehicles} type="vehicles" onAdd={() => openEditor("vehicles")} onEdit={(row) => openEditor("vehicles", row)} onDelete={(id) => remove("vehicles", id)} allowEdit allowDelete language={language} />
                 </section>}
                 {active === "reservations" && <CRUDTable t={t} title={titles.reservations} rows={collections.reservations} type="reservations" onEdit={(row) => openEditor("reservations", row)} allowEdit allowDelete={false} />}
                 {active === "payments" && <PaymentsManager t={t} rows={collections.payments} language={language} />}

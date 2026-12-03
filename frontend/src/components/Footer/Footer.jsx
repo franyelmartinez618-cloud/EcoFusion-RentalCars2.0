@@ -5,24 +5,17 @@ import "./Footer.css";
 function Footer() {
     const { translations: t, language } = useApp();
     const es = language === "es";
-    const mainMessage = encodeURIComponent(es
-        ? "Hola, necesito ayuda con Frankey RentalsCars."
-        : "Hello, I need help with Frankey RentalsCars.");
-    const alternateMessage = encodeURIComponent(es
-        ? "Hola, estoy contactando a Frankey RentalsCars por la línea alternativa."
-        : "Hello, I am contacting Frankey RentalsCars through the alternate line.");
-
     return (
         <footer className="footer">
             <div className="container footer__main">
                 <div className="footer__brand">
                     <Link to="/" className="footer__logo-link" aria-label="Frankey RentalsCars home">
                         <img
-                            src="/frankey-selected-logo.webp?v=2"
+                            src="/frankey-selected-logo.webp?v=3"
                             alt="Frankey RentalsCars"
                             className="footer__logo-image"
-                            width={640}
-                            height={213}
+                            width={420}
+                            height={92}
                         />
                     </Link>
                     <p>{t.footer.description}</p>
@@ -38,20 +31,6 @@ function Footer() {
                 <div className="footer__column footer__support">
                     <h3>{t.footer.support}</h3>
                     <Link to="/contact">{es ? "Formulario de contacto" : "Contact form"}</Link>
-                    <a href="tel:+16694990584" className="footer__contact-line">
-                        <span>{es ? "Línea principal" : "Main line"}</span>
-                        <strong>669-499-0584</strong>
-                    </a>
-                    <a href={`https://wa.me/16694990584?text=${mainMessage}`} target="_blank" rel="noopener noreferrer">
-                        {es ? "WhatsApp principal" : "Main WhatsApp"} ↗
-                    </a>
-                    <a href="tel:+14087224634" className="footer__contact-line">
-                        <span>{es ? "Línea alternativa" : "Alternate line"}</span>
-                        <strong>408-722-4634</strong>
-                    </a>
-                    <a href={`https://wa.me/14087224634?text=${alternateMessage}`} target="_blank" rel="noopener noreferrer">
-                        {es ? "WhatsApp alternativo" : "Alternate WhatsApp"} ↗
-                    </a>
                     <a href="https://frankey-rentals-admin.frankeyrcs.workers.dev/" target="_blank" rel="noopener noreferrer">
                         {es ? "Acceso del equipo" : "Team access"}
                     </a>
