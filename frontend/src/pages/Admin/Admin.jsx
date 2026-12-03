@@ -360,9 +360,12 @@ function Admin() {
     const activeErrorKey = active === "content" ? "site" : active === "support" ? "inquiries" : active;
     const titles = { ...t.admin.modules, security: language === "es" ? "Seguridad" : "Security", notifications: language === "es" ? "Notificaciones" : "Notifications" };
     const openEditor = (type, row) => {
+        const id = type.slice(0, 3).toUpperCase() + "-" + Date.now().toString().slice(-6);
         const defaults = type === "maintenance"
             ? { vehicleId: "", startAt: "", endAt: "", reason: "", status: "ACTIVE" }
-            : { id: type.slice(0, 3).toUpperCase() + "-" + Date.now().toString().slice(-6), status: "PENDING" };
+            : type === "vehicles"
+                ? { id: null, status: "HIDDEN" }
+                : { id, status: "PENDING" };
         setEditor({ type, row: row ? { ...row } : { ...defaults, __new: true } });
     };
 
