@@ -2,16 +2,78 @@ import { appCheck } from "./firebase";
 import { getToken } from "firebase/app-check";
 
 const API = import.meta.env.PROD ? "/api/v1" : (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api/v1");
+const PUBLIC_CACHE_PREFIX = "frankey-public-get-v1:";
+const PUBLIC_CACHE_MAX_STALE_MS = 30 * 24 * 60 * 60 * 1000;
+const PUBLIC_CACHE_PATHS = new Set(["/vehicles", "/locations", "/site-config", "/reviews"]);
 
 function csrf() {
   return document.cookie.split("; ").find((v) => v.startsWith("ef_csrf="))?.split("=")[1] || "";
+}
+
+function isSafePublicGet(path, method) {
+  const pathname = String(path || "").split("?")[0];
+  return method === "GET" && PUBLIC_CACHE_PATHS.has(pathname);
+}
+
+function readPublicCache(key) {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const entry = JSON.parse(raw);
+    if (!entry || !Number.isFinite(Number(entry.savedAt)) || !("data" in entry)) return null;
+    if (Date.now() - Number(entry.savedAt) > PUBLIC_CACHE_MAX_STALE_MS) return null;
+    return entry.data;
+  } catch {
+    return null;
+  }
+}
+
+function writePublicCache(key, data) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify({ savedAt: Date.now(), data }));
+  } catch {
+    // Caching is best-effort; a full/private browsing storage quota must not break the website.
+  }
+}
+
+function errorFromResponse(response, data) {
+  const detail = data?.detail;
+  const detailMessage = typeof detail === "string" ? detail : detail?.message;
+  const code = detail?.code || data?.code || "";
+  const internalDetail = /sql|database|mysql|sqlite|postgres|traceback|exception|stack|internal server|not configured|connection|constraint|table|column|firebase|square|persona|webhook|redis|backend|api/i;
+  const message = response.status >= 500 || (detailMessage && internalDetail.test(detailMessage))
+    ? "No pudimos completar la operación. Inténtalo de nuevo más tarde."
+    : response.status === 429
+      ? "Has realizado demasiadas solicitudes. Espera un momento y vuelve a intentarlo."
+      : response.status === 401
+        ? "Tu sesión no está activa. Inicia sesión para continuar."
+        : ["ACCOUNT_EXISTS", "EMAIL_NOT_VERIFIED", "PHONE_NOT_VERIFIED", "CONSENT_VERSION_MISMATCH", "REGISTRATION_REQUIRED", "RECOVERY_EMAIL_NOT_LINKED"].includes(code) && detailMessage
+          ? detailMessage
+          : response.status === 403
+            ? "No tienes permiso para realizar esta acción."
+            : response.status === 404
+              ? "No encontramos el recurso solicitado."
+              : detailMessage || "No se pudo completar la solicitud.";
+  const error = new Error(message);
+  error.status = response.status;
+  error.code = code;
+  error.data = typeof detail === "object" ? detail : data;
+  return error;
 }
 
 export async function api(path, options = {}) {
   const method = (options.method || "GET").toUpperCase();
   const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
   if (!["GET", "HEAD", "OPTIONS"].includes(method)) headers["X-CSRF-Token"] = csrf();
-  if (appCheck) {
+
+  const cacheablePublicGet = isSafePublicGet(path, method);
+  const cacheKey = cacheablePublicGet ? PUBLIC_CACHE_PREFIX + path : "";
+  const cached = cacheKey ? readPublicCache(cacheKey) : null;
+
+  // Public catalogue/configuration requests do not need a Firebase token unless
+  // the server explicitly enables App Check enforcement. Avoid waiting for token
+  // refresh on these public reads; all private/mutating requests retain App Check.
+  if (appCheck && !cacheablePublicGet) {
     try {
       const token = await getToken(appCheck, false);
       if (token?.token) headers["X-Firebase-AppCheck"] = token.token;
@@ -19,33 +81,33 @@ export async function api(path, options = {}) {
       // Optional until App Check enforcement is enabled.
     }
   }
-  const response = await fetch(`${API}${path}`, { credentials: "include", ...options, headers });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const detail = data?.detail;
-    const detailMessage = typeof detail === "string" ? detail : detail?.message;
-    const code = detail?.code || data?.code || "";
-    const internalDetail = /sql|database|mysql|sqlite|postgres|traceback|exception|stack|internal server|not configured|connection|constraint|table|column|firebase|square|persona|webhook|redis|backend|api/i;
-    const message = response.status >= 500 || (detailMessage && internalDetail.test(detailMessage))
-      ? "No pudimos completar la operación. Inténtalo de nuevo más tarde."
-      : response.status === 429
-        ? "Has realizado demasiadas solicitudes. Espera un momento y vuelve a intentarlo."
-        : response.status === 401
-          ? "Tu sesión no está activa. Inicia sesión para continuar."
-          : ["ACCOUNT_EXISTS", "EMAIL_NOT_VERIFIED", "PHONE_NOT_VERIFIED", "CONSENT_VERSION_MISMATCH", "REGISTRATION_REQUIRED"].includes(code) && detailMessage
-            ? detailMessage
-            : response.status === 403
-              ? "No tienes permiso para realizar esta acción."
-              : response.status === 404
-                ? "No encontramos el recurso solicitado."
-                : detailMessage || "No se pudo completar la solicitud.";
-    const error = new Error(message);
-    error.status = response.status;
-    error.code = code;
-    error.data = typeof detail === "object" ? detail : data;
+
+  const controller = cacheablePublicGet && !options.signal ? new AbortController() : null;
+  const timeout = controller ? window.setTimeout(() => controller.abort(), 4500) : null;
+  const requestOptions = {
+    credentials: "include",
+    ...options,
+    headers,
+    ...(controller ? { signal: controller.signal } : {}),
+  };
+
+  try {
+    const response = await fetch(`${API}${path}`, requestOptions);
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      if (cacheablePublicGet && response.status >= 500 && cached !== null) return cached;
+      throw errorFromResponse(response, data);
+    }
+
+    if (cacheKey) writePublicCache(cacheKey, data);
+    return data;
+  } catch (error) {
+    if (cacheablePublicGet && cached !== null && (error?.name === "AbortError" || error instanceof TypeError)) return cached;
     throw error;
+  } finally {
+    if (timeout) window.clearTimeout(timeout);
   }
-  return data;
 }
 
 export const apiClient = {
@@ -96,7 +158,7 @@ export const apiClient = {
   adminCreateVehicle: (payload) => api("/admin/vehicles", { method: "POST", body: JSON.stringify(payload) }),
   adminUpdateVehicle: (id, payload) => api(`/admin/vehicles/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(payload) }),
   adminDeleteVehicle: (id) => api(`/admin/vehicles/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  updateProfile: (name, phone="") => api("/auth/profile", { method: "PATCH", body: JSON.stringify({ name, phone }) }),
+  updateProfile: (name, phone = "") => api("/auth/profile", { method: "PATCH", body: JSON.stringify({ name, phone }) }),
   consent: (payload) => api("/auth/consent", { method: "POST", body: JSON.stringify(payload) }),
   security: () => api("/admin/security"),
   adminStartRecoveryEmailBinding: (email) => api("/admin/security/recovery-email/start", { method: "POST", body: JSON.stringify({ email }) }),
