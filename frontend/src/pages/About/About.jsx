@@ -21,11 +21,18 @@ function About() {
                         <p>{copy.aboutDescription || t.about.description}</p>
                     </div>
                     <figure className="about-hero__visual">
-                        <img src={content.aboutImageUrl || "/hero-prius-temporary.jpg"} alt={language === "es" ? "Vehículo de la flota Frankey RentalsCars" : "A vehicle from the Frankey RentalsCars fleet"} loading="lazy" />
-                        <figcaption>
-                            <span>Frankey RentalsCars</span>
-                            <strong>{language === "es" ? "Cada detalle, más claro desde el inicio." : "A clearer experience from the start."}</strong>
-                        </figcaption>
+                        {content.aboutImageUrl ? (
+                            content.aboutMediaType === "video"
+                                ? <video src={content.aboutImageUrl} controls muted playsInline preload="metadata" aria-label={language === "es" ? "Vídeo de Nosotros" : "About section video"} />
+                                : <img src={content.aboutImageUrl} alt={language === "es" ? "Imagen de Frankey RentalsCars" : "Frankey RentalsCars about image"} loading="lazy" />
+                        ) : (
+                            <div className="about-hero__media-placeholder">
+                                <span>FRANKEY RENTALSCARS</span>
+                                <strong>{language === "es" ? "Este espacio está listo para una imagen o vídeo" : "This space is ready for an image or video"}</strong>
+                                <small>{language === "es" ? "Vincúlalo desde Panel administrativo → Visuales → Nosotros." : "Link it in Admin panel → Visuals → About."}</small>
+                            </div>
+                        )}
+                        {content.aboutImageUrl && <figcaption><span>Frankey RentalsCars</span><strong>{language === "es" ? "Cada detalle, más claro desde el inicio." : "A clearer experience from the start."}</strong></figcaption>}
                     </figure>
                 </div>
             </section>
