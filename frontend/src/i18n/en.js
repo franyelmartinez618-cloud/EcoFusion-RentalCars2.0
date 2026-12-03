@@ -481,15 +481,15 @@ const en = {
 
     about: {
         eyebrow: "ABOUT Frankey RentalsCars",
-        title: "Built around better rental experiences",
+        title: "Reliable mobility to explore California at your own pace",
         description:
-            "Frankey RentalsCars brings together reliable Toyota vehicles, simple technology and a customer-focused rental experience.",
-        missionTitle: "Our mission",
+            "Frankey RentalsCars brings together a carefully selected Toyota fleet, clear information and a rental experience designed to make every journey start with confidence.",
+        missionTitle: "Make every journey begin with confidence",
         missionDescription:
-            "Make vehicle rental easier, more transparent and more enjoyable for every journey.",
-        missionKicker: "OUR MISSION",
-        promiseTitle: "A clear experience from the start",
-        promiseDescription: "We want you to compare options, understand the steps and manage your details in one place without getting lost in the process.",
+            "Our mission is to make renting clearer, smoother and more dependable through well-presented vehicles, transparent terms and timely support from selection through return.",
+        missionKicker: "OUR COMMITMENT",
+        promiseTitle: "A seamless rental, from start to finish",
+        promiseDescription: "We give you the information you need to choose with confidence: easy-to-compare options, clear next steps and attentive support when you need it. That way, you can focus on the journey instead of confusing paperwork.",
     },
 
     contact: {
