@@ -1349,9 +1349,14 @@ def ensure_california_service_areas():
         })
 
     with SessionLocal() as session:
-        existing = {row.code for row in session.query(Location.code).all()}
+        catalogue_codes = {item["code"] for item in locations}
+        existing = {
+            row.code: row
+            for row in session.query(Location).filter(Location.code.in_(catalogue_codes)).all()
+        }
         for item in locations:
-            if item["code"] not in existing:
+            row = existing.get(item["code"])
+            if row is None:
                 session.add(Location(
                     code=item["code"],
                     name=item["name"][:120],
@@ -1364,16 +1369,20 @@ def ensure_california_service_areas():
                     timezone="America/Los_Angeles",
                     active=True,
                 ))
+            else:
+                # These reserved catalogue codes have canonical names and search
+                # aliases; refreshing them never changes customer reservation IDs.
+                row.name = item["name"][:120]
+                row.city = item["city"][:100]
+                row.category = item["category"]
+                row.keywords = item["keywords"][:1000]
+                row.state_region = "California"
+                row.country_code = "US"
+                row.address = item["address"][:250]
+                row.timezone = "America/Los_Angeles"
+
         for row in session.query(Location).filter_by(state_region="California", country_code="US").all():
-            if row.code.startswith("CA-COUNTY-"):
-                row.category = "county"
-                if not row.keywords:
-                    row.keywords = f"{row.city} county condado"
-            elif row.code.startswith("CA-AIRPORT-"):
-                row.category = "airport"
-            elif row.code.startswith("CA-CITY-"):
-                row.category = "city"
-            elif not row.category:
+            if row.code not in catalogue_codes and not row.category:
                 row.category = "service_area"
         session.query(Vehicle).filter(func.lower(Vehicle.location) == "malambo").update(
             {Vehicle.location: "California, USA"},
