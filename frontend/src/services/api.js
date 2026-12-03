@@ -99,6 +99,8 @@ export const apiClient = {
   updateProfile: (name, phone="") => api("/auth/profile", { method: "PATCH", body: JSON.stringify({ name, phone }) }),
   consent: (payload) => api("/auth/consent", { method: "POST", body: JSON.stringify(payload) }),
   security: () => api("/admin/security"),
+  adminStartRecoveryEmailBinding: (email) => api("/admin/security/recovery-email/start", { method: "POST", body: JSON.stringify({ email }) }),
+  adminCompleteRecoveryEmailBinding: (code) => api("/admin/security/recovery-email/complete", { method: "POST", body: JSON.stringify({ code }) }),
   adminActivity: () => api("/admin/auth/activity", { method: "POST", body: JSON.stringify({}) }),
   registrationOptions: () => api("/auth/registration/options"),
   devicePushConfig: () => api("/notifications/push/config"),
