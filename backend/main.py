@@ -4103,6 +4103,8 @@ def list_locations(s: DBSession = Depends(db)):
             "id": row.id,
             "code": row.code,
             "name": row.name,
+            "category": row.category or "service_area",
+            "keywords": row.keywords or "",
             "city": row.city,
             "region": row.state_region,
             "countryCode": row.country_code,
@@ -4113,28 +4115,41 @@ def list_locations(s: DBSession = Depends(db)):
     ]
 
 
+def normalize_california_search(value: str) -> str:
+    return "".join(
+        character for character in unicodedata.normalize("NFKD", str(value or "").casefold())
+        if not unicodedata.combining(character)
+    )
+
+
 @app.get("/api/v1/locations/search")
 async def search_california_locations(
-    query: str = Query(min_length=2, max_length=120),
+    query: str = Query(min_length=1, max_length=120),
     s: DBSession = Depends(db),
 ):
-    needle = f"%{query.strip()}%"
-    local_rows = (
+    normalized_query = normalize_california_search(query).strip()
+    rows = (
         s.query(Location)
         .filter(
             Location.active.is_(True),
             Location.country_code == "US",
             Location.state_region == "California",
-            or_(
-                Location.name.ilike(needle),
-                Location.city.ilike(needle),
-                Location.address.ilike(needle),
-            ),
         )
-        .order_by(Location.city.asc(), Location.name.asc())
-        .limit(8)
+        .order_by(Location.category.asc(), Location.city.asc(), Location.name.asc())
         .all()
     )
+
+    # The seeded catalogue is small (airports, hubs and 58 counties), so this
+    # local scan remains fast and still works when Google Places is offline.
+    def searchable_text(row):
+        return normalize_california_search(" ".join((
+            row.name or "", row.city or "", row.code or "", row.address or "",
+            row.category or "", row.keywords or "",
+        )))
+
+    # Keywords like "terminal", "aeropuerto" and "condado" are part of the
+    # seeded metadata, so the same query can find categories as well as names.
+    local_rows = [row for row in rows if normalized_query in searchable_text(row)]
     local = [
         {
             "id": row.id,
@@ -4143,59 +4158,58 @@ async def search_california_locations(
             "city": row.city,
             "region": row.state_region,
             "countryCode": row.country_code,
+            "category": row.category or "service_area",
+            "keywords": row.keywords or "",
             "address": row.address,
             "timezone": row.timezone,
         }
-        for row in local_rows
+        for row in local_rows[:18]
     ]
-    if not GOOGLE_PLACES_API_KEY:
-        return {"configured": False, "locations": local, "suggestions": []}
-
-    body = {
-        "input": query.strip(),
-        "includedRegionCodes": ["us"],
-        "locationRestriction": {
-            "rectangle": {
-                "low": {"latitude": 32.5343, "longitude": -124.4096},
-                "high": {"latitude": 42.0095, "longitude": -114.1312},
-            }
-        },
-        "languageCode": "en",
-        "sessionToken": secrets.token_urlsafe(18),
-    }
-    try:
-        async with httpx.AsyncClient(timeout=8) as client:
-            response = await client.post(
-                "https://places.googleapis.com/v1/places:autocomplete",
-                headers={
-                    "Content-Type": "application/json",
-                    "X-Goog-Api-Key": GOOGLE_PLACES_API_KEY,
-                    "X-Goog-FieldMask": (
-                        "suggestions.placePrediction.placeId,"
-                        "suggestions.placePrediction.text.text,"
-                        "suggestions.placePrediction.structuredFormat.mainText.text,"
-                        "suggestions.placePrediction.structuredFormat.secondaryText.text"
-                    ),
-                },
-                json=body,
-            )
-        if response.status_code >= 300:
-            logger.warning("Google Places autocomplete failed (%s)", response.status_code)
-            return {"configured": True, "locations": local, "suggestions": []}
-        data = response.json()
-    except Exception as exc:
-        logger.warning("Google Places autocomplete failed (%s)", type(exc).__name__)
-        return {"configured": True, "locations": local, "suggestions": []}
 
     suggestions = []
-    for item in data.get("suggestions") or []:
-        place = item.get("placePrediction") or {}
-        place_id = str(place.get("placeId") or "").strip()
-        description = str((place.get("text") or {}).get("text") or "").strip()
-        if place_id and description:
-            suggestions.append({"placeId": place_id, "description": description})
-    return {"configured": True, "locations": local, "suggestions": suggestions[:5]}
+    # Google is a fallback for street-level addresses only, not the main catalogue.
+    if not local_rows and len(normalized_query) >= 3 and GOOGLE_PLACES_API_KEY:
+        body = {
+            "input": query.strip(),
+            "includedRegionCodes": ["us"],
+            "locationRestriction": {
+                "rectangle": {
+                    "low": {"latitude": 32.5343, "longitude": -124.4096},
+                    "high": {"latitude": 42.0095, "longitude": -114.1312},
+                }
+            },
+            "languageCode": "en",
+            "sessionToken": secrets.token_urlsafe(18),
+        }
+        try:
+            async with httpx.AsyncClient(timeout=4) as client:
+                response = await client.post(
+                    "https://places.googleapis.com/v1/places:autocomplete",
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-Goog-Api-Key": GOOGLE_PLACES_API_KEY,
+                        "X-Goog-FieldMask": (
+                            "suggestions.placePrediction.placeId,"
+                            "suggestions.placePrediction.text.text"
+                        ),
+                    },
+                    json=body,
+                )
+            if response.status_code < 300:
+                for item in response.json().get("suggestions") or []:
+                    place = item.get("placePrediction") or {}
+                    place_id = str(place.get("placeId") or "").strip()
+                    description = str((place.get("text") or {}).get("text") or "").strip()
+                    if place_id and description:
+                        suggestions.append({"placeId": place_id, "description": description})
+        except Exception as exc:
+            logger.warning("Google Places autocomplete failed (%s)", type(exc).__name__)
 
+    return {
+        "configured": bool(GOOGLE_PLACES_API_KEY),
+        "locations": local,
+        "suggestions": suggestions[:5],
+    }
 
 def verify_california_google_place(place_id: str) -> dict:
     """Resolve a Place ID and verify it belongs to California; retain no Google content."""
