@@ -49,6 +49,7 @@ jobs:
           npx eslint
           src/App.jsx
           src/context/AuthContext.jsx
+          src/context/AppDataContext.jsx
           src/pages/SignIn/SignIn.jsx
           src/pages/Auth/AccountSetup.jsx
           src/components/VehicleCard/VehicleCard.jsx
