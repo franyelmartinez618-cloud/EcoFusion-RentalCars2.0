@@ -38,20 +38,6 @@ function Footer() {
                 <div className="footer__column footer__support">
                     <h3>{t.footer.support}</h3>
                     <Link to="/contact">{es ? "Formulario de contacto" : "Contact form"}</Link>
-                    <a href="tel:+16694990584" className="footer__contact-line">
-                        <span>{es ? "Línea principal" : "Main line"}</span>
-                        <strong>669-499-0584</strong>
-                    </a>
-                    <a href={`https://wa.me/16694990584?text=${mainMessage}`} target="_blank" rel="noopener noreferrer">
-                        {es ? "WhatsApp principal" : "Main WhatsApp"} ↗
-                    </a>
-                    <a href="tel:+14087224634" className="footer__contact-line">
-                        <span>{es ? "Línea alternativa" : "Alternate line"}</span>
-                        <strong>408-722-4634</strong>
-                    </a>
-                    <a href={`https://wa.me/14087224634?text=${alternateMessage}`} target="_blank" rel="noopener noreferrer">
-                        {es ? "WhatsApp alternativo" : "Alternate WhatsApp"} ↗
-                    </a>
                     <a href="https://frankey-rentals-admin.frankeyrcs.workers.dev/" target="_blank" rel="noopener noreferrer">
                         {es ? "Acceso del equipo" : "Team access"}
                     </a>
