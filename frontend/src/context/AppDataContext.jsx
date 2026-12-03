@@ -228,7 +228,7 @@ export function AppDataProvider({ children, adminMode = false }) {
     }, [adminMode, authLoading, authUser?.id, authUser?.role]);
 
     useEffect(() => {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch { /* Offline/private storage must not break the rendered app. */ }
         const root = document.documentElement;
         root.style.setProperty("--ef-light-primary", data.settings.lightPrimary || "#1f9f5a");
         root.style.setProperty("--ef-light-neon-green", data.settings.lightNeonGreen || "#52ff9b");
