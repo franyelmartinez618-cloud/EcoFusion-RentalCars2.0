@@ -12,6 +12,27 @@ function displayLocation(location) {
         .join(" · ");
 }
 
+function categoryKey(location) {
+    if (location.category === "airport" || String(location.code || "").startsWith("CA-AIRPORT-")) return "airport";
+    if (location.category === "county" || String(location.code || "").startsWith("CA-COUNTY-")) return "county";
+    if (location.category === "city" || String(location.code || "").startsWith("CA-CITY-")) return "city";
+    return "service";
+}
+
+function airportCode(location) {
+    const code = String(location.code || "");
+    return code.startsWith("CA-AIRPORT-") ? code.slice("CA-AIRPORT-".length) : "";
+}
+
+function popularRank(location) {
+    const code = airportCode(location);
+    const airportOrder = ["LAX", "SFO", "SAN", "SJC", "OAK", "SNA", "SMF", "BUR", "ONT", "LGB", "PSP", "FAT"];
+    if (code) return airportOrder.indexOf(code) < 0 ? 50 : airportOrder.indexOf(code);
+    const cityOrder = ["CA-CITY-LA", "CA-CITY-SF", "CA-CITY-SD", "CA-CITY-ANA", "CA-CITY-SV", "CA-CITY-NAP"];
+    const cityIndex = cityOrder.indexOf(location.code);
+    return cityIndex < 0 ? 100 : 20 + cityIndex;
+}
+
 export default function LocationAutocomplete({
     id,
     label,
@@ -28,12 +49,12 @@ export default function LocationAutocomplete({
     const [query, setQuery] = useState("");
     const [open, setOpen] = useState(false);
     const [remote, setRemote] = useState([]);
-    const [googleConfigured, setGoogleConfigured] = useState(true);
+    const [googleConfigured, setGoogleConfigured] = useState(false);
     const [loading, setLoading] = useState(false);
     const [activeIndex, setActiveIndex] = useState(0);
     const [error, setError] = useState("");
     const selected = locations.find((location) => String(location.id) === String(value));
-    const visibleRemote = query.trim().length >= 2 ? remote : [];
+    const visibleRemote = query.trim().length >= 3 && localMatches.length === 0 ? remote : [];
 
     const localMatches = useMemo(() => {
         const needle = normalize(query);
@@ -42,15 +63,35 @@ export default function LocationAutocomplete({
             String(location?.region || "").toLowerCase() === "california" &&
             location?.active !== false
         );
-        if (!needle) return california.slice(0, 12);
+        if (!needle) {
+            return [...california]
+                .sort((a, b) => popularRank(a) - popularRank(b) || String(a.name).localeCompare(String(b.name)))
+                .slice(0, 15);
+        }
         return california.filter((location) =>
-            normalize([location.name, location.city, location.address, location.region].join(" ")).includes(needle)
-        ).slice(0, 12);
+            normalize([
+                location.name, location.city, location.address, location.region,
+                location.code, location.category, location.keywords,
+            ].join(" ")).includes(needle)
+        ).slice(0, 30);
     }, [locations, query]);
+
+    const groups = useMemo(() => {
+        const definitions = [
+            { key: "airport", label: es ? "Aeropuertos y terminales" : "Airports & terminals" },
+            { key: "city", label: es ? "Ciudades y zonas destacadas" : "Cities & key districts" },
+            { key: "county", label: es ? "Los 58 condados de California" : "California's 58 counties" },
+            { key: "service", label: es ? "Otras sedes de servicio" : "Other service areas" },
+        ];
+        return definitions.map((definition) => ({
+            ...definition,
+            items: localMatches.filter((location) => categoryKey(location) === definition.key),
+        })).filter((group) => group.items.length > 0);
+    }, [localMatches, es]);
 
     useEffect(() => {
         let active = true;
-        if (!open || query.trim().length < 2) return undefined;
+        if (!open || query.trim().length < 3 || localMatches.length) return undefined;
         const timer = window.setTimeout(async () => {
             setLoading(true);
             setRemote([]);
@@ -64,17 +105,17 @@ export default function LocationAutocomplete({
             } catch (requestError) {
                 if (active) {
                     setRemote([]);
-                    setError(requestError.message || (es ? "No se pudo buscar en California." : "California search is unavailable."));
+                    setError(requestError.message || (es ? "No se pudo buscar la dirección. Las ubicaciones guardadas siguen disponibles." : "Address search is unavailable. Saved California locations remain available."));
                 }
             } finally {
                 if (active) setLoading(false);
             }
-        }, 260);
+        }, 320);
         return () => {
             active = false;
             window.clearTimeout(timer);
         };
-    }, [query, open, es]);
+    }, [query, open, localMatches.length, es]);
 
     const chooseLocal = (location) => {
         onChange(String(location.id));
@@ -144,7 +185,7 @@ export default function LocationAutocomplete({
                             setOpen(true);
                         }
                     }}
-                    onBlur={() => window.setTimeout(() => setOpen(false), 140)}
+                    onBlur={() => window.setTimeout(() => setOpen(false), 160)}
                     onChange={(event) => {
                         setQuery(event.target.value);
                         setActiveIndex(0);
@@ -156,19 +197,32 @@ export default function LocationAutocomplete({
                 />
                 {open && !disabled && (
                     <div className="location-autocomplete__options" id={id + "-options"} role="listbox" aria-label={label}>
-                        {localMatches.map((location, index) => (
-                            <button
-                                type="button"
-                                role="option"
-                                aria-selected={String(location.id) === String(value)}
-                                className={index === activeIndex ? "is-active" : ""}
-                                key={"local-" + location.id}
-                                onMouseDown={(event) => event.preventDefault()}
-                                onClick={() => chooseLocal(location)}
-                            >
-                                <strong>{location.name || location.city}</strong>
-                                <small>{displayLocation(location)}</small>
-                            </button>
+                        {!query.trim() && <p className="location-autocomplete__intro">{es ? "Destinos frecuentes. Escribe ciudad, aeropuerto, código o condado para filtrar." : "Popular destinations. Search by city, airport, code or county."}</p>}
+                        {groups.map((group) => (
+                            <div className="location-autocomplete__group" key={group.key}>
+                                <div className="location-autocomplete__group-title">{group.label}</div>
+                                {group.items.map((location) => {
+                                    const index = localMatches.indexOf(location);
+                                    const code = airportCode(location) || (group.key === "county" ? "COUNTY" : "");
+                                    return (
+                                        <button
+                                            type="button"
+                                            role="option"
+                                            aria-selected={String(location.id) === String(value)}
+                                            className={index === activeIndex ? "is-active" : ""}
+                                            key={"local-" + location.id}
+                                            onMouseDown={(event) => event.preventDefault()}
+                                            onClick={() => chooseLocal(location)}
+                                        >
+                                            <span className="location-autocomplete__item-copy">
+                                                <strong>{location.name || location.city}</strong>
+                                                <small>{location.address ? location.address + " · " : ""}{displayLocation(location)}</small>
+                                            </span>
+                                            {code && <span className={"location-autocomplete__tag" + (group.key === "airport" ? " is-airport" : "")}>{code}</span>}
+                                        </button>
+                                    );
+                                })}
+                            </div>
                         ))}
                         {visibleRemote.map((place, index) => (
                             <button
@@ -180,18 +234,33 @@ export default function LocationAutocomplete({
                                 onMouseDown={(event) => event.preventDefault()}
                                 onClick={() => void chooseRemote(place)}
                             >
-                                <strong>{place.description}</strong>
-                                <small>{es ? "Verificar dirección en California" : "Verify California address"}</small>
+                                <span className="location-autocomplete__item-copy">
+                                    <strong>{place.description}</strong>
+                                    <small>{es ? "Dirección en California · verificar antes de reservar" : "California address · verify before booking"}</small>
+                                </span>
+                                <span className="location-autocomplete__tag">{es ? "DIRECCIÓN" : "ADDRESS"}</span>
                             </button>
                         ))}
-                        {loading && <p className="location-autocomplete__status">{es ? "Buscando ubicaciones…" : "Searching locations…"}</p>}
-                        {!loading && !localMatches.length && !visibleRemote.length && <p className="location-autocomplete__status">{googleConfigured ? emptyMessage : (es ? "La búsqueda de direcciones no está configurada. Por ahora solo aparecen las sedes existentes de California." : "Live address search is not configured. Only existing California service areas are available for now.")}</p>}
+                        {loading && <p className="location-autocomplete__status">{es ? "Buscando dirección…" : "Searching address…"}</p>}
+                        {!loading && !groups.length && !visibleRemote.length && (
+                            <p className="location-autocomplete__status">
+                                {googleConfigured
+                                    ? emptyMessage
+                                    : (es
+                                        ? "No encontramos coincidencias locales. La búsqueda de direcciones requiere Google Places; prueba con aeropuerto, ciudad o condado."
+                                        : "No local match found. Street address search requires Google Places; try an airport, city or county.")}
+                            </p>
+                        )}
                         {error && <p className="location-autocomplete__error" role="alert">{error}</p>}
                         {visibleRemote.length > 0 && <div className="location-autocomplete__google">Powered by Google</div>}
                     </div>
                 )}
             </div>
-            <small className="location-autocomplete__hint">{selected?.placeId ? "Powered by Google" : (es ? "Solo direcciones verificadas de California, Estados Unidos." : "Verified locations in California, United States only.")}</small>
+            <small className="location-autocomplete__hint">
+                {selected?.placeId
+                    ? "Powered by Google"
+                    : (es ? "California, Estados Unidos · búsqueda local instantánea" : "California, United States · instant local search")}
+            </small>
         </div>
     );
 }
