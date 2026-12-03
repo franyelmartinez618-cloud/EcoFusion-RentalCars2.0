@@ -70,9 +70,9 @@ export async function api(path, options = {}) {
   const cacheKey = cacheablePublicGet ? PUBLIC_CACHE_PREFIX + path : "";
   const cached = cacheKey ? readPublicCache(cacheKey) : null;
 
-  // Public catalogue/configuration requests do not need a Firebase token unless
-  // the server explicitly enables App Check enforcement. Avoid waiting for token
-  // refresh on these public reads; all private/mutating requests retain App Check.
+  // Private and mutating requests retain App Check. Public GET requests begin
+  // immediately for speed and retry with an App Check token only if the server
+  // enforces App Check and responds with 401.
   if (appCheck && !cacheablePublicGet) {
     try {
       const token = await getToken(appCheck, false);
@@ -92,7 +92,18 @@ export async function api(path, options = {}) {
   };
 
   try {
-    const response = await fetch(`${API}${path}`, requestOptions);
+    let response = await fetch(`${API}${path}`, requestOptions);
+    if (cacheablePublicGet && response.status === 401 && appCheck) {
+      try {
+        const token = await getToken(appCheck, false);
+        if (token?.token) {
+          const retryHeaders = { ...headers, "X-Firebase-AppCheck": token.token };
+          response = await fetch(`${API}${path}`, { ...requestOptions, headers: retryHeaders });
+        }
+      } catch {
+        // The response below will use the safe cached value only for server/network failures.
+      }
+    }
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
