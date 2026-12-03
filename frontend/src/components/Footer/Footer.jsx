@@ -11,11 +11,11 @@ function Footer() {
                 <div className="footer__brand">
                     <Link to="/" className="footer__logo-link" aria-label="Frankey RentalsCars home">
                         <img
-                            src="/frankey-selected-logo.webp?v=2"
+                            src="/frankey-selected-logo.webp?v=3"
                             alt="Frankey RentalsCars"
                             className="footer__logo-image"
-                            width={640}
-                            height={213}
+                            width={420}
+                            height={92}
                         />
                     </Link>
                     <p>{t.footer.description}</p>
