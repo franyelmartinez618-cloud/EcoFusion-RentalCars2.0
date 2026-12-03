@@ -2271,7 +2271,7 @@ class AdminRecoveryEmailStartPayload(BaseModel):
 
 
 class AdminRecoveryEmailBindStartPayload(BaseModel):
-    email: str = Field(min_length=5, max_length=254)
+    email: str = Field(min_length=5, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
 
 
 class AdminRecoveryEmailBindCompletePayload(BaseModel):
