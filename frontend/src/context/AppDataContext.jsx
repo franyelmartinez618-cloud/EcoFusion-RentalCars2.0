@@ -1,7 +1,7 @@
+/* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { useAuth } from "./AuthContext";
 import { vehicles as seedVehicles } from "../data";
-import { adminSeed } from "../utils/adminData";
 import { apiClient } from "../services/api";
 
 const STORAGE_KEY = "ecofusion-app-data-v4";
