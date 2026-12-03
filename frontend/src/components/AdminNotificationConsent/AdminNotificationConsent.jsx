@@ -71,41 +71,47 @@ export default function AdminNotificationConsent({ user, language = "es" }) {
         if (!user?.id) return undefined;
         let active = true;
 
-        if (readStorage(acceptedKey) === "yes") {
-            setOpen(false);
-            return undefined;
-        }
+        const evaluateConsent = async () => {
+            // Count only one login per tab/session. Refreshing the panel does not
+            // consume another reminder; logging out clears this marker.
+            let alreadyCounted = false;
+            try { alreadyCounted = sessionStorage.getItem(sessionKey) === "yes"; } catch { /* Optional. */ }
+            if (alreadyCounted) return;
+            try { sessionStorage.setItem(sessionKey, "yes"); } catch { /* Optional. */ }
 
-        // Count only one login per tab/session. Refreshing the panel does not
-        // consume another reminder; logging out clears this marker.
-        let alreadyCounted = false;
-        try { alreadyCounted = sessionStorage.getItem(sessionKey) === "yes"; } catch { /* Optional. */ }
-        if (alreadyCounted) return undefined;
-        try { sessionStorage.setItem(sessionKey, "yes"); } catch { /* Optional. */ }
+            if (readStorage(acceptedKey) === "yes") {
+                if (active) setOpen(false);
+                return;
+            }
 
-        if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-            subscribeDevice(false)
-                .then(() => {
+            if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+                try {
+                    await subscribeDevice(false);
                     if (active) {
                         writeStorage(acceptedKey, "yes");
                         writeStorage(decisionKey, "accepted");
                         setOpen(false);
                     }
-                })
-                .catch((requestError) => {
-                    if (active) { setError(requestError?.message || ""); setOpen(true); }
-                });
-            return () => { active = false; };
-        }
+                } catch (requestError) {
+                    if (active) {
+                        setError(requestError?.message || "");
+                        setOpen(true);
+                    }
+                }
+                return;
+            }
 
-        const decision = readStorage(decisionKey);
-        if (!decision) {
-            setOpen(true);
-        } else {
-            const nextCount = Number(readStorage(reminderKey, "0")) + 1;
-            writeStorage(reminderKey, String(nextCount));
-            if (nextCount >= 5) setOpen(true);
-        }
+            const decision = readStorage(decisionKey);
+            if (!decision) {
+                if (active) setOpen(true);
+            } else {
+                const nextCount = Number(readStorage(reminderKey, "0")) + 1;
+                writeStorage(reminderKey, String(nextCount));
+                if (nextCount >= 5 && active) setOpen(true);
+            }
+        };
+
+        void evaluateConsent();
         return () => { active = false; };
     }, [user?.id, acceptedKey, decisionKey, reminderKey, sessionKey, subscribeDevice]);
 
