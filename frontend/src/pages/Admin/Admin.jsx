@@ -4,7 +4,10 @@ import { useApp } from "../../context/AppContext";
 import { useAppData } from "../../context/AppDataContext";
 import { useAuth } from "../../context/AuthContext";
 import { apiClient } from "../../services/api";
-import DevicePushPrompt from "../../components/DevicePushPrompt/DevicePushPrompt";
+import AdminNotificationConsent from "../../components/AdminNotificationConsent/AdminNotificationConsent";
+import AdminSecuritySettings from "../../components/AdminSecuritySettings/AdminSecuritySettings";
+import AdminVehicleEditor from "../../components/AdminVehicleEditor/AdminVehicleEditor";
+import VehicleCard from "../../components/VehicleCard/VehicleCard";
 import NotificationInbox from "../../components/NotificationInbox/NotificationInbox";
 import "./Admin.css";
 
@@ -12,7 +15,7 @@ const PUBLIC_SITE_URL = "https://frankey-rentalscars.frankeyrcs.workers.dev/";
 
 const moduleDefs = [
     ["overview", "◫"], ["vehicles", "▣"], ["reservations", "□"], ["payments", "$"],
-    ["reviews", "★"], ["content", "▤"], ["support", "?"], ["maintenance", "⚙"], ["notifications", "◉"],
+    ["reviews", "★"], ["content", "▤"], ["support", "?"], ["maintenance", "⚙"], ["security", "⌑"], ["notifications", "◉"],
 ];
 
 const collectionFields = {
@@ -77,44 +80,119 @@ function Overview({ t, remote, remoteErrors = [], onModule, language, now }) {
 }
 
 function ContentManager({ t, app, flash, language }) {
+    const es = language === "es";
     const [row, setRow] = useState({ ...app.content });
     const [locale, setLocale] = useState(language);
     const [group, setGroup] = useState("home");
     const fieldGroups = {
-        home: [["heroEyebrow", "Etiqueta principal", false], ["heroTitle", "Título principal", false], ["heroDescription", "Descripción principal", true]],
-        about: [["aboutEyebrow", "Etiqueta institucional", false], ["aboutTitle", "Título institucional", false], ["aboutDescription", "Descripción institucional", true], ["aboutMissionTitle", "Misión", false], ["aboutMissionDescription", "Descripción de misión", true]],
-        contact: [["contactEyebrow", "Etiqueta de contacto", false], ["contactTitle", "Título de contacto", false], ["contactDescription", "Descripción de contacto", true], ["contactPrivacy", "Aviso de privacidad", true]],
+        home: [
+            ["heroEyebrow", es ? "Texto pequeño sobre el título" : "Small text above the headline", false],
+            ["heroTitle", es ? "Título principal grande" : "Main headline", false],
+            ["heroDescription", es ? "Descripción que aparece debajo del título" : "Description below the headline", true],
+        ],
+        about: [
+            ["aboutEyebrow", es ? "Texto pequeño de la sección Nosotros" : "Small About section label", false],
+            ["aboutTitle", es ? "Título principal de Nosotros" : "About headline", false],
+            ["aboutDescription", es ? "Descripción de la empresa" : "Company introduction", true],
+            ["aboutMissionTitle", es ? "Título de la misión" : "Mission headline", false],
+            ["aboutMissionDescription", es ? "Descripción de la misión" : "Mission description", true],
+            ["aboutPromiseTitle", es ? "Título de la promesa de servicio" : "Service promise headline", false],
+            ["aboutPromiseDescription", es ? "Descripción de la promesa de servicio" : "Service promise description", true],
+        ],
+        contact: [
+            ["contactEyebrow", es ? "Texto pequeño sobre Contacto" : "Small Contact label", false],
+            ["contactTitle", es ? "Título principal de Contacto" : "Contact headline", false],
+            ["contactDescription", es ? "Texto de presentación de Contacto" : "Contact introduction", true],
+            ["contactPrivacy", es ? "Aviso de privacidad" : "Privacy notice", true],
+        ],
     };
-    const groups = [["home", locale === "es" ? "Inicio" : "Home"], ["about", locale === "es" ? "Nosotros" : "About us"], ["contact", locale === "es" ? "Contacto" : "Contact"]];
+    const groups = [["home", es ? "Inicio" : "Home"], ["about", es ? "Nosotros" : "About us"], ["contact", es ? "Contacto" : "Contact"]];
+    const media = group === "home"
+        ? { urlKey: "heroImageUrl", typeKey: "heroMediaType", title: es ? "Imagen o vídeo principal" : "Homepage image or video", empty: es ? "Todavía no hay contenido visual vinculado. Cuando guardes una URL válida, aparecerá aquí y en la página pública." : "No visual content is linked yet. After you save a valid URL, it will appear here and on the public page." }
+        : group === "about"
+            ? { urlKey: "aboutImageUrl", typeKey: "aboutMediaType", title: es ? "Imagen o vídeo de Nosotros" : "About section image or video", empty: es ? "Este espacio está vacío. Añade una imagen o vídeo y guárdalo para publicarlo." : "This space is empty. Add an image or video URL and save to publish it." }
+            : null;
+
+    const updateCopy = (key, value) => setRow((current) => ({
+        ...current,
+        copy: {
+            ...(current.copy || {}),
+            [locale]: { ...(current.copy?.[locale] || {}), [key]: value },
+        },
+    }));
+
     const save = async () => {
         try {
             const next = { ...row };
-            delete next.offers;
-            delete next.offerImageUrls;
-            delete next.heroImageUrl;
-            delete next.featuredImageUrl;
-            delete next.aboutImageUrl;
-            delete next.californiaImageUrl;
             await apiClient.adminUpdateSiteConfiguration({ content: next });
             app.setContent(next);
-            flash(language === "es" ? "Textos guardados." : "Copy saved.");
-        } catch (error) { flash(error.message || t.admin.saveFailed || "Save failed"); }
+            flash(es ? "Textos y contenido visual guardados." : "Website copy and media saved.");
+        } catch (error) {
+            flash(error.message || t.admin.saveFailed || "Save failed");
+        }
     };
+
+    const mediaUrl = media ? String(row[media.urlKey] || "") : "";
+    const mediaType = media ? (row[media.typeKey] === "video" ? "video" : "image") : "image";
+
     return <section className="admin-panel admin-content-panel">
-        <div className="admin-panel__header"><div><span className="admin-kicker">{t.admin.visualKicker}</span><h2>{locale === "es" ? "Textos de la página" : "Website copy"}</h2><p>{locale === "es" ? "Unos pocos textos por sección e idioma. Las imágenes, ofertas y datos de vehículos se administran en sus módulos." : "A few copy fields by section and language. Images, offers and vehicle data live in their own modules."}</p></div><button className="admin-button admin-button--primary" type="button" onClick={save}>{t.admin.saveVisuals}</button></div>
-        <div className="admin-content-tabs" role="group" aria-label={locale === "es" ? "Idioma" : "Language"}>
+        <div className="admin-panel__header">
+            <div>
+                <span className="admin-kicker">{t.admin.visualKicker}</span>
+                <h2>{es ? "Textos y contenido visual" : "Website text and media"}</h2>
+                <p>{es ? "Edita el texto que aparece en Inicio, Nosotros y Contacto. Los vehículos y las ofertas se administran en sus propios módulos." : "Edit the copy shown on Home, About and Contact. Vehicles and offers are managed in their own modules."}</p>
+            </div>
+            <button className="admin-button admin-button--primary" type="button" onClick={save}>{es ? "Guardar cambios" : "Save changes"}</button>
+        </div>
+        <div className="admin-content-tabs" role="group" aria-label={es ? "Idioma" : "Language"}>
             <button type="button" className={locale === "es" ? "is-active" : ""} onClick={() => setLocale("es")}>Español</button>
             <button type="button" className={locale === "en" ? "is-active" : ""} onClick={() => setLocale("en")}>English</button>
         </div>
-        <div className="admin-content-tabs" role="tablist" aria-label={locale === "es" ? "Secciones" : "Sections"}>
+        <div className="admin-content-tabs" role="tablist" aria-label={es ? "Secciones" : "Sections"}>
             {groups.map(([key, label]) => <button type="button" role="tab" aria-selected={group === key} className={group === key ? "is-active" : ""} key={key} onClick={() => setGroup(key)}>{label}</button>)}
         </div>
-        <div className="settings-grid admin-copy-fields">
-            {fieldGroups[group].map(([key, label, multiline]) => <label key={key}>{label}{multiline
-                ? <textarea rows={3} maxLength={800} value={row.copy?.[locale]?.[key] || ""} onChange={(event) => setRow((current) => ({ ...current, copy: { ...(current.copy || {}), [locale]: { ...(current.copy?.[locale] || {}), [key]: event.target.value } } }))} />
-                : <input maxLength={140} value={row.copy?.[locale]?.[key] || ""} onChange={(event) => setRow((current) => ({ ...current, copy: { ...(current.copy || {}), [locale]: { ...(current.copy?.[locale] || {}), [key]: event.target.value } } }))} />}
-            </label>)}
+        <div className="admin-copy-fields">
+            {fieldGroups[group].map(([key, label, multiline]) => (
+                <label key={key} className="admin-copy-field">
+                    <span>{label}</span>
+                    {multiline
+                        ? <textarea rows={3} maxLength={1200} value={row.copy?.[locale]?.[key] || ""} onChange={(event) => updateCopy(key, event.target.value)} />
+                        : <input maxLength={180} value={row.copy?.[locale]?.[key] || ""} onChange={(event) => updateCopy(key, event.target.value)} />}
+                </label>
+            ))}
         </div>
+        {media && <section className="admin-media-editor">
+            <div className="admin-media-editor__heading">
+                <div><span className="admin-kicker">{es ? "CONTENIDO MULTIMEDIA" : "MEDIA CONTENT"}</span><h3>{media.title}</h3><p>{es ? "Este bloque aparece en la página pública cuando el contenido queda vinculado." : "This block appears on the public site after media is linked."}</p></div>
+            </div>
+            <div className="admin-media-editor__grid">
+                <div className="admin-media-editor__preview">
+                    {mediaUrl ? (
+                        mediaType === "video"
+                            ? <video src={mediaUrl} controls muted playsInline preload="metadata" />
+                            : <img src={mediaUrl} alt={media.title} loading="lazy" />
+                    ) : (
+                        <div className="admin-media-editor__empty"><span>▧</span><strong>{es ? "Espacio listo para contenido" : "Media slot ready"}</strong><small>{media.empty}</small></div>
+                    )}
+                </div>
+                <div className="admin-media-editor__fields">
+                    <label>{es ? "Tipo de contenido" : "Media type"}
+                        <select value={mediaType} onChange={(event) => setRow((current) => ({ ...current, [media.typeKey]: event.target.value }))}>
+                            <option value="image">{es ? "Imagen" : "Image"}</option><option value="video">{es ? "Vídeo" : "Video"}</option>
+                        </select>
+                    </label>
+                    <label>{es ? "URL segura del archivo (HTTPS)" : "Secure media URL (HTTPS)"}
+                        <input type="url" maxLength={2000} value={mediaUrl} placeholder="https://…" onChange={(event) => setRow((current) => ({ ...current, [media.urlKey]: event.target.value }))} />
+                    </label>
+                    <div className="admin-media-editor__formats">
+                        <strong>{es ? "Formatos recomendados" : "Recommended formats"}</strong>
+                        <span>Imágenes: PNG · JPG · JPEG · WebP · AVIF</span>
+                        <span>Vídeo: MP4 (H.264) · WebM</span>
+                        <small>{es ? "La carga directa desde el ordenador o galería se habilitará al activar Cloudflare R2 en la cuenta. Por ahora, vincula una URL HTTPS; no se simula una subida que aún no está disponible." : "Direct upload from a computer or gallery will be enabled once Cloudflare R2 is activated. For now, link an HTTPS URL; uploads are not simulated."}</small>
+                    </div>
+                </div>
+            </div>
+        </section>}
     </section>;
 }
 
@@ -176,7 +254,7 @@ function Admin() {
         const expire = async () => {
             if (signedOut) return;
             signedOut = true;
-            try { await logout(); } finally { window.location.replace(destination()); }
+            try { try { sessionStorage.removeItem("frankey-admin-device-push:session:" + String(user?.id || "admin")); } catch { /* Optional storage. */ } await logout(); } finally { window.location.replace(destination()); }
         };
         const recordActivity = () => {
             window.clearTimeout(idleTimer);
@@ -280,7 +358,7 @@ function Admin() {
         reviews: remote.reviews,
     };
     const activeErrorKey = active === "content" ? "site" : active === "support" ? "inquiries" : active;
-    const titles = t.admin.modules;
+    const titles = { ...t.admin.modules, security: language === "es" ? "Seguridad" : "Security", notifications: language === "es" ? "Notificaciones" : "Notifications" };
     const openEditor = (type, row) => {
         const defaults = type === "maintenance"
             ? { vehicleId: "", startAt: "", endAt: "", reason: "", status: "ACTIVE" }
@@ -312,6 +390,7 @@ function Admin() {
                         year: payload.year ?? payload.metadata?.year ?? null,
                         color: payload.color ?? payload.metadata?.color ?? "",
                         luggage: payload.luggage ?? payload.metadata?.luggage ?? null,
+                        airConditioning: payload.airConditioning !== false,
                         description: payload.description || "",
                         features: Array.isArray(payload.features) ? payload.features : String(payload.features || "").split(/[\n,]/).map((item) => item.trim()).filter(Boolean),
                         gallery: Array.isArray(payload.gallery) ? payload.gallery : String(payload.gallery || "").split(/[\n,]/).map((item) => item.trim()).filter(Boolean),
@@ -356,6 +435,7 @@ function Admin() {
     };
 
     return <div className="admin-app">
+        <AdminNotificationConsent user={user} language={language} />
         <aside className="admin-sidebar">
             <div className="admin-brand" aria-label="Frankey RentalsCars — Panel administrativo"><img className="admin-brand__mark-image" src="/frankey-logo-mark.webp" alt="" aria-hidden="true" /><span className="admin-brand__label">Panel administrativo</span></div>
             <nav>{moduleDefs.map(([key, icon]) => <button key={key} className={active === key ? "is-active" : ""} type="button" onClick={() => setActive(key)}><span>{icon}</span>{titles[key] || (key === "notifications" ? (language === "es" ? "Notificaciones" : "Notifications") : key)}</button>)}</nav>
@@ -370,10 +450,9 @@ function Admin() {
                         <button type="button" className="admin-control" onClick={toggleLanguage} aria-label={t.common.changeLanguage || "Change language"}><span className="admin-control__label">{t.admin.language}</span><strong>{language.toUpperCase()}</strong></button>
                         <button type="button" className="admin-control admin-control--theme" onClick={toggleTheme} aria-label={t.common.changeTheme || "Change theme"}><span className="admin-control__icon">{theme === "light" ? "☾" : "☀"}</span><span>{theme === "light" ? t.admin.dark : t.admin.light}</span></button>
                     </div>
-                    <DevicePushPrompt language={language} compact />
                     <button type="button" className="admin-control admin-refresh-control" onClick={() => refreshRemote()} title={language === "es" ? "Actualizar datos" : "Refresh data"}>↻</button>
                     <span className="admin-user">{user?.email}</span>
-                    <button type="button" className="admin-logout" onClick={async () => { await logout(); window.location.href = (window.__ECOFUSION_ADMIN_STANDALONE__ === true || window.__FRANKEY_ADMIN_STANDALONE__ === true) ? "/" : (window.__ECOFUSION_ADMIN_BASE__ || "/admin/login"); }}>{t.common.signOut}</button>
+                    <button type="button" className="admin-logout" onClick={async () => { try { sessionStorage.removeItem("frankey-admin-device-push:session:" + String(user?.id || "admin")); } catch { /* Optional storage. */ } await logout(); window.location.href = (window.__ECOFUSION_ADMIN_STANDALONE__ === true || window.__FRANKEY_ADMIN_STANDALONE__ === true) ? "/" : (window.__ECOFUSION_ADMIN_BASE__ || "/admin/login"); }}>{t.common.signOut}</button>
                     <a href={PUBLIC_SITE_URL}>{t.common.viewSite}</a>
                 </div>
             </header>
@@ -384,17 +463,28 @@ function Admin() {
                 </div>}
                 {!serverReady && <div className="admin-module-warning" role="status">{language === "es" ? "Conectando con los datos del negocio…" : "Connecting to business data…"}</div>}
                 {active === "overview" && <Overview t={t} remote={remote} remoteErrors={remoteErrors} onModule={setActive} language={language} now={currentTime} />}
-                {active === "vehicles" && <CRUDTable t={t} title={titles.vehicles} rows={collections.vehicles} type="vehicles" onAdd={() => openEditor("vehicles")} onEdit={(row) => openEditor("vehicles", row)} onDelete={(id) => remove("vehicles", id)} allowEdit allowDelete />}
+                {active === "vehicles" && <section className="admin-vehicles-module">
+                    <section className="admin-panel admin-vehicle-previews">
+                        <div className="admin-panel__header"><div><span className="admin-kicker">{language === "es" ? "VISTA PREVIA DE TARJETAS" : "CARD PREVIEW"}</span><h2>{language === "es" ? "Comprobación de características" : "Feature layout preview"}</h2><p>{language === "es" ? "Ejemplos visuales de 7 y 5 características. No son vehículos publicados ni se guardan en el catálogo." : "Visual examples with 7 and 5 features. These are not published vehicles and are not saved to the catalogue."}</p></div></div>
+                        <div className="admin-vehicle-preview-grid">
+                            <VehicleCard preview compact vehicle={{...seedVehicles[2], id:"PREVIEW-SEVEN", slug:"preview-seven-features", name:"Toyota Corolla · 7 características", description:language === "es" ? "Ejemplo de ficha con siete características." : "Example vehicle with seven features.", year:2025, color:"Blanco", airConditioning:true, fuel:"Hybrid", features:["Apple CarPlay","Cámara de reversa"]}} />
+                            <VehicleCard preview compact vehicle={{...seedVehicles[0], id:"PREVIEW-FIVE", slug:"preview-five-features", name:"Toyota Prius · 5 características", description:language === "es" ? "Ejemplo de ficha con cinco características." : "Example vehicle with five features.", year:2024, color:"Plata", airConditioning:true, fuel:"Hybrid", features:[]}} />
+                        </div>
+                    </section>
+                    <CRUDTable t={t} title={titles.vehicles} rows={collections.vehicles} type="vehicles" onAdd={() => openEditor("vehicles")} onEdit={(row) => openEditor("vehicles", row)} onDelete={(id) => remove("vehicles", id)} allowEdit allowDelete />
+                </section>}
                 {active === "reservations" && <CRUDTable t={t} title={titles.reservations} rows={collections.reservations} type="reservations" onEdit={(row) => openEditor("reservations", row)} allowEdit allowDelete={false} />}
                 {active === "payments" && <PaymentsManager t={t} rows={collections.payments} language={language} />}
-                {active === "notifications" && <><DevicePushPrompt language={language} /><NotificationInbox language={language} /></>}
+                {active === "notifications" && <NotificationInbox language={language} />}
+                {active === "security" && <AdminSecuritySettings language={language} flash={flash} />}
 
                 {active === "reviews" && <section className="admin-panel"><div className="admin-panel__header"><div><span className="admin-kicker">{language === "es" ? "OPINIONES DE CLIENTES" : "CUSTOMER REVIEWS"}</span><h2>{language === "es" ? "Revisión antes de publicar" : "Moderate before publishing"}</h2><p>{language === "es" ? "Las valoraciones pendientes no aparecen en la web hasta que las publiques." : "Pending reviews stay private until you publish them."}</p></div></div><CRUDTable t={t} title={titles.reviews} rows={collections.reviews} type="reviews" onEdit={(row) => openEditor("reviews", row)} allowEdit allowDelete={false}/></section>}
                 {active === "support" && <section><p className="admin-notice">{language === "es" ? "Los mensajes enviados desde Contacto aparecen aquí para seguimiento. Actualiza su estado cuando los atiendas." : "Messages sent from Contact appear here for follow-up. Update the status as you handle them."}</p><CRUDTable t={t} title={titles.support} rows={collections.support} type="support" onEdit={(row) => openEditor("support", row)} allowEdit allowDelete={false}/></section>}
                 {active === "maintenance" && <section><p className="admin-notice">{language === "es" ? "Programa un periodo en el que un vehículo no estará disponible. El sistema evita solaparlo con reservas activas." : "Schedule a period when a vehicle is unavailable. The system prevents overlap with active reservations."}</p><CRUDTable t={t} title={titles.maintenance} rows={collections.maintenance} type="maintenance" onAdd={() => openEditor("maintenance")} onEdit={(row) => openEditor("maintenance", row)} allowEdit allowDelete={false}/></section>}
                 {active === "content" && <ContentManager t={t} app={app} flash={flash} language={language}/>}
                 {toast && <div className="admin-toast" role="status">{toast}</div>}
-                {editor && <Editor t={t} type={editor.type} row={editor.row} vehicles={remote.vehicles} language={language} onCancel={() => setEditor(null)} onSave={save}/>}
+                {editor?.type === "vehicles" && <AdminVehicleEditor row={editor.row} language={language} onCancel={() => setEditor(null)} onSave={save} />}
+                {editor && editor.type !== "vehicles" && <Editor t={t} type={editor.type} row={editor.row} vehicles={remote.vehicles} language={language} onCancel={() => setEditor(null)} onSave={save}/>}
             </div>
         </main>
     </div>;
