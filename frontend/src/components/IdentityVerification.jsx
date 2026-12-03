@@ -8,7 +8,6 @@ export default function IdentityVerification() {
   const [status, setStatus] = useState("not_started");
   const [canStart, setCanStart] = useState(false);
   const [approvalSyncConfigured, setApprovalSyncConfigured] = useState(false);
-  const [missingConfiguration, setMissingConfiguration] = useState([]);
   const [identityUrl, setIdentityUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -20,7 +19,6 @@ export default function IdentityVerification() {
       setStatus(data.status || "not_started");
       setCanStart(Boolean(data.canStart ?? data.configured));
       setApprovalSyncConfigured(Boolean(data.approvalSyncConfigured ?? data.webhookConfigured ?? data.configured));
-      setMissingConfiguration(Array.isArray(data.missingConfiguration) ? data.missingConfiguration : []);
     } catch (err) {
       setError(err.message || "No se pudo consultar la verificación de identidad.");
     }
@@ -91,24 +89,24 @@ export default function IdentityVerification() {
     {!canStart && !verified && (
       <p className="identity-setup-message" role="status">
         {es
-          ? `Persona aún no está conectado. Configuración pendiente: ${missingConfiguration.length ? missingConfiguration.join(", ") : "credenciales y plantilla del proveedor"}. No adjuntes documentos en esta página.`
-          : `Persona is not connected yet. Missing configuration: ${missingConfiguration.length ? missingConfiguration.join(", ") : "provider credentials and template"}. Do not attach documents here.`}
+          ? "La verificación privada todavía no está disponible. No cargues documentos en esta página; el equipo habilitará el proceso seguro antes de aceptar solicitudes."
+          : "Private identity verification is not available yet. Do not upload documents on this page; the team must enable the secure provider flow before accepting requests."}
       </p>
     )}
 
     {canStart && !approvalSyncConfigured && !verified && (
       <p className="identity-setup-message identity-setup-message--warning" role="status">
         {es
-          ? "La captura segura puede iniciarse, pero falta configurar PERSONA_WEBHOOK_SECRET y su webhook. La aprobación no se reflejará hasta recibir el resultado firmado."
-          : "Secure capture can start, but PERSONA_WEBHOOK_SECRET and its webhook must be configured. Approval will not appear until the signed result arrives."}
+          ? "El proceso privado puede abrirse, pero la recepción segura del resultado aún no está lista. Tu identidad no se aprobará hasta validar la respuesta oficial del proveedor."
+          : "The private flow can open, but secure result delivery is not ready yet. Your identity will not be approved until the provider's signed result is validated."}
       </p>
     )}
 
     {error && <p className="auth-error" role="alert">{error}</p>}
     {message && <p className="auth-success" role="status">{message}</p>}
 
-    <button type="button" className="button button--primary" onClick={start} disabled={busy || verified}>
-      {verified ? t.identity.verified : busy ? t.identity.starting : status === "pending" || status === "review" ? t.identity.resume : t.identity.start}
+    <button type="button" className="button button--primary" onClick={start} disabled={busy || verified || !canStart}>
+      {verified ? t.identity.verified : busy ? t.identity.starting : !canStart ? (es ? "Verificación no disponible" : "Verification unavailable") : status === "pending" || status === "review" ? t.identity.resume : t.identity.start}
     </button>
 
     {identityUrl && <a className="text-link identity-reopen-link" href={identityUrl} target="_blank" rel="noreferrer">{es ? "Abrir verificación" : "Open verification"}</a>}
