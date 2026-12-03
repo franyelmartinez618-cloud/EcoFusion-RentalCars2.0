@@ -17,7 +17,7 @@ function FeatureIcon({ kind }) {
     return <svg className="vehicle-card__feature-icon" viewBox="0 0 24 24" aria-hidden="true" {...common}>{paths[kind] || paths.seats}</svg>;
 }
 
-function VehicleCard({ vehicle, compact = false }) {
+function VehicleCard({ vehicle, compact = false, preview = false }) {
     const { translations: t, language } = useApp();
     const { showToast } = useToast();
     const [flipped, setFlipped] = useState(false);
@@ -121,7 +121,7 @@ function VehicleCard({ vehicle, compact = false }) {
                             <strong>{formatPrice()}</strong>
                             {hasPrice ? <small>{t.featured?.perDay || (es ? "/ día" : "/ day")}</small> : null}
                         </div>
-                        <Link to={`/book?vehicleId=${encodeURIComponent(vehicle.id)}&slug=${encodeURIComponent(slug)}`} className="vehicle-card__book">{es ? "Reservar ahora" : "Book now"} <span aria-hidden="true">→</span></Link>
+                        {preview ? <button type="button" className="vehicle-card__book" disabled>{es ? "Vista previa" : "Preview"}</button> : <Link to={`/book?vehicleId=${encodeURIComponent(vehicle.id)}&slug=${encodeURIComponent(slug)}`} className="vehicle-card__book">{es ? "Reservar ahora" : "Book now"} <span aria-hidden="true">→</span></Link>}
                     </div>
                     <button type="button" className="vehicle-card__details-toggle" onClick={() => setFlipped(true)} aria-expanded={flipped} aria-label={es ? `Girar tarjeta y ver detalles de ${title}` : `Flip card to view ${title} details`}>
                         {es ? "Ver detalles" : "View details"} <span aria-hidden="true">⌄</span>
@@ -149,7 +149,7 @@ function VehicleCard({ vehicle, compact = false }) {
                             <strong>{formatPrice()}</strong>
                             {hasPrice ? <small>{t.featured?.perDay || (es ? "/ día" : "/ day")}</small> : null}
                         </div>
-                        <Link to={`/book?vehicleId=${encodeURIComponent(vehicle.id)}&slug=${encodeURIComponent(slug)}`} className="vehicle-card__book">{es ? "Reservar ahora" : "Book now"} <span aria-hidden="true">→</span></Link>
+                        {preview ? <button type="button" className="vehicle-card__book" disabled>{es ? "Vista previa" : "Preview"}</button> : <Link to={`/book?vehicleId=${encodeURIComponent(vehicle.id)}&slug=${encodeURIComponent(slug)}`} className="vehicle-card__book">{es ? "Reservar ahora" : "Book now"} <span aria-hidden="true">→</span></Link>}
                     </div>
                     <div className="vehicle-card__back-actions">
                         <button type="button" className="vehicle-card__details-toggle" onClick={() => setFlipped(false)} aria-expanded={flipped}>{es ? "Volver" : "Back"} <span aria-hidden="true">↶</span></button>
