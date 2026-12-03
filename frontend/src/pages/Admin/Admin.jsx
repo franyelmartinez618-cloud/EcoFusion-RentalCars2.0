@@ -138,7 +138,7 @@ function ContentManager({ t, app, flash, language }) {
     return <section className="admin-panel admin-content-panel">
         <div className="admin-panel__header">
             <div>
-                <span className="admin-kicker">{t.admin.visualKicker}</span>
+                <span className="admin-kicker">{es ? "CONTENIDO DEL SITIO" : "WEBSITE CONTENT"}</span>
                 <h2>{es ? "Textos y contenido visual" : "Website text and media"}</h2>
                 <p>{es ? "Edita el texto que aparece en Inicio, Nosotros y Contacto. Los vehículos y las ofertas se administran en sus propios módulos." : "Edit the copy shown on Home, About and Contact. Vehicles and offers are managed in their own modules."}</p>
             </div>
