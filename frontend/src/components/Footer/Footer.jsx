@@ -5,13 +5,6 @@ import "./Footer.css";
 function Footer() {
     const { translations: t, language } = useApp();
     const es = language === "es";
-    const mainMessage = encodeURIComponent(es
-        ? "Hola, necesito ayuda con Frankey RentalsCars."
-        : "Hello, I need help with Frankey RentalsCars.");
-    const alternateMessage = encodeURIComponent(es
-        ? "Hola, estoy contactando a Frankey RentalsCars por la línea alternativa."
-        : "Hello, I am contacting Frankey RentalsCars through the alternate line.");
-
     return (
         <footer className="footer">
             <div className="container footer__main">
