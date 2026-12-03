@@ -121,12 +121,30 @@ function Booking() {
             if (!check?.available) {
                 throw new Error(language === "es" ? "Este vehículo no está disponible para esas fechas. Elige otras fechas o un vehículo diferente." : "This vehicle is not available for those dates. Choose other dates or another vehicle.");
             }
+            const needsCatalogRefresh = (!pickupUsesGoogle && !Number.isSafeInteger(Number(pickupLocationId)))
+                || (!returnUsesGoogle && !Number.isSafeInteger(Number(returnLocationId)));
+            const latestLocations = needsCatalogRefresh ? await apiClient.locations() : activeLocations;
+            const resolveCatalogId = (value, selected) => {
+                if (value.startsWith("google:")) return null;
+                if (Number.isSafeInteger(Number(value))) return Number(value);
+                const code = selected?.code || value.replace(/^LOC-/, "");
+                const match = latestLocations.find((item) => item.code === code);
+                if (!match || !Number.isSafeInteger(Number(match.id))) {
+                    throw new Error(language === "es"
+                        ? "No pudimos actualizar esa sede de California. Comprueba tu conexión y vuelve a seleccionarla."
+                        : "We could not refresh that California location. Check your connection and select it again.");
+                }
+                return Number(match.id);
+            };
+            const resolvedPickupId = resolveCatalogId(pickupLocationId, pickupLocation);
+            const resolvedReturnId = resolveCatalogId(returnLocationId, returnLocation);
+
             const created = await apiClient.createReservation({
                 vehicle_id: Number(vehicle.id),
                 pickup_at: pickupAt,
                 return_at: returnAt,
-                pickup_location_id: pickupUsesGoogle ? null : Number(pickupLocationId),
-                return_location_id: returnUsesGoogle ? null : Number(returnLocationId),
+                pickup_location_id: pickupUsesGoogle ? null : resolvedPickupId,
+                return_location_id: returnUsesGoogle ? null : resolvedReturnId,
                 pickup_place_id: pickupUsesGoogle ? (pickupLocation?.placeId || pickupLocationId.slice(7)) : null,
                 return_place_id: returnUsesGoogle ? (returnLocation?.placeId || returnLocationId.slice(7)) : null,
                 currency: "USD",
