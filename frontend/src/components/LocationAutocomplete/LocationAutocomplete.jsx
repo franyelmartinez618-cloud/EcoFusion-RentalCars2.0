@@ -72,7 +72,7 @@ export default function LocationAutocomplete({
                 location.name, location.city, location.address, location.region,
                 location.code, location.category, location.keywords,
             ].join(" ")).includes(needle)
-        ).slice(0, 30);
+        ).slice(0, 90);
     }, [locations, query]);
 
     const visibleRemote = query.trim().length >= 3 && localMatches.length === 0 ? remote : [];
