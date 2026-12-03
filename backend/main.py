@@ -1384,10 +1384,6 @@ def ensure_california_service_areas():
         for row in session.query(Location).filter_by(state_region="California", country_code="US").all():
             if row.code not in catalogue_codes and not row.category:
                 row.category = "service_area"
-        session.query(Vehicle).filter(func.lower(Vehicle.location) == "malambo").update(
-            {Vehicle.location: "California, USA"},
-            synchronize_session=False,
-        )
         session.commit()
 
 
