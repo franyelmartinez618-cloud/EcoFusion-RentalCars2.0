@@ -94,6 +94,7 @@ function VehicleCard({ vehicle, compact = false, preview = false }) {
                             src={image}
                             alt={translated.name || title}
                             loading="lazy"
+                            decoding="async"
                             onError={(event) => {
                                 const element = event.currentTarget;
                                 if (element.dataset.fallbackApplied !== "true") {
