@@ -5,7 +5,6 @@ import VehicleCard from "../../components/VehicleCard/VehicleCard";
 import { useApp } from "../../context/AppContext";
 import { useAppData } from "../../context/AppDataContext";
 import { Link } from "../../utils/router";
-import { getVehicleImage } from "../../utils/vehicleImage";
 import "./Home.css";
 
 function Home() {
@@ -39,8 +38,18 @@ function Home() {
                         </div>
                         <div className="home-hero__visual" aria-label={language === "es" ? "Vehículo destacado Frankey" : "Featured Frankey vehicle"}>
                             <div className="home-hero__visual-glow" />
-                            {featured[0] ? <img className="home-hero__image home-hero__car-motion" src={getVehicleImage(featured[0])} alt={featured[0].name || "Toyota"} fetchPriority="high" /> : <div className="home-hero__visual-placeholder" aria-hidden="true">FRANKEY</div>}
-                            <div className="home-hero__visual-label"><span>{language === "es" ? "FLOTA DESTACADA" : "FEATURED FLEET"}</span><strong>{featured[0]?.name || "Toyota"}</strong><small>{language === "es" ? "Confort para cada kilómetro" : "Comfort for every mile"}</small></div>
+                            {content.heroImageUrl ? (
+                                content.heroMediaType === "video"
+                                    ? <video className="home-hero__image home-hero__media-video" src={content.heroImageUrl} controls muted playsInline preload="metadata" aria-label={language === "es" ? "Vídeo principal de Frankey RentalsCars" : "Frankey RentalsCars homepage video"} />
+                                    : <img className="home-hero__image home-hero__media-image" src={content.heroImageUrl} alt={copy.heroTitle || t.hero.title} fetchPriority="high" />
+                            ) : (
+                                <div className="home-hero__media-placeholder">
+                                    <span>FRANKEY RENTALSCARS</span>
+                                    <strong>{language === "es" ? "Tu espacio visual principal" : "Your main media space"}</strong>
+                                    <small>{language === "es" ? "Configura una imagen o vídeo desde Panel administrativo → Visuales." : "Link an image or video in Admin panel → Visuals."}</small>
+                                </div>
+                            )}
+                            {content.heroImageUrl && <div className="home-hero__visual-label"><span>{language === "es" ? "CONTENIDO DESTACADO" : "FEATURED MEDIA"}</span><strong>{copy.heroTitle || t.hero.title}</strong><small>{language === "es" ? "Frankey RentalsCars" : "Frankey RentalsCars"}</small></div>}
                             <div className="home-hero__road-line" aria-hidden="true"><i /></div>
                         </div>
                     </div>

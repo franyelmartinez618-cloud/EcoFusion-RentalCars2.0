@@ -63,13 +63,17 @@ function BookingSearch() {
         </div>
 
         <form className="booking-search__form" onSubmit={submit}>
-            <LocationAutocomplete id="pickup-location" label={t.booking.pickupLocation} locations={locationOptions} value={pickupLocation} onChange={setPickupLocation} onResolved={onResolvedLocation} language={language} placeholder={language === "es" ? "Busca una ciudad o dirección en California" : "Search a California city or address"} emptyMessage={language === "es" ? "No encontramos ese lugar en California" : "No California location matched"} />
-            <LocationAutocomplete id="return-location" label={t.booking.returnLocation} locations={locationOptions} value={sameLocation ? pickupLocation : returnLocation} onChange={setReturnLocation} onResolved={onResolvedLocation} disabled={sameLocation} language={language} placeholder={language === "es" ? "Busca una ciudad o dirección en California" : "Search a California city or address"} emptyMessage={language === "es" ? "No encontramos ese lugar en California" : "No California location matched"} />
-            <label className="booking-field"><span>{t.booking.pickupDate}</span><input type="date" min={today} value={pickupDate} onChange={(e)=>{setPickupDate(e.target.value);if(returnDate && e.target.value > returnDate)setReturnDate("");}} required /></label>
-            <label className="booking-field"><span>{t.booking.returnDate}</span><input type="date" min={pickupDate || today} value={returnDate} onChange={(e)=>setReturnDate(e.target.value)} required /></label>
-            <label className="booking-field"><span>{language === "es" ? "Hora de recogida" : "Pickup time"}</span><input type="time" value={pickupTime} onChange={(e)=>setPickupTime(e.target.value)} required /></label>
-            <label className="booking-field"><span>{language === "es" ? "Hora de devolución" : "Return time"}</span><input type="time" value={returnTime} onChange={(e)=>setReturnTime(e.target.value)} required /></label>
-            <button className="booking-search__button" type="submit">{t.booking.search}<span>→</span></button>
+            <div className="booking-search__locations">
+                <LocationAutocomplete id="pickup-location" label={t.booking.pickupLocation} locations={locationOptions} value={pickupLocation} onChange={setPickupLocation} onResolved={onResolvedLocation} language={language} placeholder={language === "es" ? "Busca ciudad, aeropuerto o condado" : "Search city, airport or county"} emptyMessage={language === "es" ? "No encontramos ese lugar en California" : "No California location matched"} />
+                <LocationAutocomplete id="return-location" label={t.booking.returnLocation} locations={locationOptions} value={sameLocation ? pickupLocation : returnLocation} onChange={setReturnLocation} onResolved={onResolvedLocation} disabled={sameLocation} language={language} placeholder={language === "es" ? "Busca ciudad, aeropuerto o condado" : "Search city, airport or county"} emptyMessage={language === "es" ? "No encontramos ese lugar en California" : "No California location matched"} />
+            </div>
+            <div className="booking-search__schedule">
+                <label className="booking-field"><span>{t.booking.pickupDate}</span><input type="date" min={today} value={pickupDate} onChange={(e)=>{setPickupDate(e.target.value);if(returnDate && e.target.value > returnDate)setReturnDate("");}} required /></label>
+                <label className="booking-field"><span>{t.booking.returnDate}</span><input type="date" min={pickupDate || today} value={returnDate} onChange={(e)=>setReturnDate(e.target.value)} required /></label>
+                <label className="booking-field"><span>{language === "es" ? "Hora de recogida" : "Pickup time"}</span><input type="time" value={pickupTime} onChange={(e)=>setPickupTime(e.target.value)} required /></label>
+                <label className="booking-field"><span>{language === "es" ? "Hora de devolución" : "Return time"}</span><input type="time" value={returnTime} onChange={(e)=>setReturnTime(e.target.value)} required /></label>
+                <button className="booking-search__button" type="submit">{t.booking.search}<span>→</span></button>
+            </div>
         </form>
 
         <div className="booking-search__meta">

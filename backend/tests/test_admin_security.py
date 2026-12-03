@@ -7,6 +7,8 @@ from main import (
     AdminRecoveryPayload,
     AdminRecoveryEmailStartPayload,
     AdminRecoveryEmailCompletePayload,
+    AdminRecoveryEmailBindStartPayload,
+    AdminRecoveryEmailBindCompletePayload,
     admin_recovery_email_code_hash,
     ContactInquiryCreate,
     ContactInquiryStatusPatch,
@@ -73,11 +75,22 @@ class AdminCredentialSecurityTests(unittest.TestCase):
         self.assertNotEqual(first, other_salt)
         self.assertNotEqual(first, wrong_code)
 
-    def test_admin_email_recovery_payloads_require_an_email_and_six_digit_code(self):
-        valid = AdminRecoveryEmailStartPayload(username="operator", recovery_code="R" * 40, email="admin@example.com")
-        self.assertEqual(valid.email, "admin@example.com")
+    def test_public_recovery_payload_has_no_email_binding_field(self):
+        valid = AdminRecoveryEmailStartPayload(username="operator", recovery_code="R" * 40)
+        self.assertEqual(valid.username, "operator")
+        self.assertFalse(hasattr(valid, "email"))
         with self.assertRaises(ValidationError):
-            AdminRecoveryEmailStartPayload(username="operator", recovery_code="short", email="not-an-email")
+            AdminRecoveryEmailStartPayload(username="operator", recovery_code="short")
+
+    def test_authenticated_email_binding_payloads_validate_email_and_otp(self):
+        self.assertEqual(AdminRecoveryEmailBindStartPayload(email="admin@example.com").email, "admin@example.com")
+        with self.assertRaises(ValidationError):
+            AdminRecoveryEmailBindStartPayload(email="not-an-email")
+        with self.assertRaises(ValidationError):
+            AdminRecoveryEmailBindCompletePayload(code="123")
+        self.assertEqual(AdminRecoveryEmailBindCompletePayload(code="123456").code, "123456")
+
+    def test_admin_email_recovery_complete_requires_six_digit_code_and_long_password(self):
         with self.assertRaises(ValidationError):
             AdminRecoveryEmailCompletePayload(username="operator", code="123", new_password="This-is-a-strong-password!")
         with self.assertRaises(ValidationError):

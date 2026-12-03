@@ -49,6 +49,7 @@ jobs:
           npx eslint
           src/App.jsx
           src/context/AuthContext.jsx
+          src/context/AppDataContext.jsx
           src/pages/SignIn/SignIn.jsx
           src/pages/Auth/AccountSetup.jsx
           src/components/VehicleCard/VehicleCard.jsx
@@ -65,6 +66,9 @@ jobs:
           src/components/DevicePushPrompt/DevicePushPrompt.jsx
           src/components/NotificationInbox/NotificationInbox.jsx
           src/components/LocationAutocomplete/LocationAutocomplete.jsx
+          src/components/AdminNotificationConsent/AdminNotificationConsent.jsx
+          src/components/AdminSecuritySettings/AdminSecuritySettings.jsx
+          src/components/AdminVehicleEditor/AdminVehicleEditor.jsx
           src/components/NotificationBell/NotificationBell.jsx
           src/pages/About/About.jsx
           src/pages/Contact/Contact.jsx

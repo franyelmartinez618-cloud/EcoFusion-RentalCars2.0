@@ -10,6 +10,7 @@ import time
 import uuid
 import threading
 import re
+import unicodedata
 from pathlib import Path
 from urllib.parse import quote, urlparse
 from datetime import datetime, timezone, timedelta
@@ -597,6 +598,8 @@ class Location(Base):
     state_region: Mapped[str] = mapped_column(String(100), default="")
     country_code: Mapped[str] = mapped_column(String(2), default="US")
     address: Mapped[str] = mapped_column(String(250), default="")
+    category: Mapped[str] = mapped_column(String(40), default="service_area", index=True)
+    keywords: Mapped[str] = mapped_column(Text, default="")
     phone: Mapped[str] = mapped_column(String(40), default="")
     timezone: Mapped[str] = mapped_column(String(64), default="America/Los_Angeles")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -1218,27 +1221,90 @@ def ensure_reservation_location_columns(target_engine=None):
             ))
 
 
+def ensure_location_search_columns(target_engine=None):
+    """Add local catalogue metadata without replacing existing location records."""
+    target_engine = target_engine or engine
+    columns = {column["name"] for column in inspect(target_engine).get_columns("locations")}
+    with target_engine.begin() as connection:
+        if "category" not in columns:
+            connection.execute(text("ALTER TABLE locations ADD COLUMN category VARCHAR(40) NOT NULL DEFAULT 'service_area'"))
+        if "keywords" not in columns:
+            connection.execute(text("ALTER TABLE locations ADD COLUMN keywords TEXT NULL"))
+        connection.execute(text(
+            "UPDATE locations SET category = 'county' WHERE code LIKE 'CA-COUNTY-%' AND (category IS NULL OR category = '' OR category = 'service_area')"
+        ))
+        connection.execute(text("UPDATE locations SET keywords = COALESCE(keywords, '') WHERE keywords IS NULL"))
+
+
 ensure_contact_verification_columns()
 ensure_reservation_location_columns()
+ensure_location_search_columns()
 
 
 def ensure_california_service_areas():
-    """Create bookable California city and county service areas once."""
-    service_areas = [
-        ("CA-LA", "Los Angeles service area", "Los Angeles"),
-        ("CA-OC", "Orange County service area", "Irvine"),
-        ("CA-SD", "San Diego service area", "San Diego"),
-        ("CA-SF", "San Francisco service area", "San Francisco"),
-        ("CA-SJ", "San Jose service area", "San Jose"),
-        ("CA-SAC", "Sacramento service area", "Sacramento"),
-        ("CA-LB", "Long Beach service area", "Long Beach"),
-        ("CA-ANA", "Anaheim service area", "Anaheim"),
-        ("CA-SB", "Santa Barbara service area", "Santa Barbara"),
-        ("CA-PS", "Palm Springs service area", "Palm Springs"),
+    """Seed airports, city hubs and all 58 counties as searchable California locations."""
+    locations = []
+
+    airports = [
+        ("LAX", "Los Angeles International Airport (LAX)", "Los Angeles", "Terminals 1–8 / Tom Bradley International", "los angeles lax airport terminal tom bradley"),
+        ("SFO", "San Francisco International Airport (SFO)", "San Francisco", "Terminals 1, 2, 3 and International", "san francisco sfo airport terminal bay area"),
+        ("SAN", "San Diego International Airport (SAN)", "San Diego", "Terminals 1 and 2", "san diego san airport terminal"),
+        ("SJC", "San José Mineta International Airport (SJC)", "San Jose", "Terminals A and B / Silicon Valley", "san jose sjc airport terminal silicon valley"),
+        ("OAK", "Oakland International Airport (OAK)", "Oakland", "Terminals 1 and 2 / East Bay", "oakland oak airport terminal east bay"),
+        ("SNA", "John Wayne Airport — Orange County (SNA)", "Santa Ana", "Terminals A, B and C", "john wayne orange county santa ana sna airport terminal"),
+        ("SMF", "Sacramento International Airport (SMF)", "Sacramento", "Terminals A and B", "sacramento smf airport terminal"),
+        ("BUR", "Hollywood Burbank Airport (BUR)", "Burbank", "Terminals A and B / Los Angeles area", "hollywood burbank bur airport terminal"),
+        ("ONT", "Ontario International Airport (ONT)", "Ontario", "Terminals 2 and 4 / Inland Empire", "ontario ont airport terminal inland empire"),
+        ("LGB", "Long Beach Airport (LGB)", "Long Beach", "Main terminal", "long beach lgb airport terminal"),
+        ("PSP", "Palm Springs International Airport (PSP)", "Palm Springs", "Main terminal / Coachella Valley", "palm springs psp airport terminal coachella"),
+        ("FAT", "Fresno Yosemite International Airport (FAT)", "Fresno", "Main terminal / Central Valley", "fresno yosemite fat airport terminal"),
+        ("SBA", "Santa Barbara Airport (SBA)", "Santa Barbara", "Main terminal", "santa barbara sba airport terminal"),
+        ("MRY", "Monterey Regional Airport (MRY)", "Monterey", "Main terminal", "monterey mry airport terminal"),
+        ("STS", "Charles M. Schulz Sonoma County Airport (STS)", "Santa Rosa", "Sonoma County", "sonoma santa rosa sts airport terminal"),
+        ("BFL", "Meadows Field Airport (BFL)", "Bakersfield", "Kern County", "bakersfield bfl airport kern"),
+        ("SBP", "San Luis Obispo County Regional Airport (SBP)", "San Luis Obispo", "Central Coast", "san luis obispo sbp airport terminal"),
+        ("RDD", "Redding Regional Airport (RDD)", "Redding", "Northern California", "redding rdd airport north california"),
+        ("ACV", "California Redwood Coast–Humboldt County Airport (ACV)", "Arcata", "Arcata / Eureka", "arcata eureka acv airport humboldt"),
     ]
-    # Cover every California county as well as the initial city service areas.
-    # Each county option represents a service area; the exact pickup point is
-    # confirmed after booking, matching the current public booking flow.
+    for code, name, city, description, keywords in airports:
+        locations.append({
+            "code": f"CA-AIRPORT-{code}", "name": name, "city": city,
+            "category": "airport",
+            "keywords": f"{keywords} {code} aeropuerto airport terminal",
+            "address": description,
+        })
+
+    city_hubs = [
+        ("LA", "Los Angeles — Downtown / Union Station", "Los Angeles", "Downtown / Union Station", "los angeles downtown union station terminal ciudad"),
+        ("SMO", "Santa Monica / Venice Beach", "Santa Monica", "West Los Angeles coast", "santa monica venice beach sector"),
+        ("BH", "Beverly Hills / West Hollywood", "Beverly Hills", "Los Angeles area", "beverly hills west hollywood los angeles sector"),
+        ("PAS", "Pasadena / Glendale", "Pasadena", "San Gabriel Valley", "pasadena glendale san gabriel"),
+        ("ANA", "Anaheim / Disneyland Resort", "Anaheim", "Orange County", "anaheim disneyland resort orange county"),
+        ("IRV", "Irvine / Newport Beach / Costa Mesa", "Irvine", "Orange County", "irvine newport beach costa mesa orange county"),
+        ("SF", "San Francisco — Union Square / Fisherman's Wharf", "San Francisco", "Downtown / ferry terminal", "san francisco union square fishermans wharf ferry terminal"),
+        ("SV", "Palo Alto / Mountain View / Cupertino", "Palo Alto", "Silicon Valley", "palo alto mountain view cupertino silicon valley"),
+        ("SD", "San Diego — Downtown / Gaslamp / Harbor", "San Diego", "Downtown / cruise terminal", "san diego downtown gaslamp harbor port terminal"),
+        ("LJ", "La Jolla / Del Mar", "La Jolla", "North San Diego County", "la jolla del mar north county"),
+        ("CLD", "Carlsbad / Oceanside", "Carlsbad", "North County San Diego", "carlsbad oceanside north san diego"),
+        ("SAC", "Sacramento — Downtown / Capitol", "Sacramento", "State capital", "sacramento downtown capitol city terminal"),
+        ("NAP", "Napa / Sonoma / Santa Rosa", "Napa", "Wine Country", "napa sonoma santa rosa wine country"),
+        ("TVL", "South Lake Tahoe / Truckee", "South Lake Tahoe", "Sierra Nevada", "south lake tahoe truckee sierra"),
+        ("SCZ", "Santa Cruz / Capitola", "Santa Cruz", "North Monterey Bay", "santa cruz capitola"),
+        ("CRM", "Carmel-by-the-Sea / Big Sur", "Carmel", "Central Coast", "carmel by the sea big sur"),
+        ("MAL", "Malibu / Calabasas", "Malibu", "North Los Angeles coast", "malibu calabasas los angeles"),
+        ("RIV", "Riverside / San Bernardino", "Riverside", "Inland Empire", "riverside san bernardino inland empire"),
+        ("TEM", "Temecula / Murrieta", "Temecula", "Temecula Valley", "temecula murrieta valley"),
+        ("SCK", "Stockton / Modesto", "Stockton", "Central Valley", "stockton modesto central valley"),
+        ("YOS", "Visalia / Merced / Mariposa", "Visalia", "Access to Yosemite and Sequoia", "visalia merced mariposa yosemite sequoia"),
+    ]
+    for code, name, city, description, keywords in city_hubs:
+        locations.append({
+            "code": f"CA-CITY-{code}", "name": name, "city": city,
+            "category": "city",
+            "keywords": f"{keywords} ciudad city sector terminal",
+            "address": description,
+        })
+
     california_counties = [
         "Alameda", "Alpine", "Amador", "Butte", "Calaveras", "Colusa",
         "Contra Costa", "Del Norte", "El Dorado", "Fresno", "Glenn",
@@ -1254,23 +1320,73 @@ def ensure_california_service_areas():
     for county in california_counties:
         slug = "-".join(county.upper().split())
         label = f"{county} County"
-        service_areas.append((f"CA-COUNTY-{slug}", f"{label} service area", label))
+        locations.append({
+            "code": f"CA-COUNTY-{slug}", "name": label, "city": label,
+            "category": "county",
+            "keywords": f"{county} county condado counties area de servicio",
+            "address": "California, United States",
+        })
+
+    # Preserve earlier service-area codes to avoid breaking existing reservations.
+    legacy_areas = [
+        ("CA-LA", "Los Angeles service area", "Los Angeles"),
+        ("CA-OC", "Orange County service area", "Irvine"),
+        ("CA-SD", "San Diego service area", "San Diego"),
+        ("CA-SF", "San Francisco service area", "San Francisco"),
+        ("CA-SJ", "San Jose service area", "San Jose"),
+        ("CA-SAC", "Sacramento service area", "Sacramento"),
+        ("CA-LB", "Long Beach service area", "Long Beach"),
+        ("CA-ANA", "Anaheim service area", "Anaheim"),
+        ("CA-SB", "Santa Barbara service area", "Santa Barbara"),
+        ("CA-PS", "Palm Springs service area", "Palm Springs"),
+    ]
+    for code, name, city in legacy_areas:
+        locations.append({
+            "code": code, "name": name, "city": city,
+            "category": "service_area",
+            "keywords": f"{city} california location service area",
+            "address": "",
+        })
+
     with SessionLocal() as session:
-        existing = {row.code for row in session.query(Location.code).all()}
-        for code, name, city in service_areas:
-            if code not in existing:
+        catalogue_codes = {item["code"] for item in locations}
+        existing = {
+            row.code: row
+            for row in session.query(Location).filter(Location.code.in_(catalogue_codes)).all()
+        }
+        for item in locations:
+            row = existing.get(item["code"])
+            if row is None:
                 session.add(Location(
-                    code=code,
-                    name=name,
-                    city=city,
+                    code=item["code"],
+                    name=item["name"][:120],
+                    city=item["city"][:100],
+                    category=item["category"],
+                    keywords=item["keywords"][:1000],
                     state_region="California",
                     country_code="US",
-                    address="",
+                    address=item["address"][:250],
                     timezone="America/Los_Angeles",
                     active=True,
                 ))
-        session.query(Vehicle).filter(func.lower(Vehicle.location) == "malambo").update({Vehicle.location: "California, USA"}, synchronize_session=False)
+            else:
+                # These reserved catalogue codes have canonical names and search
+                # aliases; refreshing them never changes customer reservation IDs.
+                row.name = item["name"][:120]
+                row.city = item["city"][:100]
+                row.category = item["category"]
+                row.keywords = item["keywords"][:1000]
+                row.state_region = "California"
+                row.country_code = "US"
+                row.address = item["address"][:250]
+                row.timezone = "America/Los_Angeles"
+
+        for row in session.query(Location).filter_by(state_region="California", country_code="US").all():
+            if row.code not in catalogue_codes and not row.category:
+                row.category = "service_area"
         session.commit()
+
+
 
 
 ensure_california_service_areas()
@@ -2148,8 +2264,14 @@ class AdminRecoveryPayload(BaseModel):
 class AdminRecoveryEmailStartPayload(BaseModel):
     username: str = Field(min_length=3, max_length=80, pattern=r"^[A-Za-z0-9._-]{3,80}$")
     recovery_code: str = Field(min_length=20, max_length=160)
-    email: str = Field(default="", max_length=254)
 
+
+class AdminRecoveryEmailBindStartPayload(BaseModel):
+    email: str = Field(min_length=5, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
+
+
+class AdminRecoveryEmailBindCompletePayload(BaseModel):
+    code: str = Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
 
 class AdminRecoveryEmailCompletePayload(BaseModel):
     username: str = Field(min_length=3, max_length=80, pattern=r"^[A-Za-z0-9._-]{3,80}$")
@@ -3429,10 +3551,15 @@ def admin_auth_recovery_email_start(
         raise HTTPException(400, "No se pudieron verificar los datos de recuperación.")
 
     bound_email = s.query(AdminRecoveryEmail).filter_by(user_id=admin_user.id).first()
-    requested_email = payload.email.strip().lower()
-    destination = requested_email or (bound_email.email if bound_email else "")
-    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]{2,}", destination) or len(destination) > 254:
-        raise HTTPException(422, "Introduce un correo electrónico válido para vincularlo a este administrador.")
+    destination = bound_email.email if bound_email else ""
+    if not destination:
+        raise HTTPException(
+            409,
+            {
+                "code": "RECOVERY_EMAIL_NOT_LINKED",
+                "message": "Este administrador todavía no tiene un correo vinculado. Inicia sesión y configúralo en Seguridad dentro del panel.",
+            },
+        )
 
     challenge = s.query(AdminRecoveryChallenge).filter_by(user_id=admin_user.id).with_for_update().first()
     if challenge and (clock - challenge.sent_at).total_seconds() < 60:
@@ -3480,6 +3607,122 @@ def admin_auth_recovery_email_start(
     s.commit()
     masked = destination[:2] + "•••@" + destination.split("@", 1)[1]
     return {"ok": True, "sent": True, "email": masked, "expiresInSeconds": 600}
+
+
+@app.post("/api/v1/admin/security/recovery-email/start")
+def admin_security_recovery_email_start(
+    payload: AdminRecoveryEmailBindStartPayload,
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    sess, admin_user = require_auth(request, s, "admin")
+    require_csrf(request, sess)
+
+    destination = payload.email.strip().lower()
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]{2,}", destination) or len(destination) > 254:
+        raise HTTPException(422, "Introduce un correo electrónico válido.")
+
+    other_binding = s.query(AdminRecoveryEmail).filter(
+        AdminRecoveryEmail.email == destination,
+        AdminRecoveryEmail.user_id != admin_user.id,
+    ).first()
+    if other_binding:
+        raise HTTPException(409, "Ese correo ya está vinculado a otro administrador.")
+
+    challenge = s.query(AdminRecoveryChallenge).filter_by(user_id=admin_user.id).with_for_update().first()
+    clock = now()
+    if challenge and (clock - challenge.sent_at).total_seconds() < 60:
+        raise HTTPException(429, "Espera un minuto antes de solicitar otro código.")
+
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    salt = secrets.token_hex(16)
+    html = (
+        "<div style='font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#1b2a3a'>"
+        "<h2>Frankey RentalsCars · Seguridad administrativa</h2>"
+        "<p>Confirma el correo que deseas vincular a tu panel administrativo.</p>"
+        f"<p>Tu código de verificación es <strong style='font-size:28px;letter-spacing:6px'>{code}</strong>.</p>"
+        "<p>Vence en 10 minutos. Si no solicitaste el cambio, ignora este mensaje.</p>"
+        "</div>"
+    )
+    send_transactional_email(
+        destination,
+        "Vincular correo de seguridad · Frankey RentalsCars",
+        html,
+        f"Tu código de vinculación es {code}. Vence en 10 minutos.",
+        required=True,
+    )
+
+    if challenge is None:
+        challenge = AdminRecoveryChallenge(
+            user_id=admin_user.id,
+            email=destination,
+            code_hash=admin_recovery_email_code_hash(admin_user.id, salt, code),
+            code_salt=salt,
+            attempts=0,
+            sent_at=clock,
+            expires_at=clock + timedelta(minutes=10),
+        )
+        s.add(challenge)
+    else:
+        challenge.email = destination
+        challenge.code_hash = admin_recovery_email_code_hash(admin_user.id, salt, code)
+        challenge.code_salt = salt
+        challenge.attempts = 0
+        challenge.sent_at = clock
+        challenge.expires_at = clock + timedelta(minutes=10)
+
+    audit(s, request, admin_user.id, "admin_recovery_email_requested", "admin_security", admin_user.id, {})
+    s.commit()
+    masked = destination[:2] + "•••@" + destination.split("@", 1)[1]
+    return {"ok": True, "sent": True, "email": masked, "expiresInSeconds": 600}
+
+
+@app.post("/api/v1/admin/security/recovery-email/complete")
+def admin_security_recovery_email_complete(
+    payload: AdminRecoveryEmailBindCompletePayload,
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    sess, admin_user = require_auth(request, s, "admin")
+    require_csrf(request, sess)
+
+    challenge = s.query(AdminRecoveryChallenge).filter_by(user_id=admin_user.id).with_for_update().first()
+    clock = now()
+    if not challenge:
+        raise HTTPException(400, "Solicita un código nuevo desde Seguridad.")
+    if challenge.expires_at <= clock:
+        s.delete(challenge)
+        s.commit()
+        raise HTTPException(410, "El código venció. Solicita uno nuevo.")
+    if challenge.attempts >= 5:
+        raise HTTPException(429, "Has superado los intentos. Solicita un código nuevo.")
+
+    expected = admin_recovery_email_code_hash(admin_user.id, challenge.code_salt, payload.code.strip())
+    if not hmac.compare_digest(expected, challenge.code_hash):
+        challenge.attempts += 1
+        s.commit()
+        raise HTTPException(400, "El código de seis dígitos no es válido.")
+
+    other_binding = s.query(AdminRecoveryEmail).filter(
+        AdminRecoveryEmail.email == challenge.email,
+        AdminRecoveryEmail.user_id != admin_user.id,
+    ).first()
+    if other_binding:
+        raise HTTPException(409, "Ese correo ya está vinculado a otro administrador.")
+
+    binding = s.query(AdminRecoveryEmail).filter_by(user_id=admin_user.id).with_for_update().first()
+    if binding is None:
+        binding = AdminRecoveryEmail(user_id=admin_user.id, email=challenge.email, verified_at=clock, updated_at=clock)
+        s.add(binding)
+    else:
+        binding.email = challenge.email
+        binding.verified_at = clock
+        binding.updated_at = clock
+
+    audit(s, request, admin_user.id, "admin_recovery_email_bound", "admin_security", admin_user.id, {"email": binding.email})
+    s.delete(challenge)
+    s.commit()
+    return {"ok": True, "email": binding.email}
 
 
 @app.post("/api/v1/admin/auth/recovery/email/complete")
@@ -3774,13 +4017,11 @@ def admin_security(
     request: Request,
     s: DBSession = Depends(db),
 ):
-    require_auth(
-        request,
-        s,
-        "admin",
-    )
+    _, admin_user = require_auth(request, s, "admin")
+    recovery_binding = s.query(AdminRecoveryEmail).filter_by(user_id=admin_user.id).first()
 
     return {
+        "recoveryEmail": recovery_binding.email if recovery_binding else "",
         "sessionTtlSeconds": ADMIN_SESSION_TTL,
         "csrf": True,
         "parameterizedSql": True,
@@ -3867,6 +4108,8 @@ def list_locations(s: DBSession = Depends(db)):
             "id": row.id,
             "code": row.code,
             "name": row.name,
+            "category": row.category or "service_area",
+            "keywords": row.keywords or "",
             "city": row.city,
             "region": row.state_region,
             "countryCode": row.country_code,
@@ -3877,28 +4120,41 @@ def list_locations(s: DBSession = Depends(db)):
     ]
 
 
+def normalize_california_search(value: str) -> str:
+    return "".join(
+        character for character in unicodedata.normalize("NFKD", str(value or "").casefold())
+        if not unicodedata.combining(character)
+    )
+
+
 @app.get("/api/v1/locations/search")
 async def search_california_locations(
-    query: str = Query(min_length=2, max_length=120),
+    query: str = Query(min_length=1, max_length=120),
     s: DBSession = Depends(db),
 ):
-    needle = f"%{query.strip()}%"
-    local_rows = (
+    normalized_query = normalize_california_search(query).strip()
+    rows = (
         s.query(Location)
         .filter(
             Location.active.is_(True),
             Location.country_code == "US",
             Location.state_region == "California",
-            or_(
-                Location.name.ilike(needle),
-                Location.city.ilike(needle),
-                Location.address.ilike(needle),
-            ),
         )
-        .order_by(Location.city.asc(), Location.name.asc())
-        .limit(8)
+        .order_by(Location.category.asc(), Location.city.asc(), Location.name.asc())
         .all()
     )
+
+    # The seeded catalogue is small (airports, hubs and 58 counties), so this
+    # local scan remains fast and still works when Google Places is offline.
+    def searchable_text(row):
+        return normalize_california_search(" ".join((
+            row.name or "", row.city or "", row.code or "", row.address or "",
+            row.category or "", row.keywords or "",
+        )))
+
+    # Keywords like "terminal", "aeropuerto" and "condado" are part of the
+    # seeded metadata, so the same query can find categories as well as names.
+    local_rows = [row for row in rows if normalized_query in searchable_text(row)]
     local = [
         {
             "id": row.id,
@@ -3907,59 +4163,58 @@ async def search_california_locations(
             "city": row.city,
             "region": row.state_region,
             "countryCode": row.country_code,
+            "category": row.category or "service_area",
+            "keywords": row.keywords or "",
             "address": row.address,
             "timezone": row.timezone,
         }
-        for row in local_rows
+        for row in local_rows[:18]
     ]
-    if not GOOGLE_PLACES_API_KEY:
-        return {"configured": False, "locations": local, "suggestions": []}
-
-    body = {
-        "input": query.strip(),
-        "includedRegionCodes": ["us"],
-        "locationRestriction": {
-            "rectangle": {
-                "low": {"latitude": 32.5343, "longitude": -124.4096},
-                "high": {"latitude": 42.0095, "longitude": -114.1312},
-            }
-        },
-        "languageCode": "en",
-        "sessionToken": secrets.token_urlsafe(18),
-    }
-    try:
-        async with httpx.AsyncClient(timeout=8) as client:
-            response = await client.post(
-                "https://places.googleapis.com/v1/places:autocomplete",
-                headers={
-                    "Content-Type": "application/json",
-                    "X-Goog-Api-Key": GOOGLE_PLACES_API_KEY,
-                    "X-Goog-FieldMask": (
-                        "suggestions.placePrediction.placeId,"
-                        "suggestions.placePrediction.text.text,"
-                        "suggestions.placePrediction.structuredFormat.mainText.text,"
-                        "suggestions.placePrediction.structuredFormat.secondaryText.text"
-                    ),
-                },
-                json=body,
-            )
-        if response.status_code >= 300:
-            logger.warning("Google Places autocomplete failed (%s)", response.status_code)
-            return {"configured": True, "locations": local, "suggestions": []}
-        data = response.json()
-    except Exception as exc:
-        logger.warning("Google Places autocomplete failed (%s)", type(exc).__name__)
-        return {"configured": True, "locations": local, "suggestions": []}
 
     suggestions = []
-    for item in data.get("suggestions") or []:
-        place = item.get("placePrediction") or {}
-        place_id = str(place.get("placeId") or "").strip()
-        description = str((place.get("text") or {}).get("text") or "").strip()
-        if place_id and description:
-            suggestions.append({"placeId": place_id, "description": description})
-    return {"configured": True, "locations": local, "suggestions": suggestions[:5]}
+    # Google is a fallback for street-level addresses only, not the main catalogue.
+    if not local_rows and len(normalized_query) >= 3 and GOOGLE_PLACES_API_KEY:
+        body = {
+            "input": query.strip(),
+            "includedRegionCodes": ["us"],
+            "locationRestriction": {
+                "rectangle": {
+                    "low": {"latitude": 32.5343, "longitude": -124.4096},
+                    "high": {"latitude": 42.0095, "longitude": -114.1312},
+                }
+            },
+            "languageCode": "en",
+            "sessionToken": secrets.token_urlsafe(18),
+        }
+        try:
+            async with httpx.AsyncClient(timeout=4) as client:
+                response = await client.post(
+                    "https://places.googleapis.com/v1/places:autocomplete",
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-Goog-Api-Key": GOOGLE_PLACES_API_KEY,
+                        "X-Goog-FieldMask": (
+                            "suggestions.placePrediction.placeId,"
+                            "suggestions.placePrediction.text.text"
+                        ),
+                    },
+                    json=body,
+                )
+            if response.status_code < 300:
+                for item in response.json().get("suggestions") or []:
+                    place = item.get("placePrediction") or {}
+                    place_id = str(place.get("placeId") or "").strip()
+                    description = str((place.get("text") or {}).get("text") or "").strip()
+                    if place_id and description:
+                        suggestions.append({"placeId": place_id, "description": description})
+        except Exception as exc:
+            logger.warning("Google Places autocomplete failed (%s)", type(exc).__name__)
 
+    return {
+        "configured": bool(GOOGLE_PLACES_API_KEY),
+        "locations": local,
+        "suggestions": suggestions[:5],
+    }
 
 def verify_california_google_place(place_id: str) -> dict:
     """Resolve a Place ID and verify it belongs to California; retain no Google content."""
@@ -5638,7 +5893,7 @@ def admin_site_configuration(request: Request, s: DBSession = Depends(db)):
 def update_admin_site_configuration(payload: SiteConfigurationPatch, request: Request, s: DBSession = Depends(db)):
     sess, user = require_auth(request, s, "admin")
     require_csrf(request, sess)
-    allowed_content = {"heroImageUrl", "featuredImageUrl", "aboutImageUrl", "californiaImageUrl", "offerImageUrls", "copy"}
+    allowed_content = {"heroImageUrl", "heroMediaType", "featuredImageUrl", "aboutImageUrl", "aboutMediaType", "californiaImageUrl", "offerImageUrls", "copy"}
     allowed_settings = {"companyName", "country", "currency", "lightPrimary", "lightNeonGreen", "darkPrimary", "darkNeonPurple", "defaultRentalPolicy"}
     content = dict(payload.content or {})
     settings = dict(payload.settings or {})
@@ -5648,7 +5903,10 @@ def update_admin_site_configuration(payload: SiteConfigurationPatch, request: Re
         raise HTTPException(422, "Unsupported site setting")
     if "copy" in content:
         content["copy"] = validate_localized_site_copy(content["copy"])
-    for key in allowed_content - {"offerImageUrls", "copy"}:
+    for media_key in ("heroMediaType", "aboutMediaType"):
+        if media_key in content and content[media_key] not in {"image", "video"}:
+            raise HTTPException(422, f"Unsupported media type for {media_key}")
+    for key in allowed_content - {"offerImageUrls", "copy", "heroMediaType", "aboutMediaType"}:
         if key in content:
             value = str(content[key] or "").strip()
             if len(value) > 2000 or (value and not re.fullmatch(r"https://[^\s]+", value, re.IGNORECASE)):

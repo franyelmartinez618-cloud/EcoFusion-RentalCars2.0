@@ -6,6 +6,8 @@ from main import (
     api_requires_edge_key,
     ensure_contact_verification_columns,
     ensure_reservation_location_columns,
+    ensure_location_search_columns,
+    normalize_california_search,
     persona_one_time_link,
     persona_inquiry_id_from_event,
 )
@@ -38,6 +40,39 @@ class ProductionMigrationTests(unittest.TestCase):
             self.assertEqual(bool(row.contact_verified), True)
         finally:
             engine.dispose()
+
+    def test_location_search_columns_are_added_without_removing_existing_locations(self):
+        engine = create_engine("sqlite://")
+        try:
+            with engine.begin() as connection:
+                connection.execute(text(
+                    "CREATE TABLE locations (id INTEGER PRIMARY KEY, code VARCHAR(40) NOT NULL, name VARCHAR(120) NOT NULL)"
+                ))
+                connection.execute(text(
+                    "INSERT INTO locations (id, code, name) VALUES (1, 'CA-COUNTY-LOS-ANGELES', 'Old Los Angeles entry')"
+                ))
+
+            ensure_location_search_columns(engine)
+            ensure_location_search_columns(engine)
+
+            columns = {item["name"] for item in inspect(engine).get_columns("locations")}
+            self.assertIn("category", columns)
+            self.assertIn("keywords", columns)
+            with engine.connect() as connection:
+                row = connection.execute(text(
+                    "SELECT code, name, category, keywords FROM locations WHERE id = 1"
+                )).one()
+            self.assertEqual(row.code, "CA-COUNTY-LOS-ANGELES")
+            self.assertEqual(row.name, "Old Los Angeles entry")
+            self.assertEqual(row.category, "county")
+        finally:
+            engine.dispose()
+
+    def test_california_search_normalizes_accents_and_case(self):
+        self.assertEqual(normalize_california_search("San José"), "san jose")
+        self.assertEqual(normalize_california_search("LOS ÁNGELES"), "los angeles")
+        self.assertEqual(normalize_california_search("SFO TERMINAL"), "sfo terminal")
+
 
     def test_reservation_location_columns_are_added_idempotently(self):
         engine = create_engine("sqlite://")

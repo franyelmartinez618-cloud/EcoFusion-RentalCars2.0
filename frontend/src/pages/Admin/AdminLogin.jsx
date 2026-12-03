@@ -19,7 +19,6 @@ export default function AdminLogin() {
     const [username, setUsername] = useState("");
     const [password, setPassword] = useState("");
     const [recoveryCode, setRecoveryCode] = useState("");
-    const [recoveryEmail, setRecoveryEmail] = useState("");
     const [emailCode, setEmailCode] = useState("");
     const [emailDestination, setEmailDestination] = useState("");
     const [codeSent, setCodeSent] = useState(false);
@@ -71,7 +70,6 @@ export default function AdminLogin() {
                 body: JSON.stringify({
                     username: username.trim(),
                     recovery_code: recoveryCode.trim(),
-                    email: recoveryEmail.trim(),
                 }),
             });
             if (!result?.ok || !result?.sent) throw new Error("No pudimos enviar el código de recuperación.");
@@ -118,7 +116,6 @@ export default function AdminLogin() {
             setNotice("Contraseña actualizada y correo vinculado. El código de recuperación anterior ya no sirve. Guarda este nuevo código en un lugar seguro.");
             setPassword("");
             setRecoveryCode("");
-            setRecoveryEmail("");
             setEmailCode("");
             setNewPassword("");
             setConfirmPassword("");
@@ -149,7 +146,7 @@ export default function AdminLogin() {
                 <p>
                     {mode === "login"
                         ? "Usa las credenciales privadas creadas directamente en el servidor. Este acceso no utiliza Google ni el correo de clientes."
-                        : "Primero validamos tu código de recuperación y enviamos otro código aleatorio al correo que vincules. Después podrás cambiar la contraseña."}
+                        : "Primero validamos tu código de emergencia. El código de seis dígitos se envía únicamente al correo que ya vinculaste en Seguridad dentro del panel."}
                 </p>
 
                 <div className="admin-auth-tabs" role="group" aria-label="Tipo de acceso">
@@ -180,10 +177,7 @@ export default function AdminLogin() {
                             <label>Código de recuperación de emergencia
                                 <input value={recoveryCode} onChange={(event) => setRecoveryCode(event.target.value)} autoComplete="off" spellCheck="false" minLength={20} maxLength={160} required />
                             </label>
-                            <label>Correo que quieres vincular
-                                <input type="email" value={recoveryEmail} onChange={(event) => setRecoveryEmail(event.target.value)} autoComplete="email" maxLength={254} placeholder="admin@tudominio.com" />
-                                <small className="admin-recovery-hint">La primera vez se vincula después de confirmar el código. Si ya vinculaste un correo, déjalo vacío para usarlo.</small>
-                            </label>
+
                             {error && <p className="auth-error" role="alert">{error}</p>}
                             <button type="submit" disabled={busy}>{busy ? "Enviando código…" : "Enviar código al correo"}</button>
                         </form>
