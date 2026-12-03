@@ -22,3 +22,14 @@
 .location-autocomplete__error{color:#c43b49}
 .location-autocomplete__google{padding:7px 10px;color:var(--color-text-secondary);font-size:9px;text-align:right}
 .location-autocomplete__hint{margin-top:-2px}
+
+.location-autocomplete__options{max-height:340px;padding:7px}
+.location-autocomplete__intro{padding:9px 10px;color:var(--color-text-secondary);font-size:10px;line-height:1.5}
+.location-autocomplete__group{padding-bottom:5px}
+.location-autocomplete__group-title{position:sticky;top:-7px;z-index:1;padding:8px 10px 6px;background:var(--color-card);color:var(--color-primary);font-size:9px;font-weight:950;letter-spacing:.1em;text-transform:uppercase}
+.location-autocomplete__options button{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:48px;padding:9px 10px}
+.location-autocomplete__item-copy{display:grid;gap:3px;min-width:0}
+.location-autocomplete__item-copy strong{font-size:11px;line-height:1.25}
+.location-autocomplete__item-copy small{font-size:9px;line-height:1.35;overflow-wrap:anywhere}
+.location-autocomplete__tag{flex:0 0 auto;padding:4px 6px;border:1px solid var(--color-border);border-radius:6px;background:var(--color-chip);color:var(--color-text-secondary);font-size:8px;font-weight:950;letter-spacing:.04em}
+.location-autocomplete__tag.is-airport{border-color:#b4e6c9;background:#e2f7ec;color:#147643}
