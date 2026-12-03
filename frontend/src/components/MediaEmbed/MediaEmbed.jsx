@@ -45,7 +45,7 @@ function resolveMedia(url, requestedType = "image") {
     return { kind: "link", src: parsed.href };
 }
 
-export default function MediaEmbed({ url, type = "image", alt = "Frankey RentalsCars media", className = "", language = "es" }) {
+export default function MediaEmbed({ url, type = "image", alt = "Frankey RentalsCars media", className = "", language = "es", priority = false }) {
     if (!url) return null;
     const media = resolveMedia(url, type);
     const es = language === "es";
@@ -55,7 +55,7 @@ export default function MediaEmbed({ url, type = "image", alt = "Frankey Rentals
         return <div className={classNames} role="status">{es ? "La dirección multimedia no es válida. Usa un enlace HTTPS." : "This media address is not valid. Use an HTTPS link."}</div>;
     }
     if (media.kind === "image") {
-        return <div className={classNames}><img src={media.src} alt={alt} loading="lazy" decoding="async" /></div>;
+        return <div className={classNames}><img src={media.src} alt={alt} loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : "auto"} decoding="async" /></div>;
     }
     if (media.kind === "file") {
         return <div className={classNames}><video src={media.src} controls playsInline preload="metadata" aria-label={alt} /></div>;
