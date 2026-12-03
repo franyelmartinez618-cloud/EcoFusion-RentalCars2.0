@@ -10,6 +10,7 @@ import time
 import uuid
 import threading
 import re
+import unicodedata
 from pathlib import Path
 from urllib.parse import quote, urlparse
 from datetime import datetime, timezone, timedelta
@@ -597,6 +598,8 @@ class Location(Base):
     state_region: Mapped[str] = mapped_column(String(100), default="")
     country_code: Mapped[str] = mapped_column(String(2), default="US")
     address: Mapped[str] = mapped_column(String(250), default="")
+    category: Mapped[str] = mapped_column(String(40), default="service_area", index=True)
+    keywords: Mapped[str] = mapped_column(Text, default="")
     phone: Mapped[str] = mapped_column(String(40), default="")
     timezone: Mapped[str] = mapped_column(String(64), default="America/Los_Angeles")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -1218,27 +1221,90 @@ def ensure_reservation_location_columns(target_engine=None):
             ))
 
 
+def ensure_location_search_columns(target_engine=None):
+    """Add local catalogue metadata without replacing existing location records."""
+    target_engine = target_engine or engine
+    columns = {column["name"] for column in inspect(target_engine).get_columns("locations")}
+    with target_engine.begin() as connection:
+        if "category" not in columns:
+            connection.execute(text("ALTER TABLE locations ADD COLUMN category VARCHAR(40) NOT NULL DEFAULT 'service_area'"))
+        if "keywords" not in columns:
+            connection.execute(text("ALTER TABLE locations ADD COLUMN keywords TEXT NULL"))
+        connection.execute(text(
+            "UPDATE locations SET category = 'county' WHERE code LIKE 'CA-COUNTY-%' AND (category IS NULL OR category = '' OR category = 'service_area')"
+        ))
+        connection.execute(text("UPDATE locations SET keywords = COALESCE(keywords, '') WHERE keywords IS NULL"))
+
+
 ensure_contact_verification_columns()
 ensure_reservation_location_columns()
+ensure_location_search_columns()
 
 
 def ensure_california_service_areas():
-    """Create bookable California city and county service areas once."""
-    service_areas = [
-        ("CA-LA", "Los Angeles service area", "Los Angeles"),
-        ("CA-OC", "Orange County service area", "Irvine"),
-        ("CA-SD", "San Diego service area", "San Diego"),
-        ("CA-SF", "San Francisco service area", "San Francisco"),
-        ("CA-SJ", "San Jose service area", "San Jose"),
-        ("CA-SAC", "Sacramento service area", "Sacramento"),
-        ("CA-LB", "Long Beach service area", "Long Beach"),
-        ("CA-ANA", "Anaheim service area", "Anaheim"),
-        ("CA-SB", "Santa Barbara service area", "Santa Barbara"),
-        ("CA-PS", "Palm Springs service area", "Palm Springs"),
+    """Seed airports, city hubs and all 58 counties as searchable California locations."""
+    locations = []
+
+    airports = [
+        ("LAX", "Los Angeles International Airport (LAX)", "Los Angeles", "Terminals 1–8 / Tom Bradley International", "los angeles lax airport terminal tom bradley"),
+        ("SFO", "San Francisco International Airport (SFO)", "San Francisco", "Terminals 1, 2, 3 and International", "san francisco sfo airport terminal bay area"),
+        ("SAN", "San Diego International Airport (SAN)", "San Diego", "Terminals 1 and 2", "san diego san airport terminal"),
+        ("SJC", "San José Mineta International Airport (SJC)", "San Jose", "Terminals A and B / Silicon Valley", "san jose sjc airport terminal silicon valley"),
+        ("OAK", "Oakland International Airport (OAK)", "Oakland", "Terminals 1 and 2 / East Bay", "oakland oak airport terminal east bay"),
+        ("SNA", "John Wayne Airport — Orange County (SNA)", "Santa Ana", "Terminals A, B and C", "john wayne orange county santa ana sna airport terminal"),
+        ("SMF", "Sacramento International Airport (SMF)", "Sacramento", "Terminals A and B", "sacramento smf airport terminal"),
+        ("BUR", "Hollywood Burbank Airport (BUR)", "Burbank", "Terminals A and B / Los Angeles area", "hollywood burbank bur airport terminal"),
+        ("ONT", "Ontario International Airport (ONT)", "Ontario", "Terminals 2 and 4 / Inland Empire", "ontario ont airport terminal inland empire"),
+        ("LGB", "Long Beach Airport (LGB)", "Long Beach", "Main terminal", "long beach lgb airport terminal"),
+        ("PSP", "Palm Springs International Airport (PSP)", "Palm Springs", "Main terminal / Coachella Valley", "palm springs psp airport terminal coachella"),
+        ("FAT", "Fresno Yosemite International Airport (FAT)", "Fresno", "Main terminal / Central Valley", "fresno yosemite fat airport terminal"),
+        ("SBA", "Santa Barbara Airport (SBA)", "Santa Barbara", "Main terminal", "santa barbara sba airport terminal"),
+        ("MRY", "Monterey Regional Airport (MRY)", "Monterey", "Main terminal", "monterey mry airport terminal"),
+        ("STS", "Charles M. Schulz Sonoma County Airport (STS)", "Santa Rosa", "Sonoma County", "sonoma santa rosa sts airport terminal"),
+        ("BFL", "Meadows Field Airport (BFL)", "Bakersfield", "Kern County", "bakersfield bfl airport kern"),
+        ("SBP", "San Luis Obispo County Regional Airport (SBP)", "San Luis Obispo", "Central Coast", "san luis obispo sbp airport terminal"),
+        ("RDD", "Redding Regional Airport (RDD)", "Redding", "Northern California", "redding rdd airport north california"),
+        ("ACV", "California Redwood Coast–Humboldt County Airport (ACV)", "Arcata", "Arcata / Eureka", "arcata eureka acv airport humboldt"),
     ]
-    # Cover every California county as well as the initial city service areas.
-    # Each county option represents a service area; the exact pickup point is
-    # confirmed after booking, matching the current public booking flow.
+    for code, name, city, description, keywords in airports:
+        locations.append({
+            "code": f"CA-AIRPORT-{code}", "name": name, "city": city,
+            "category": "airport",
+            "keywords": f"{keywords} {code} aeropuerto airport terminal",
+            "address": description,
+        })
+
+    city_hubs = [
+        ("LA", "Los Angeles — Downtown / Union Station", "Los Angeles", "Downtown / Union Station", "los angeles downtown union station terminal ciudad"),
+        ("SMO", "Santa Monica / Venice Beach", "Santa Monica", "West Los Angeles coast", "santa monica venice beach sector"),
+        ("BH", "Beverly Hills / West Hollywood", "Beverly Hills", "Los Angeles area", "beverly hills west hollywood los angeles sector"),
+        ("PAS", "Pasadena / Glendale", "Pasadena", "San Gabriel Valley", "pasadena glendale san gabriel"),
+        ("ANA", "Anaheim / Disneyland Resort", "Anaheim", "Orange County", "anaheim disneyland resort orange county"),
+        ("IRV", "Irvine / Newport Beach / Costa Mesa", "Irvine", "Orange County", "irvine newport beach costa mesa orange county"),
+        ("SF", "San Francisco — Union Square / Fisherman's Wharf", "San Francisco", "Downtown / ferry terminal", "san francisco union square fishermans wharf ferry terminal"),
+        ("SV", "Palo Alto / Mountain View / Cupertino", "Palo Alto", "Silicon Valley", "palo alto mountain view cupertino silicon valley"),
+        ("SD", "San Diego — Downtown / Gaslamp / Harbor", "San Diego", "Downtown / cruise terminal", "san diego downtown gaslamp harbor port terminal"),
+        ("LJ", "La Jolla / Del Mar", "La Jolla", "North San Diego County", "la jolla del mar north county"),
+        ("CLD", "Carlsbad / Oceanside", "Carlsbad", "North County San Diego", "carlsbad oceanside north san diego"),
+        ("SAC", "Sacramento — Downtown / Capitol", "Sacramento", "State capital", "sacramento downtown capitol city terminal"),
+        ("NAP", "Napa / Sonoma / Santa Rosa", "Napa", "Wine Country", "napa sonoma santa rosa wine country"),
+        ("TVL", "South Lake Tahoe / Truckee", "South Lake Tahoe", "Sierra Nevada", "south lake tahoe truckee sierra"),
+        ("SCZ", "Santa Cruz / Capitola", "Santa Cruz", "North Monterey Bay", "santa cruz capitola"),
+        ("CRM", "Carmel-by-the-Sea / Big Sur", "Carmel", "Central Coast", "carmel by the sea big sur"),
+        ("MAL", "Malibu / Calabasas", "Malibu", "North Los Angeles coast", "malibu calabasas los angeles"),
+        ("RIV", "Riverside / San Bernardino", "Riverside", "Inland Empire", "riverside san bernardino inland empire"),
+        ("TEM", "Temecula / Murrieta", "Temecula", "Temecula Valley", "temecula murrieta valley"),
+        ("SCK", "Stockton / Modesto", "Stockton", "Central Valley", "stockton modesto central valley"),
+        ("YOS", "Visalia / Merced / Mariposa", "Visalia", "Access to Yosemite and Sequoia", "visalia merced mariposa yosemite sequoia"),
+    ]
+    for code, name, city, description, keywords in city_hubs:
+        locations.append({
+            "code": f"CA-CITY-{code}", "name": name, "city": city,
+            "category": "city",
+            "keywords": f"{keywords} ciudad city sector terminal",
+            "address": description,
+        })
+
     california_counties = [
         "Alameda", "Alpine", "Amador", "Butte", "Calaveras", "Colusa",
         "Contra Costa", "Del Norte", "El Dorado", "Fresno", "Glenn",
@@ -1254,23 +1320,68 @@ def ensure_california_service_areas():
     for county in california_counties:
         slug = "-".join(county.upper().split())
         label = f"{county} County"
-        service_areas.append((f"CA-COUNTY-{slug}", f"{label} service area", label))
+        locations.append({
+            "code": f"CA-COUNTY-{slug}", "name": label, "city": label,
+            "category": "county",
+            "keywords": f"{county} county condado counties area de servicio",
+            "address": "California, United States",
+        })
+
+    # Preserve earlier service-area codes to avoid breaking existing reservations.
+    legacy_areas = [
+        ("CA-LA", "Los Angeles service area", "Los Angeles"),
+        ("CA-OC", "Orange County service area", "Irvine"),
+        ("CA-SD", "San Diego service area", "San Diego"),
+        ("CA-SF", "San Francisco service area", "San Francisco"),
+        ("CA-SJ", "San Jose service area", "San Jose"),
+        ("CA-SAC", "Sacramento service area", "Sacramento"),
+        ("CA-LB", "Long Beach service area", "Long Beach"),
+        ("CA-ANA", "Anaheim service area", "Anaheim"),
+        ("CA-SB", "Santa Barbara service area", "Santa Barbara"),
+        ("CA-PS", "Palm Springs service area", "Palm Springs"),
+    ]
+    for code, name, city in legacy_areas:
+        locations.append({
+            "code": code, "name": name, "city": city,
+            "category": "service_area",
+            "keywords": f"{city} california location service area",
+            "address": "",
+        })
+
     with SessionLocal() as session:
         existing = {row.code for row in session.query(Location.code).all()}
-        for code, name, city in service_areas:
-            if code not in existing:
+        for item in locations:
+            if item["code"] not in existing:
                 session.add(Location(
-                    code=code,
-                    name=name,
-                    city=city,
+                    code=item["code"],
+                    name=item["name"][:120],
+                    city=item["city"][:100],
+                    category=item["category"],
+                    keywords=item["keywords"][:1000],
                     state_region="California",
                     country_code="US",
-                    address="",
+                    address=item["address"][:250],
                     timezone="America/Los_Angeles",
                     active=True,
                 ))
-        session.query(Vehicle).filter(func.lower(Vehicle.location) == "malambo").update({Vehicle.location: "California, USA"}, synchronize_session=False)
+        for row in session.query(Location).filter_by(state_region="California", country_code="US").all():
+            if row.code.startswith("CA-COUNTY-"):
+                row.category = "county"
+                if not row.keywords:
+                    row.keywords = f"{row.city} county condado"
+            elif row.code.startswith("CA-AIRPORT-"):
+                row.category = "airport"
+            elif row.code.startswith("CA-CITY-"):
+                row.category = "city"
+            elif not row.category:
+                row.category = "service_area"
+        session.query(Vehicle).filter(func.lower(Vehicle.location) == "malambo").update(
+            {Vehicle.location: "California, USA"},
+            synchronize_session=False,
+        )
         session.commit()
+
+
 
 
 ensure_california_service_areas()
