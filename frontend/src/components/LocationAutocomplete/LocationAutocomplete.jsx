@@ -54,7 +54,6 @@ export default function LocationAutocomplete({
     const [activeIndex, setActiveIndex] = useState(0);
     const [error, setError] = useState("");
     const selected = locations.find((location) => String(location.id) === String(value));
-    const visibleRemote = query.trim().length >= 3 && localMatches.length === 0 ? remote : [];
 
     const localMatches = useMemo(() => {
         const needle = normalize(query);
@@ -75,6 +74,8 @@ export default function LocationAutocomplete({
             ].join(" ")).includes(needle)
         ).slice(0, 30);
     }, [locations, query]);
+
+    const visibleRemote = query.trim().length >= 3 && localMatches.length === 0 ? remote : [];
 
     const groups = useMemo(() => {
         const definitions = [
