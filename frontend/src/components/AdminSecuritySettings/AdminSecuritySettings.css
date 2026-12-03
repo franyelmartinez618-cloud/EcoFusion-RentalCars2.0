@@ -1,0 +1,21 @@
+.admin-security-layout{display:grid;gap:16px;max-width:1100px}
+.admin-security-body{display:grid;gap:18px;padding:20px 22px}
+.admin-security-current{display:grid;gap:6px;padding:15px 16px;border:1px solid var(--color-border);border-radius:13px;background:var(--color-surface)}
+.admin-security-current>span,.admin-security-current>small{color:var(--color-text-secondary);font-size:10px;line-height:1.5}
+.admin-security-current strong{font-size:14px;overflow-wrap:anywhere}
+.admin-security-form{display:grid;gap:14px;max-width:640px}
+.admin-security-form label{display:grid;gap:7px;color:var(--color-text-secondary);font-size:11px;font-weight:850}
+.admin-security-form input{width:100%;min-height:46px;padding:0 13px;border:1px solid var(--color-border);border-radius:10px;background:var(--color-input);color:var(--color-text);font:inherit;font-size:12px}
+.admin-security-form input:focus{outline:0;border-color:var(--color-primary);box-shadow:0 0 0 3px color-mix(in srgb,var(--color-primary) 12%,transparent)}
+.admin-security-actions{display:flex;justify-content:flex-end;gap:9px}
+.admin-security-destination{padding:12px;border:1px solid var(--color-border);border-radius:10px;background:var(--color-surface);color:var(--color-text-secondary);font-size:11px;line-height:1.5}
+.admin-security-destination strong{color:var(--color-text)}
+.admin-security-error{margin:0;padding:11px 13px;border-radius:9px;background:#fff0f1;color:#b42332;font-size:11px}
+.admin-security-status-list{display:grid;padding:8px 20px 18px}
+.admin-security-status-list>div{display:flex;align-items:center;justify-content:space-between;gap:15px;min-height:47px;border-bottom:1px solid var(--color-border)}
+.admin-security-status-list>div:last-child{border-bottom:0}
+.admin-security-status-list>div>span:first-child{color:var(--color-text-secondary);font-size:11px;font-weight:750}
+.security-status{padding:5px 9px;border-radius:999px;font-size:9px;font-weight:900;white-space:nowrap}
+.security-status.is-ready{background:#e5f6ec;color:#167643}
+.security-status.is-pending{background:#fff4df;color:#986414}
+@media(max-width:600px){.admin-security-status-list{padding-inline:14px}.admin-security-body{padding:15px}.admin-security-actions{flex-direction:column}.admin-security-actions button{width:100%}}
