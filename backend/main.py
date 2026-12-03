@@ -2259,8 +2259,14 @@ class AdminRecoveryPayload(BaseModel):
 class AdminRecoveryEmailStartPayload(BaseModel):
     username: str = Field(min_length=3, max_length=80, pattern=r"^[A-Za-z0-9._-]{3,80}$")
     recovery_code: str = Field(min_length=20, max_length=160)
-    email: str = Field(default="", max_length=254)
 
+
+class AdminRecoveryEmailBindStartPayload(BaseModel):
+    email: str = Field(min_length=5, max_length=254)
+
+
+class AdminRecoveryEmailBindCompletePayload(BaseModel):
+    code: str = Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
 
 class AdminRecoveryEmailCompletePayload(BaseModel):
     username: str = Field(min_length=3, max_length=80, pattern=r"^[A-Za-z0-9._-]{3,80}$")
@@ -3540,10 +3546,15 @@ def admin_auth_recovery_email_start(
         raise HTTPException(400, "No se pudieron verificar los datos de recuperación.")
 
     bound_email = s.query(AdminRecoveryEmail).filter_by(user_id=admin_user.id).first()
-    requested_email = payload.email.strip().lower()
-    destination = requested_email or (bound_email.email if bound_email else "")
-    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]{2,}", destination) or len(destination) > 254:
-        raise HTTPException(422, "Introduce un correo electrónico válido para vincularlo a este administrador.")
+    destination = bound_email.email if bound_email else ""
+    if not destination:
+        raise HTTPException(
+            409,
+            {
+                "code": "RECOVERY_EMAIL_NOT_LINKED",
+                "message": "Este administrador todavía no tiene un correo vinculado. Inicia sesión y configúralo en Seguridad dentro del panel.",
+            },
+        )
 
     challenge = s.query(AdminRecoveryChallenge).filter_by(user_id=admin_user.id).with_for_update().first()
     if challenge and (clock - challenge.sent_at).total_seconds() < 60:
@@ -3591,6 +3602,122 @@ def admin_auth_recovery_email_start(
     s.commit()
     masked = destination[:2] + "•••@" + destination.split("@", 1)[1]
     return {"ok": True, "sent": True, "email": masked, "expiresInSeconds": 600}
+
+
+@app.post("/api/v1/admin/security/recovery-email/start")
+def admin_security_recovery_email_start(
+    payload: AdminRecoveryEmailBindStartPayload,
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    sess, admin_user = require_auth(request, s, "admin")
+    require_csrf(request, sess)
+
+    destination = payload.email.strip().lower()
+    if not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}", destination) or len(destination) > 254:
+        raise HTTPException(422, "Introduce un correo electrónico válido.")
+
+    other_binding = s.query(AdminRecoveryEmail).filter(
+        AdminRecoveryEmail.email == destination,
+        AdminRecoveryEmail.user_id != admin_user.id,
+    ).first()
+    if other_binding:
+        raise HTTPException(409, "Ese correo ya está vinculado a otro administrador.")
+
+    challenge = s.query(AdminRecoveryChallenge).filter_by(user_id=admin_user.id).with_for_update().first()
+    clock = now()
+    if challenge and (clock - challenge.sent_at).total_seconds() < 60:
+        raise HTTPException(429, "Espera un minuto antes de solicitar otro código.")
+
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    salt = secrets.token_hex(16)
+    html = (
+        "<div style='font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#1b2a3a'>"
+        "<h2>Frankey RentalsCars · Seguridad administrativa</h2>"
+        "<p>Confirma el correo que deseas vincular a tu panel administrativo.</p>"
+        f"<p>Tu código de verificación es <strong style='font-size:28px;letter-spacing:6px'>{code}</strong>.</p>"
+        "<p>Vence en 10 minutos. Si no solicitaste el cambio, ignora este mensaje.</p>"
+        "</div>"
+    )
+    send_transactional_email(
+        destination,
+        "Vincular correo de seguridad · Frankey RentalsCars",
+        html,
+        f"Tu código de vinculación es {code}. Vence en 10 minutos.",
+        required=True,
+    )
+
+    if challenge is None:
+        challenge = AdminRecoveryChallenge(
+            user_id=admin_user.id,
+            email=destination,
+            code_hash=admin_recovery_email_code_hash(admin_user.id, salt, code),
+            code_salt=salt,
+            attempts=0,
+            sent_at=clock,
+            expires_at=clock + timedelta(minutes=10),
+        )
+        s.add(challenge)
+    else:
+        challenge.email = destination
+        challenge.code_hash = admin_recovery_email_code_hash(admin_user.id, salt, code)
+        challenge.code_salt = salt
+        challenge.attempts = 0
+        challenge.sent_at = clock
+        challenge.expires_at = clock + timedelta(minutes=10)
+
+    audit(s, request, admin_user.id, "admin_recovery_email_requested", "admin_security", admin_user.id, {})
+    s.commit()
+    masked = destination[:2] + "•••@" + destination.split("@", 1)[1]
+    return {"ok": True, "sent": True, "email": masked, "expiresInSeconds": 600}
+
+
+@app.post("/api/v1/admin/security/recovery-email/complete")
+def admin_security_recovery_email_complete(
+    payload: AdminRecoveryEmailBindCompletePayload,
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    sess, admin_user = require_auth(request, s, "admin")
+    require_csrf(request, sess)
+
+    challenge = s.query(AdminRecoveryChallenge).filter_by(user_id=admin_user.id).with_for_update().first()
+    clock = now()
+    if not challenge:
+        raise HTTPException(400, "Solicita un código nuevo desde Seguridad.")
+    if challenge.expires_at <= clock:
+        s.delete(challenge)
+        s.commit()
+        raise HTTPException(410, "El código venció. Solicita uno nuevo.")
+    if challenge.attempts >= 5:
+        raise HTTPException(429, "Has superado los intentos. Solicita un código nuevo.")
+
+    expected = admin_recovery_email_code_hash(admin_user.id, challenge.code_salt, payload.code.strip())
+    if not hmac.compare_digest(expected, challenge.code_hash):
+        challenge.attempts += 1
+        s.commit()
+        raise HTTPException(400, "El código de seis dígitos no es válido.")
+
+    other_binding = s.query(AdminRecoveryEmail).filter(
+        AdminRecoveryEmail.email == challenge.email,
+        AdminRecoveryEmail.user_id != admin_user.id,
+    ).first()
+    if other_binding:
+        raise HTTPException(409, "Ese correo ya está vinculado a otro administrador.")
+
+    binding = s.query(AdminRecoveryEmail).filter_by(user_id=admin_user.id).with_for_update().first()
+    if binding is None:
+        binding = AdminRecoveryEmail(user_id=admin_user.id, email=challenge.email, verified_at=clock, updated_at=clock)
+        s.add(binding)
+    else:
+        binding.email = challenge.email
+        binding.verified_at = clock
+        binding.updated_at = clock
+
+    audit(s, request, admin_user.id, "admin_recovery_email_bound", "admin_security", admin_user.id, {"email": binding.email})
+    s.delete(challenge)
+    s.commit()
+    return {"ok": True, "email": binding.email}
 
 
 @app.post("/api/v1/admin/auth/recovery/email/complete")
@@ -3885,13 +4012,11 @@ def admin_security(
     request: Request,
     s: DBSession = Depends(db),
 ):
-    require_auth(
-        request,
-        s,
-        "admin",
-    )
+    _, admin_user = require_auth(request, s, "admin")
+    recovery_binding = s.query(AdminRecoveryEmail).filter_by(user_id=admin_user.id).first()
 
     return {
+        "recoveryEmail": recovery_binding.email if recovery_binding else "",
         "sessionTtlSeconds": ADMIN_SESSION_TTL,
         "csrf": True,
         "parameterizedSql": True,
