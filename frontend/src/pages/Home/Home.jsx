@@ -5,7 +5,6 @@ import VehicleCard from "../../components/VehicleCard/VehicleCard";
 import { useApp } from "../../context/AppContext";
 import { useAppData } from "../../context/AppDataContext";
 import { Link } from "../../utils/router";
-import { getVehicleImage } from "../../utils/vehicleImage";
 import "./Home.css";
 
 function Home() {
