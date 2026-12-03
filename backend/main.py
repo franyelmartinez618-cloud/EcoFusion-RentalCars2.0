@@ -5888,7 +5888,7 @@ def admin_site_configuration(request: Request, s: DBSession = Depends(db)):
 def update_admin_site_configuration(payload: SiteConfigurationPatch, request: Request, s: DBSession = Depends(db)):
     sess, user = require_auth(request, s, "admin")
     require_csrf(request, sess)
-    allowed_content = {"heroImageUrl", "featuredImageUrl", "aboutImageUrl", "californiaImageUrl", "offerImageUrls", "copy"}
+    allowed_content = {"heroImageUrl", "heroMediaType", "featuredImageUrl", "aboutImageUrl", "aboutMediaType", "californiaImageUrl", "offerImageUrls", "copy"}
     allowed_settings = {"companyName", "country", "currency", "lightPrimary", "lightNeonGreen", "darkPrimary", "darkNeonPurple", "defaultRentalPolicy"}
     content = dict(payload.content or {})
     settings = dict(payload.settings or {})
@@ -5898,7 +5898,10 @@ def update_admin_site_configuration(payload: SiteConfigurationPatch, request: Re
         raise HTTPException(422, "Unsupported site setting")
     if "copy" in content:
         content["copy"] = validate_localized_site_copy(content["copy"])
-    for key in allowed_content - {"offerImageUrls", "copy"}:
+    for media_key in ("heroMediaType", "aboutMediaType"):
+        if media_key in content and content[media_key] not in {"image", "video"}:
+            raise HTTPException(422, f"Unsupported media type for {media_key}")
+    for key in allowed_content - {"offerImageUrls", "copy", "heroMediaType", "aboutMediaType"}:
         if key in content:
             value = str(content[key] or "").strip()
             if len(value) > 2000 or (value and not re.fullmatch(r"https://[^\s]+", value, re.IGNORECASE)):
