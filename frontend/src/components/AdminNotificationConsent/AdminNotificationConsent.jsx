@@ -93,7 +93,7 @@ export default function AdminNotificationConsent({ user, language = "es" }) {
                     }
                 })
                 .catch((requestError) => {
-                    if (active) setError(requestError?.message || "");
+                    if (active) { setError(requestError?.message || ""); setOpen(true); }
                 });
             return () => { active = false; };
         }
