@@ -16,6 +16,7 @@ from urllib.parse import quote, urlparse
 from datetime import date, datetime, timezone, timedelta
 from decimal import Decimal
 from typing import Literal, Optional
+from zoneinfo import ZoneInfo
 
 import httpx
 import jwt
@@ -1827,11 +1828,16 @@ def require_csrf(
         )
 
 
+def california_today() -> date:
+    """Use California's calendar day for the rental age and DOB policy."""
+    return datetime.now(ZoneInfo("America/Los_Angeles")).date()
+
+
 def customer_age_on(date_of_birth: Optional[date], reference_date: Optional[date] = None) -> Optional[int]:
     """Calculate age in completed years without rounding up birthdays."""
     if not date_of_birth:
         return None
-    today = reference_date or date.today()
+    today = reference_date or california_today()
     if date_of_birth > today:
         return None
     return today.year - date_of_birth.year - (
@@ -3082,7 +3088,7 @@ def complete_customer_registration(
         raise HTTPException(401, "Firebase token has no user identity")
     if len(name) < 2:
         raise HTTPException(422, "Introduce tu nombre completo.")
-    if payload.date_of_birth > date.today():
+    if payload.date_of_birth > california_today():
         raise HTTPException(422, "Introduce una fecha de nacimiento válida.")
     registration_age = customer_age_on(payload.date_of_birth)
     if registration_age is None or registration_age < 20:
@@ -3424,7 +3430,7 @@ def profile(
     )
 
     u.name = " ".join(payload.name.strip().split())
-    if payload.date_of_birth and payload.date_of_birth > date.today():
+    if payload.date_of_birth and payload.date_of_birth > california_today():
         raise HTTPException(422, "Introduce una fecha de nacimiento válida.")
     if payload.date_of_birth and (customer_age_on(payload.date_of_birth) or 0) < 20:
         raise HTTPException(403, "Frankey RentalsCars requires customers to be at least 20 years old.")
