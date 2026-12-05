@@ -215,6 +215,17 @@ function PaymentRows({ payments, language = "es" }) {
         </div>
     </article>)}</div>;
 }
+function californiaTodayParts() {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Los_Angeles",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const value = Object.fromEntries(parts.filter((part) => part.type !== "literal").map((part) => [part.type, Number(part.value)]));
+  return { year: value.year, month: value.month, day: value.day };
+}
+
 function calculateAccountAge(dateValue) {
     const match = String(dateValue || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
     if (!match) return null;
@@ -222,8 +233,9 @@ function calculateAccountAge(dateValue) {
     const year = Number(yearText), month = Number(monthText), day = Number(dayText);
     const dob = new Date(year, month - 1, day);
     if (dob.getFullYear() !== year || dob.getMonth() !== month - 1 || dob.getDate() !== day) return null;
-    const today = new Date();
-    return today.getFullYear() - year - ((today.getMonth() + 1 < month || (today.getMonth() + 1 === month && today.getDate() < day)) ? 1 : 0);
+    const today = californiaTodayParts();
+    if (year > today.year || (year === today.year && (month > today.month || (month === today.month && day > today.day)))) return null;
+    return today.year - year - ((today.month < month || (today.month === month && today.day < day)) ? 1 : 0);
 }
 
 function Profile({ t, user, firebaseUser, linkGoogle, refreshSession }) {
@@ -276,7 +288,7 @@ function Profile({ t, user, firebaseUser, linkGoogle, refreshSession }) {
           <label>{t.accountPage.fullName}<input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" minLength={2} maxLength={160} required /></label>
           <label>{t.account.email}<input value={user.email || ""} readOnly /></label>
           <label>{t.accountPage.phone}<input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" maxLength={40} /></label>
-          <label>{t.accountPage.dateOfBirth}<input type="date" value={dateOfBirth} onChange={(event) => setDateOfBirth(event.target.value)} max={new Date().toISOString().slice(0, 10)} autoComplete="bday" required /></label>
+          <label>{t.accountPage.dateOfBirth}<input type="date" value={dateOfBirth} onChange={(event) => setDateOfBirth(event.target.value)} max={new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date())} autoComplete="bday" required /></label>
           <div className="account-profile-form__actions">
             <button className="button button--primary" type="submit" disabled={saving}>{saving ? t.accountPage.savingProfile : t.accountPage.saveProfile}</button>
             {profileNotice && <p className="auth-success" role="status">{profileNotice}</p>}
