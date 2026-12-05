@@ -139,8 +139,15 @@ export const apiClient = {
     const query = new URLSearchParams({ vehicle_id: String(vehicleId), pickup_at: pickupAt, return_at: returnAt });
     return api(`/availability?${query.toString()}`);
   },
+  vehiclePriceQuote: (vehicleId, pickupAt, returnAt) => {
+    const query = new URLSearchParams({ pickup_at: pickupAt, return_at: returnAt });
+    return api(`/vehicles/${encodeURIComponent(vehicleId)}/price-quote?${query.toString()}`);
+  },
   createReservation: (payload) => api("/account/reservations", { method: "POST", body: JSON.stringify(payload) }),
   checkout: (reservationId) => api(`/account/reservations/${encodeURIComponent(reservationId)}/checkout`, { method: "POST" }),
+  getDemoCheckout: (token) => api(`/payments/demo/${encodeURIComponent(token)}`),
+  simulateDemoPayment: (token, decision = "APPROVED", method = "card") => api(`/payments/demo/${encodeURIComponent(token)}/simulate`, { method: "POST", body: JSON.stringify({ decision, method }) }),
+  adminCreateDemoCheckout: (reservationId) => api(`/admin/reservations/${encodeURIComponent(reservationId)}/demo-checkout`, { method: "POST", body: JSON.stringify({}) }),
   identityStatus: () => api("/account/identity"),
   identityStart: () => api("/account/identity/start", { method: "POST", body: JSON.stringify({}) }),
   adminVehicles: () => api("/admin/vehicles"),
