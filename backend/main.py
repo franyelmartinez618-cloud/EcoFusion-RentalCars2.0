@@ -6193,6 +6193,9 @@ def admin_customers(
             "phone": c.phone,
             "status": c.status,
             "role": u.role,
+            "contactVerified": bool(getattr(u, "contact_verified", False) or u.phone_verified),
+            "phoneVerified": bool(u.phone_verified),
+            "ageVerified": bool(customer_age_on(c.date_of_birth) is not None and customer_age_on(c.date_of_birth) >= 20),
             "identityStatus": u.identity_status,
             "createdAt": c.created_at.isoformat(),
         }
