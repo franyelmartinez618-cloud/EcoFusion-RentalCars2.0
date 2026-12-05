@@ -13,7 +13,7 @@ import re
 import unicodedata
 from pathlib import Path
 from urllib.parse import quote, urlparse
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from decimal import Decimal
 from typing import Literal, Optional
 
@@ -37,6 +37,7 @@ from sqlalchemy import (
     Integer,
     BigInteger,
     Boolean,
+    Date,
     DateTime,
     Numeric,
     ForeignKey,
@@ -656,6 +657,10 @@ class Customer(Base):
         default="",
     )
 
+    # Date of birth is used only for the rental minimum-age policy.
+    # Identity document numbers and images remain with the verification provider.
+    date_of_birth: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+
     status: Mapped[str] = mapped_column(
         String(30),
         default="ACTIVE",
@@ -1189,6 +1194,15 @@ def ensure_contact_verification_columns(target_engine=None):
         connection.execute(text("UPDATE users SET contact_verified = 1 WHERE phone_verified = 1"))
 
 
+def ensure_customer_profile_columns(target_engine=None):
+    """Add non-document customer profile fields without replacing existing data."""
+    target_engine = target_engine or engine
+    columns = {column["name"] for column in inspect(target_engine).get_columns("customers")}
+    with target_engine.begin() as connection:
+        if "date_of_birth" not in columns:
+            connection.execute(text("ALTER TABLE customers ADD COLUMN date_of_birth DATE NULL"))
+
+
 def ensure_reservation_location_columns(target_engine=None):
     """Upgrade existing reservations tables without replacing production data."""
     target_engine = target_engine or engine
@@ -1237,6 +1251,7 @@ def ensure_location_search_columns(target_engine=None):
 
 
 ensure_contact_verification_columns()
+ensure_customer_profile_columns()
 ensure_reservation_location_columns()
 ensure_location_search_columns()
 
@@ -1812,6 +1827,18 @@ def require_csrf(
         )
 
 
+def customer_age_on(date_of_birth: Optional[date], reference_date: Optional[date] = None) -> Optional[int]:
+    """Calculate age in completed years without rounding up birthdays."""
+    if not date_of_birth:
+        return None
+    today = reference_date or date.today()
+    if date_of_birth > today:
+        return None
+    return today.year - date_of_birth.year - (
+        (today.month, today.day) < (date_of_birth.month, date_of_birth.day)
+    )
+
+
 def require_rental_ready(
     request: Request,
     s: DBSession,
@@ -1823,6 +1850,11 @@ def require_rental_ready(
         raise HTTPException(409, "Complete your FRANKEY registration before making a reservation.")
     if customer.status != "ACTIVE":
         raise HTTPException(403, "Your account verification must be completed before making a reservation.")
+    age = customer_age_on(customer.date_of_birth)
+    if age is None:
+        raise HTTPException(409, "Add a valid date of birth to your rental profile before making a reservation.")
+    if age < 20:
+        raise HTTPException(403, "Frankey RentalsCars requires drivers to be at least 20 years old.")
     if u.identity_status != "verified":
         raise HTTPException(403, "Identity verification is required before making a reservation.")
     require_csrf(request, sess)
@@ -2217,6 +2249,7 @@ class RegistrationCompletePayload(BaseModel):
     id_token: str = Field(min_length=20, max_length=5000)
     profile_name: str = Field(min_length=2, max_length=160)
     phone: str = Field(min_length=8, max_length=40)
+    date_of_birth: date
     verification_method: Literal["phone", "email"] = "phone"
     privacy_version: str = Field(min_length=1, max_length=40)
     terms_version: str = Field(min_length=1, max_length=40)
@@ -2385,6 +2418,7 @@ class ReservationIn(BaseModel):
 class ProfilePatch(BaseModel):
     name: str = Field(min_length=2, max_length=160)
     phone: str = Field(default="", max_length=40)
+    date_of_birth: Optional[date] = None
 
 
 class PhoneVerificationPayload(BaseModel):
@@ -2481,6 +2515,8 @@ def _user_registration_state(s: DBSession, u: User):
         not u.name.strip()
         or (not u.email.strip() and u.provider != "phone")
         or not u.phone.strip()
+        or not customer
+        or not customer.date_of_birth
     )
     contact_verified = bool(getattr(u, "contact_verified", False) or u.phone_verified)
     phone_required = bool(u.phone.strip()) and not contact_verified
@@ -2508,6 +2544,7 @@ def _auth_user_payload(s: DBSession, u: User):
         "name": u.name,
         "email": u.email,
         "phone": u.phone,
+        "dateOfBirth": customer.date_of_birth.isoformat() if customer and customer.date_of_birth else "",
         "phoneVerified": bool(u.phone_verified),
         "contactVerified": bool(getattr(u, "contact_verified", False) or u.phone_verified),
         "contactVerificationMethod": getattr(u, "contact_verification_method", "") or ("phone" if u.phone_verified else ""),
@@ -3043,6 +3080,11 @@ def complete_customer_registration(
         raise HTTPException(401, "Firebase token has no user identity")
     if len(name) < 2:
         raise HTTPException(422, "Introduce tu nombre completo.")
+    if payload.date_of_birth > date.today():
+        raise HTTPException(422, "Introduce una fecha de nacimiento válida.")
+    registration_age = customer_age_on(payload.date_of_birth)
+    if registration_age is None or registration_age < 20:
+        raise HTTPException(403, "Frankey RentalsCars requires customers to be at least 20 years old to rent a vehicle.")
     if provider == "password" and (not email or not email_verified):
         raise HTTPException(
             403,
@@ -3181,6 +3223,7 @@ def complete_customer_registration(
             last_name=parts[1] if len(parts) > 1 else "",
             email=email,
             phone=phone,
+            date_of_birth=payload.date_of_birth,
             status="PENDING_REGISTRATION",
         )
         s.add(customer)
@@ -3188,6 +3231,7 @@ def complete_customer_registration(
     customer.last_name = parts[1] if len(parts) > 1 else ""
     customer.email = email
     customer.phone = phone
+    customer.date_of_birth = payload.date_of_birth
     customer.status = "PENDING_REGISTRATION" if REQUIRE_IDENTITY_FOR_REGISTRATION and user.identity_status != "verified" else "ACTIVE"
 
     consent = s.query(UserConsent).filter_by(user_id=user.id).first()
@@ -3299,6 +3343,7 @@ def accept_consent(
     customer = s.query(Customer).filter_by(user_id=u.id).first()
     if (
         customer
+        and customer.date_of_birth
         and u.name.strip()
         and u.phone.strip()
         and u.phone_verified
@@ -3377,6 +3422,8 @@ def profile(
     )
 
     u.name = " ".join(payload.name.strip().split())
+    if payload.date_of_birth and payload.date_of_birth > date.today():
+        raise HTTPException(422, "Introduce una fecha de nacimiento válida.")
     next_phone = payload.phone.strip()[:40]
     if next_phone != (u.phone or ""):
         u.phone_verified = False
@@ -3388,6 +3435,8 @@ def profile(
         customer.last_name = parts[1] if len(parts) > 1 else ""
         customer.phone = u.phone
         customer.email = u.email
+        if payload.date_of_birth is not None:
+            customer.date_of_birth = payload.date_of_birth
 
     s.commit()
 
@@ -3395,6 +3444,7 @@ def profile(
         "ok": True,
         "name": u.name,
         "phone": u.phone,
+        "dateOfBirth": customer.date_of_birth.isoformat() if customer and customer.date_of_birth else "",
     }
 
 
