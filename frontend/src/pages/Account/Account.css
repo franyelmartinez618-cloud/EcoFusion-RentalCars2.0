@@ -115,3 +115,10 @@
 .account-profile-note{margin:0 18px 12px;color:var(--color-text-secondary);font-size:11px;line-height:1.6}
 .registration-field-note{margin:-7px 0 2px;color:var(--color-text-secondary);font-size:11px;line-height:1.5}
 @media(max-width:560px){.account-profile-form{grid-template-columns:1fr;padding:0 14px 15px}.account-profile-form__actions{align-items:stretch;flex-direction:column}.account-profile-form__actions .button{width:100%;justify-content:center}}
+
+
+.account-demo-payment-note{display:grid;gap:4px;margin:0 18px 16px;padding:12px 14px;border:1px solid #e5c77e;border-radius:11px;background:color-mix(in srgb,#f5c95f 10%,var(--color-card))}
+.account-demo-payment-note strong{color:#89601d;font-size:11px}
+.account-demo-payment-note span,.account-demo-status-note{color:var(--color-text-secondary);font-size:10px;line-height:1.5}
+.account-demo-status-note{display:block;margin-top:5px;color:#9a742b!important}
+
