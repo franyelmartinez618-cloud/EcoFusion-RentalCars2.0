@@ -8,13 +8,26 @@ import { PHONE_COUNTRIES, getPhoneCountryFromNumber, normalizePhoneNumber, valid
 import "../SimplePages.css";
 import "./AccountSetup.css";
 
+function californiaTodayParts() {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Los_Angeles",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const value = Object.fromEntries(parts.filter((part) => part.type !== "literal").map((part) => [part.type, Number(part.value)]));
+  return { year: value.year, month: value.month, day: value.day };
+}
+
 function calculateAge(dateValue) {
   const parts = String(dateValue || "").split("-").map(Number);
   if (parts.length !== 3 || parts.some((part) => !Number.isFinite(part) || part < 1)) return null;
   const [year, month, day] = parts;
-  const today = new Date();
-  if (year > today.getFullYear() || month > 12 || day > 31) return null;
-  return today.getFullYear() - year - ((today.getMonth() + 1 < month || (today.getMonth() + 1 === month && today.getDate() < day)) ? 1 : 0);
+  const dob = new Date(year, month - 1, day);
+  if (dob.getFullYear() !== year || dob.getMonth() !== month - 1 || dob.getDate() !== day) return null;
+  const today = californiaTodayParts();
+  if (year > today.year || (year === today.year && (month > today.month || (month === today.month && day > today.day)))) return null;
+  return today.year - year - ((today.month < month || (today.month === month && today.day < day)) ? 1 : 0);
 }
 
 export default function AccountSetup() {
@@ -267,7 +280,7 @@ export default function AccountSetup() {
                 <form className="simple-form" onSubmit={(e) => { e.preventDefault(); nextFromProfile(); }}>
                   <label>{t.homeUi.setupFullName}<input value={name} onChange={e => setName(e.target.value)} autoComplete="name" required /></label>
                   <label>{t.homeUi.emailLabel}<input value={user?.email || firebaseUser?.email || ""} readOnly /></label>
-                  <label>{t.homeUi.setupBirthDate}<input type="date" value={dateOfBirth} onChange={e => setDateOfBirth(e.target.value)} max={new Date().toISOString().slice(0, 10)} autoComplete="bday" required /></label>
+                  <label>{t.homeUi.setupBirthDate}<input type="date" value={dateOfBirth} onChange={e => setDateOfBirth(e.target.value)} max={new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date())} autoComplete="bday" required /></label>
                   <p className="registration-field-note">{t.homeUi.setupAgePolicy}</p>
                   <label>{t.homeUi.phoneCountryLabel}
                     <select value={phoneCountry} onChange={e => setPhoneCountry(e.target.value)}>
