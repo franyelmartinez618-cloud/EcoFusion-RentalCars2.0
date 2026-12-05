@@ -8,6 +8,28 @@ import { PHONE_COUNTRIES, getPhoneCountryFromNumber, normalizePhoneNumber, valid
 import "../SimplePages.css";
 import "./AccountSetup.css";
 
+function californiaTodayParts() {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Los_Angeles",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const value = Object.fromEntries(parts.filter((part) => part.type !== "literal").map((part) => [part.type, Number(part.value)]));
+  return { year: value.year, month: value.month, day: value.day };
+}
+
+function calculateAge(dateValue) {
+  const parts = String(dateValue || "").split("-").map(Number);
+  if (parts.length !== 3 || parts.some((part) => !Number.isFinite(part) || part < 1)) return null;
+  const [year, month, day] = parts;
+  const dob = new Date(year, month - 1, day);
+  if (dob.getFullYear() !== year || dob.getMonth() !== month - 1 || dob.getDate() !== day) return null;
+  const today = californiaTodayParts();
+  if (year > today.year || (year === today.year && (month > today.month || (month === today.month && day > today.day)))) return null;
+  return today.year - year - ((today.month < month || (today.month === month && today.day < day)) ? 1 : 0);
+}
+
 export default function AccountSetup() {
   const {
     user,
@@ -29,6 +51,7 @@ export default function AccountSetup() {
     return user?.name || firebaseUser?.displayName || savedName;
   });
   const [phone, setPhone] = useState(user?.phone || firebaseUser?.phoneNumber || "");
+  const [dateOfBirth, setDateOfBirth] = useState(user?.dateOfBirth || "");
   const [phoneCountry, setPhoneCountry] = useState(getPhoneCountryFromNumber(user?.phone || firebaseUser?.phoneNumber || "") || "US");
   const isDraftRegistration = Boolean(user?.registrationDraft);
   const [verificationCode, setVerificationCode] = useState("");
@@ -55,12 +78,20 @@ export default function AccountSetup() {
       setError(t.homeUi.setupNameError);
       return false;
     }
+    if (!dateOfBirth || calculateAge(dateOfBirth) === null) {
+      setError(t.homeUi.setupBirthDateError);
+      return false;
+    }
+    if (calculateAge(dateOfBirth) < 20) {
+      setError(t.homeUi.setupAgeMinimumError);
+      return false;
+    }
     if (!validatePhoneNumber(phone, phoneCountry)) {
       setError(t.homeUi.setupPhoneError);
       return false;
     }
     if (!isDraftRegistration) {
-      await apiClient.updateProfile(name, normalizePhoneNumber(phone, phoneCountry));
+      await apiClient.updateProfile(name, normalizePhoneNumber(phone, phoneCountry), dateOfBirth);
       await refreshSession();
     }
     // New registrations keep profile fields only in this form until the final
@@ -141,6 +172,7 @@ export default function AccountSetup() {
       await completeRegistration({
         profileName: name.trim(),
         phone: normalizePhoneNumber(phone, phoneCountry),
+        dateOfBirth,
         verificationMethod,
         privacyVersion: "2026-09-16",
         termsVersion: "2026-09-16",
@@ -228,7 +260,7 @@ export default function AccountSetup() {
               <span className="page-hero__eyebrow">{t.homeUi.setupEyebrow}</span>
               <h1>{t.homeUi.setupTitle}</h1>
               <p>{t.homeUi.setupDescription}</p>
-              <button type="button" className="registration-exit" onClick={exitRegistration} disabled={busy}>Cancelar y eliminar registro pendiente</button>
+              <button type="button" className="registration-exit" onClick={exitRegistration} disabled={busy}>{t.homeUi.registrationCancel}</button>
             </div>
 
             <div className="registration-progress" aria-label={t.homeUi.registrationProgressLabel}>
@@ -248,6 +280,8 @@ export default function AccountSetup() {
                 <form className="simple-form" onSubmit={(e) => { e.preventDefault(); nextFromProfile(); }}>
                   <label>{t.homeUi.setupFullName}<input value={name} onChange={e => setName(e.target.value)} autoComplete="name" required /></label>
                   <label>{t.homeUi.emailLabel}<input value={user?.email || firebaseUser?.email || ""} readOnly /></label>
+                  <label>{t.homeUi.setupBirthDate}<input type="date" value={dateOfBirth} onChange={e => setDateOfBirth(e.target.value)} max={new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date())} autoComplete="bday" required /></label>
+                  <p className="registration-field-note">{t.homeUi.setupAgePolicy}</p>
                   <label>{t.homeUi.phoneCountryLabel}
                     <select value={phoneCountry} onChange={e => setPhoneCountry(e.target.value)}>
                       {Object.entries(PHONE_COUNTRIES).map(([code, config]) => <option key={code} value={code}>{config.label}</option>)}

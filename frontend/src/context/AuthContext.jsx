@@ -912,6 +912,7 @@ export function AuthProvider({ children }) {
     const completeRegistration = useCallback(async ({
         profileName,
         phone,
+        dateOfBirth,
         verificationMethod = "phone",
         privacyVersion,
         termsVersion,
@@ -926,6 +927,7 @@ export function AuthProvider({ children }) {
                 id_token: idToken,
                 profile_name: profileName,
                 phone,
+                date_of_birth: dateOfBirth,
                 verification_method: verificationMethod,
                 privacy_version: privacyVersion,
                 terms_version: termsVersion,

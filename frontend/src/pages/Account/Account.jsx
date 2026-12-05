@@ -18,7 +18,7 @@ function Avatar({ name = "Usuario", photoURL = "" }) { const [failed,setFailed] 
 
 function Account() {
     const { translations: t, language } = useApp();
-    const { user, logout, firebaseUser, linkGoogle } = useAuth();
+    const { user, logout, firebaseUser, linkGoogle, refreshSession } = useAuth();
     const { account, reservations: cachedReservations, payments: cachedPayments, vehicles } = useAppData();
     const [serverReservations, setServerReservations] = useState([]);
     const [serverPayments, setServerPayments] = useState([]);
@@ -58,7 +58,7 @@ function Account() {
         window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
     };
     const profile = user || account.currentUser || { name: "Customer", email: "", phone: "" };
-    const tabs = [["overview", t.accountPage.overview], ["reservations", t.accountPage.reservations], ["payments", t.accountPage.payments], ["reviews", language === "es" ? "Mis valoraciones" : "My reviews"], ["profile", t.accountPage.profile], ["identity", t.identity.title], ["notifications", language === "es" ? "Notificaciones" : "Notifications"]];
+    const tabs = [["overview", t.accountPage.overview], ["reservations", t.accountPage.reservations], ["payments", t.accountPage.payments], ["reviews", t.accountPage.reviews], ["profile", t.accountPage.profile], ["identity", t.identity.title], ["notifications", t.accountPage.notifications]];
     const myReservations = useMemo(() => serverLoading ? cachedReservations.filter((r) => r.customer === profile.name) : serverReservations, [serverLoading, cachedReservations, serverReservations, profile.name]);
     const myPayments = useMemo(() => serverLoading ? cachedPayments.filter((p) => p.customer === profile.name) : serverPayments, [serverLoading, cachedPayments, serverPayments, profile.name]);
     const next = myReservations.find((r) => ["CONFIRMED", "ACTIVE", "PAYMENT_PENDING"].includes(r.status));
@@ -73,7 +73,7 @@ function Account() {
                     {active === "reservations" && <Reservations t={t} reservations={myReservations} vehicles={vehicles} language={language} paymentAvailable={paymentAvailable} />}
                     {active === "payments" && <Payments t={t} payments={myPayments} language={language} />}
                     {active === "reviews" && <CustomerReviews reservations={myReservations} language={language} />}
-                    {active === "profile" && <Profile t={t} user={profile} firebaseUser={firebaseUser} linkGoogle={linkGoogle} />}
+                    {active === "profile" && <Profile t={t} user={profile} firebaseUser={firebaseUser} linkGoogle={linkGoogle} refreshSession={refreshSession} />}
                     {active === "identity" && <IdentityVerification />}
                     {active === "notifications" && <><DevicePushPrompt language={language} /><NotificationInbox language={language} /></>}
                 </main>
@@ -215,24 +215,96 @@ function PaymentRows({ payments, language = "es" }) {
         </div>
     </article>)}</div>;
 }
-function Profile({ t, user, firebaseUser, linkGoogle }) {
-    const [linking,setLinking]=useState(false);
-    const [linkMessage,setLinkMessage]=useState("");
-    const [linkError,setLinkError]=useState("");
-    const providers=firebaseUser?.providerData?.map((item)=>item.providerId)||[];
-    const googleLinked=providers.includes("google.com");
-    const emailVerified=Boolean(firebaseUser?.emailVerified);
-    const handleLinkGoogle=async()=>{setLinking(true);setLinkMessage("");setLinkError("");try{await linkGoogle();setLinkMessage(t.accountPage.linkGoogleSuccess)}catch(err){setLinkError(err.message||t.accountPage.linkGoogleError)}finally{setLinking(false)}};
+function californiaTodayParts() {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Los_Angeles",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const value = Object.fromEntries(parts.filter((part) => part.type !== "literal").map((part) => [part.type, Number(part.value)]));
+  return { year: value.year, month: value.month, day: value.day };
+}
+
+function calculateAccountAge(dateValue) {
+    const match = String(dateValue || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return null;
+    const [, yearText, monthText, dayText] = match;
+    const year = Number(yearText), month = Number(monthText), day = Number(dayText);
+    const dob = new Date(year, month - 1, day);
+    if (dob.getFullYear() !== year || dob.getMonth() !== month - 1 || dob.getDate() !== day) return null;
+    const today = californiaTodayParts();
+    if (year > today.year || (year === today.year && (month > today.month || (month === today.month && day > today.day)))) return null;
+    return today.year - year - ((today.month < month || (today.month === month && today.day < day)) ? 1 : 0);
+}
+
+function Profile({ t, user, firebaseUser, linkGoogle, refreshSession }) {
+    const [name, setName] = useState(user.name || "");
+    const [phone, setPhone] = useState(user.phone || "");
+    const [dateOfBirth, setDateOfBirth] = useState(user.dateOfBirth || "");
+    const [saving, setSaving] = useState(false);
+    const [linking, setLinking] = useState(false);
+    const [profileNotice, setProfileNotice] = useState("");
+    const [profileError, setProfileError] = useState("");
+    const [linkMessage, setLinkMessage] = useState("");
+    const [linkError, setLinkError] = useState("");
+    const providers = firebaseUser?.providerData?.map((item) => item.providerId) || [];
+    const googleLinked = providers.includes("google.com");
+    const emailVerified = Boolean(firebaseUser?.emailVerified);
+    const handleSaveProfile = async (event) => {
+        event.preventDefault();
+        setProfileNotice("");
+        setProfileError("");
+        if (!name.trim() || !phone.trim() || !dateOfBirth) {
+            setProfileError(t.accountPage.profileSaveError);
+            return;
+        }
+        const age = calculateAccountAge(dateOfBirth);
+        if (age === null || age < 20) {
+            setProfileError(t.accountPage.profileAgeMinimum);
+            return;
+        }
+        setSaving(true);
+        try {
+            await apiClient.updateProfile(name.trim(), phone.trim(), dateOfBirth);
+            await refreshSession();
+            setProfileNotice(t.accountPage.profileSaved);
+        } catch (error) {
+            setProfileError(error.message || t.accountPage.profileSaveError);
+        } finally {
+            setSaving(false);
+        }
+    };
+    const handleLinkGoogle = async () => {
+        setLinking(true); setLinkMessage(""); setLinkError("");
+        try { await linkGoogle(); setLinkMessage(t.accountPage.linkGoogleSuccess); }
+        catch (error) { setLinkError(error.message || t.accountPage.linkGoogleError); }
+        finally { setLinking(false); }
+    };
     return <>
       <section className="account-panel">
-        <div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.profileKicker}</span><h2>{t.accountPage.rentalProfile}</h2></div></div>
-        <div className="profile-grid"><label>{t.accountPage.fullName}<input value={user.name||""} readOnly /></label><label>{t.account.email}<input value={user.email||""} readOnly /></label><label>{t.accountPage.phone}<input value={user.phone||""} readOnly /></label><label>{t.accountPage.memberSince}<input value={user.memberSince||""} readOnly /></label></div>
+        <div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.profileKicker}</span><h2>{t.accountPage.rentalProfile}</h2><p>{t.accountPage.profileEditHelp}</p></div></div>
+        <form className="profile-grid account-profile-form" onSubmit={handleSaveProfile}>
+          <label>{t.accountPage.fullName}<input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" minLength={2} maxLength={160} required /></label>
+          <label>{t.account.email}<input value={user.email || ""} readOnly /></label>
+          <label>{t.accountPage.phone}<input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" maxLength={40} /></label>
+          <label>{t.accountPage.dateOfBirth}<input type="date" value={dateOfBirth} onChange={(event) => setDateOfBirth(event.target.value)} max={new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date())} autoComplete="bday" required /></label>
+          <div className="account-profile-form__actions">
+            <button className="button button--primary" type="submit" disabled={saving}>{saving ? t.accountPage.savingProfile : t.accountPage.saveProfile}</button>
+            {profileNotice && <p className="auth-success" role="status">{profileNotice}</p>}
+            {profileError && <p className="auth-error" role="alert">{profileError}</p>}
+          </div>
+        </form>
+        <p className="account-profile-note">{t.accountPage.ageRuleNotice}</p>
+        <p className="account-profile-note">{t.accountPage.identityDocumentsSecure}</p>
+        {user.contactVerified === false && !user.phoneVerified && <p className="identity-setup-message" role="status">{t.accountPage.contactVerificationRequired} <Link to="/complete-account">{t.nav.completeRegistration} →</Link></p>}
       </section>
       <section className="account-panel account-security account-security--profile">
         <span className="account-kicker">{t.accountPage.securityKicker}</span><h2>{t.accountPage.securityTitle}</h2>
-        <div className="security-status-grid"><div><strong>{t.accountPage.emailStatus}</strong><span>{emailVerified?t.accountPage.verified:t.accountPage.unverified}</span></div><div><strong>{t.accountPage.providerStatus}</strong><span>{googleLinked?t.accountPage.googleLinked:t.accountPage.googleNotLinked}</span></div></div>
-        {!googleLinked && <button type="button" className="button button--primary" onClick={handleLinkGoogle} disabled={linking}>{linking?t.accountPage.linkingGoogle:t.accountPage.linkGoogle}</button>}
-        {linkError&&<p className="auth-error">{linkError}</p>}{linkMessage&&<p className="auth-success">{linkMessage}</p>}
+        <div className="security-status-grid"><div><strong>{t.accountPage.emailStatus}</strong><span>{emailVerified ? t.accountPage.verified : t.accountPage.unverified}</span></div><div><strong>{t.accountPage.providerStatus}</strong><span>{googleLinked ? t.accountPage.googleLinked : t.accountPage.googleNotLinked}</span></div></div>
+        {!googleLinked && <button type="button" className="button button--primary" onClick={handleLinkGoogle} disabled={linking}>{linking ? t.accountPage.linkingGoogle : t.accountPage.linkGoogle}</button>}
+        {linkError && <p className="auth-error">{linkError}</p>}
+        {linkMessage && <p className="auth-success">{linkMessage}</p>}
         <p>{t.accountPage.securityDescription}</p>
       </section>
     </>;

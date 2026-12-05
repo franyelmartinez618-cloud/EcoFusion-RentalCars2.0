@@ -15,13 +15,14 @@ import "./Admin.css";
 const PUBLIC_SITE_URL = "https://frankey-rentalscars.frankeyrcs.workers.dev/";
 
 const moduleDefs = [
-    ["overview", "◫"], ["vehicles", "▣"], ["reservations", "□"], ["payments", "$"],
+    ["overview", "◫"], ["vehicles", "▣"], ["reservations", "□"], ["customers", "♙"], ["payments", "$"],
     ["reviews", "★"], ["content", "▤"], ["support", "?"], ["maintenance", "⚙"], ["security", "⌑"], ["notifications", "◉"],
 ];
 
 const collectionFields = {
     vehicles: ["id", "name", "slug", "category", "pricePerDay", "seats", "transmission", "fuel", "color", "year", "luggage", "description", "features", "gallery", "location", "status", "imageUrl", "offerEnabled", "offerTitle", "offerDiscountPercent"],
     reservations: ["id", "customer", "vehicle", "pickupAt", "returnAt", "identityStatus", "status", "total", "currency"],
+    customers: ["id", "name", "email", "phone", "status", "contactVerified", "phoneVerified", "ageVerified", "identityStatus", "createdAt"],
     payments: ["id", "reservation", "customer", "amount", "status", "method", "date", "squareStatus"],
     reviews: ["id", "name", "email", "vehicle", "rating", "status", "quote", "createdAt"],
     support: ["id", "name", "email", "phone", "message", "status", "createdAt"],
@@ -34,6 +35,14 @@ function valueType(field) { return ["price", "pricePerDay", "total", "rating", "
 function CRUDTable({ t, title, rows = [], type, onAdd, onEdit, onDelete, allowDelete = true, allowEdit = true, language = "es" }) {
     const [query, setQuery] = useState("");
     const fields = collectionFields[type] || Object.keys(rows[0] || { id: "", status: "", notes: "" });
+    const es = language === "es";
+    const identityStatusLabels = es
+        ? { verified: "Verificada", pending: "En revisión", review: "Revisión manual", failed: "No aprobada", not_started: "Sin iniciar" }
+        : { verified: "Verified", pending: "In review", review: "Manual review", failed: "Not approved", not_started: "Not started" };
+    const customerFieldLabels = es
+        ? { contactVerified: "Contacto verificado", phoneVerified: "Teléfono verificado", ageVerified: "Edad mínima cumplida" }
+        : { contactVerified: "Contact verified", phoneVerified: "Phone verified", ageVerified: "Minimum age met" };
+    const yesNo = (value) => value ? (es ? "Sí" : "Yes") : (es ? "No" : "No");
     const filtered = rows.filter((row) => !query.trim() || Object.values(row).some((value) => String(value).toLowerCase().includes(query.toLowerCase())));
 
     if (type === "vehicles") {
@@ -95,7 +104,10 @@ function CRUDTable({ t, title, rows = [], type, onAdd, onEdit, onDelete, allowDe
     return <section className="admin-panel">
         <div className="admin-panel__header"><div><span className="admin-kicker">{t.admin.crudKicker}</span><h2>{title}</h2></div>{onAdd && <button className="admin-button admin-button--primary" type="button" onClick={onAdd}>+ {t.common.addRecord}</button>}</div>
         <div className="admin-toolbar"><label className="admin-search">⌕<input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.admin.searchPlaceholder} /></label><span>{filtered.length} {t.common.records}</span></div>
-        <div className="admin-table-wrap"><div className="admin-table-scroll"><table><thead><tr>{fields.map((field) => <th key={field}>{labelize(field)}</th>)}<th>{t.admin.actions}</th></tr></thead><tbody>{filtered.map((row) => <tr key={row.id}>{fields.map((field) => <td key={field}>{field === "rating" ? `${row[field]}/5` : field === "identityStatus" ? ({ verified: "Verificada", pending: "En revisión", review: "Revisión manual", failed: "No aprobada", not_started: "Sin iniciar" }[String(row[field] || "not_started")] || "Sin iniciar") : ["price","total","amount"].includes(field) ? `${row[field]}` : String(row[field] ?? "—")}</td>)}<td><div className="admin-row-actions">{allowEdit && <button type="button" onClick={() => onEdit(row)}>{t.common.edit}</button>}{allowDelete && <button type="button" onClick={() => onDelete(row.id)}>{t.common.delete}</button>}</div></td></tr>)}</tbody></table></div></div>
+        <div className="admin-table-wrap"><div className="admin-table-scroll"><table><thead><tr>{fields.map((field) => <th key={field}>{type === "customers" ? (customerFieldLabels[field] || labelize(field)) : labelize(field)}</th>)}{(allowEdit || allowDelete) && <th>{t.admin.actions}</th>}</tr></thead><tbody>
+            {filtered.length === 0 && <tr><td colSpan={fields.length + (allowEdit || allowDelete ? 1 : 0)} className="admin-table-empty">{type === "customers" ? (es ? "Todavía no hay cuentas de clientes registradas." : "No customer accounts have been registered yet.") : (es ? "No se encontraron registros." : "No records found.")}</td></tr>}
+            {filtered.map((row) => <tr key={row.id}>{fields.map((field) => <td key={field}>{field === "rating" ? `${row[field]}/5` : field === "identityStatus" ? (identityStatusLabels[String(row[field] || "not_started")] || identityStatusLabels.not_started) : type === "customers" && ["contactVerified","phoneVerified","ageVerified"].includes(field) ? yesNo(row[field]) : type === "customers" && field === "status" ? ({ACTIVE: es ? "Activa" : "Active", PENDING_REGISTRATION: es ? "Registro pendiente" : "Registration pending", INACTIVE: es ? "Inactiva" : "Inactive", DELETED: es ? "Eliminada" : "Deleted"}[String(row[field] || "").toUpperCase()] || String(row[field] || "—")) : type === "customers" && field === "role" ? (row[field] === "admin" ? (es ? "Administración" : "Administrator") : (es ? "Cliente" : "Customer")) : ["price","total","amount"].includes(field) ? `${row[field]}` : String(row[field] ?? "—")}</td>)}{(allowEdit || allowDelete) && <td><div className="admin-row-actions">{allowEdit && <button type="button" onClick={() => onEdit(row)}>{t.common.edit}</button>}{allowDelete && <button type="button" onClick={() => onDelete(row.id)}>{t.common.delete}</button>}</div></td>}</tr>)}
+        </tbody></table></div></div>
     </section>;
 }
 function Editor({ t, type, row, onCancel, onSave, vehicles = [], language }) {
@@ -285,7 +297,7 @@ function Admin() {
     const { theme, language, toggleTheme, toggleLanguage, translations: t } = useApp();
     const { user, logout } = useAuth();
     const app = useAppData();
-    const [remote, setRemote] = useState({ vehicles: [], reservations: [], payments: [], invoices: [], inquiries: [], maintenance: [], reviews: [] });
+    const [remote, setRemote] = useState({ vehicles: [], reservations: [], customers: [], payments: [], invoices: [], inquiries: [], maintenance: [], reviews: [] });
     const [serverReady, setServerReady] = useState(false);
     const [remoteErrors, setRemoteErrors] = useState([]);
     const [active, setActive] = useState(() => {
@@ -332,9 +344,9 @@ function Admin() {
 
 
     const refreshRemote = async () => {
-        const keys = ["vehicles", "reservations", "payments", "invoices", "inquiries", "maintenance", "site", "reviews"];
+        const keys = ["vehicles", "reservations", "customers", "payments", "invoices", "inquiries", "maintenance", "site", "reviews"];
         const requests = [
-            apiClient.adminVehicles(), apiClient.adminReservations(), apiClient.adminPayments(),
+            apiClient.adminVehicles(), apiClient.adminReservations(), apiClient.adminCustomers(), apiClient.adminPayments(),
             apiClient.adminInvoices(), apiClient.adminInquiries(), apiClient.adminMaintenance(),
             apiClient.adminSiteConfiguration(), apiClient.adminReviews(),
         ];
@@ -407,6 +419,7 @@ function Admin() {
     const collections = {
         vehicles: remote.vehicles,
         reservations: remote.reservations,
+        customers: remote.customers,
         payments: remote.payments,
         support: remote.inquiries,
         maintenance: remote.maintenance,
@@ -530,6 +543,7 @@ function Admin() {
                     <CRUDTable t={t} title={titles.vehicles} rows={collections.vehicles} type="vehicles" onAdd={() => openEditor("vehicles")} onEdit={(row) => openEditor("vehicles", row)} onDelete={(id) => remove("vehicles", id)} allowEdit allowDelete language={language} />
                 </section>}
                 {active === "reservations" && <CRUDTable t={t} title={titles.reservations} rows={collections.reservations} type="reservations" onEdit={(row) => openEditor("reservations", row)} allowEdit allowDelete={false} />}
+                {active === "customers" && <section className="admin-panel"><div className="admin-panel__header"><div><span className="admin-kicker">{language === "es" ? "CUENTAS DE CLIENTES" : "CUSTOMER ACCOUNTS"}</span><h2>{titles.customers}</h2><p>{language === "es" ? "Consulta las cuentas registradas, sus datos de contacto y el estado de verificación. Los documentos de identidad no se almacenan en este listado." : "Review registered accounts, contact details and verification status. Identity documents are not stored in this list."}</p></div></div><CRUDTable t={t} title={titles.customers} rows={collections.customers} type="customers" allowEdit={false} allowDelete={false} language={language} /></section>}
                 {active === "payments" && <PaymentsManager t={t} rows={collections.payments} language={language} />}
                 {active === "notifications" && <NotificationInbox language={language} />}
                 {active === "security" && <AdminSecuritySettings language={language} flash={flash} />}

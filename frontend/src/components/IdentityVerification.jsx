@@ -20,7 +20,7 @@ export default function IdentityVerification() {
       setCanStart(Boolean(data.canStart ?? data.configured));
       setApprovalSyncConfigured(Boolean(data.approvalSyncConfigured ?? data.webhookConfigured ?? data.configured));
     } catch (err) {
-      setError(err.message || "No se pudo consultar la verificación de identidad.");
+      setError(es ? (err.message || "No se pudo consultar la verificación de identidad.") : "We could not load identity verification. Please try again.");
     }
   };
 
@@ -61,7 +61,7 @@ export default function IdentityVerification() {
           : "The provider did not return a verification link. No document was submitted; please try again.");
       }
     } catch (err) {
-      setError(err.message || "No se pudo iniciar la verificación.");
+      setError(es ? (err.message || "No se pudo iniciar la verificación.") : "We could not start identity verification. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -112,8 +112,8 @@ export default function IdentityVerification() {
     {identityUrl && <a className="text-link identity-reopen-link" href={identityUrl} target="_blank" rel="noreferrer">{es ? "Abrir verificación" : "Open verification"}</a>}
     <p className="identity-privacy">
       {es
-        ? "La política de alquiler exige mínimo 20 años y licencia vigente. El proceso de Persona podrá ofrecer cámara o galería según la plantilla habilitada. La revisión automática de brillo, nitidez y validez debe estar activada en el módulo de documentos de Persona."
-        : "Rental approval requires a minimum age of 20 and a valid driver’s license. Persona can offer camera or gallery access according to the enabled template. Automatic brightness, sharpness and document checks must be enabled in Persona’s document module."}
+        ? "La política de alquiler exige que el conductor tenga al menos 20 años y una licencia vigente. La verificación se realiza mediante un proceso privado del proveedor; no adjuntes documentos ni introduzcas números de identificación en esta página."
+        : "Rental approval requires the driver to be at least 20 years old and hold a valid driver’s license. Identity documents are reviewed through a private provider flow; do not attach documents or enter identification numbers on this page."}
       {" "}{t.identity.privacy}
     </p>
   </section>;

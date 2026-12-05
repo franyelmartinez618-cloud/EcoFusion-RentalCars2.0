@@ -169,7 +169,7 @@ export const apiClient = {
   adminCreateVehicle: (payload) => api("/admin/vehicles", { method: "POST", body: JSON.stringify(payload) }),
   adminUpdateVehicle: (id, payload) => api(`/admin/vehicles/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(payload) }),
   adminDeleteVehicle: (id) => api(`/admin/vehicles/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  updateProfile: (name, phone = "") => api("/auth/profile", { method: "PATCH", body: JSON.stringify({ name, phone }) }),
+  updateProfile: (name, phone = "", dateOfBirth = "") => api("/auth/profile", { method: "PATCH", body: JSON.stringify({ name, phone, date_of_birth: dateOfBirth || null }) }),
   consent: (payload) => api("/auth/consent", { method: "POST", body: JSON.stringify(payload) }),
   security: () => api("/admin/security"),
   adminStartRecoveryEmailBinding: (email) => api("/admin/security/recovery-email/start", { method: "POST", body: JSON.stringify({ email }) }),

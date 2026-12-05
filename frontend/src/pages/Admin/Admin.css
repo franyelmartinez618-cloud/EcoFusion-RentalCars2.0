@@ -683,3 +683,5 @@ html[data-theme="dark"] .admin-vehicle-delete{border-color:#8a3b48!important;bac
 .admin-media-embed>iframe{object-fit:initial}
 @media(max-width:760px){.admin-vehicle-row{grid-template-columns:88px minmax(0,1fr);gap:12px}.admin-vehicle-row__image{width:88px;height:68px}.admin-vehicle-row__title{align-items:flex-start;flex-direction:column;gap:7px}.admin-vehicle-row__actions{grid-column:2;justify-content:flex-start}.admin-vehicle-row__actions button{min-height:32px}}
 @media(max-width:420px){.admin-vehicle-list{padding:0 12px 12px}.admin-vehicle-row{grid-template-columns:76px minmax(0,1fr);gap:10px;padding:13px 0}.admin-vehicle-row__image{width:76px;height:62px}.admin-vehicle-row__title strong{font-size:12px}.admin-vehicle-row__meta{gap:6px 9px}}
+
+.admin-table-empty{padding:26px 16px!important;text-align:center;color:var(--color-text-secondary);font-size:12px}

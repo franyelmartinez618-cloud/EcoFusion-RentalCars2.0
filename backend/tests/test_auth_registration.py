@@ -1,4 +1,5 @@
 import unittest
+from datetime import date
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -11,6 +12,8 @@ from main import (
     REQUIRE_IDENTITY_FOR_REGISTRATION,
     PERSONA_IDENTITY_EVENT_STATUS,
     _user_registration_state,
+    customer_age_on,
+    user_contact_is_verified,
 )
 
 
@@ -50,8 +53,8 @@ def make_user(*, provider="password", email="customer@example.com", name="Jane C
     )
 
 
-def make_customer(status="ACTIVE"):
-    return Customer(user_id=42, status=status)
+def make_customer(status="ACTIVE", date_of_birth=date(2000, 4, 10)):
+    return Customer(user_id=42, status=status, date_of_birth=date_of_birth)
 
 
 def make_consent():
@@ -73,7 +76,7 @@ class CustomerRegistrationStateTests(unittest.TestCase):
         self.assertIsNone(customer)
         self.assertIsNone(consent)
         self.assertTrue(privacy_required)
-        self.assertFalse(profile_required)
+        self.assertTrue(profile_required)
         self.assertEqual(status, "registration_required")
 
     def test_phone_only_customer_can_be_ready_after_phone_and_consent(self):
@@ -108,6 +111,23 @@ class CustomerRegistrationStateTests(unittest.TestCase):
 
 
 
+    def test_customer_without_birth_date_must_complete_the_rental_profile(self):
+        user = make_user()
+        _, _, _, profile_required, status = _user_registration_state(
+            FakeSession(customer=make_customer(date_of_birth=None), consent=make_consent()), user
+        )
+        self.assertTrue(profile_required)
+        self.assertEqual(status, "profile_required")
+
+    def test_minimum_age_is_calculated_on_the_actual_birthday(self):
+        self.assertEqual(customer_age_on(date(2006, 12, 6), date(2026, 12, 5)), 19)
+        self.assertEqual(customer_age_on(date(2006, 12, 5), date(2026, 12, 5)), 20)
+        self.assertIsNone(customer_age_on(date(2027, 1, 1), date(2026, 12, 5)))
+
+    def test_california_local_calendar_date_is_used_by_default(self):
+        with patch.object(main, "california_today", return_value=date(2026, 12, 5)):
+            self.assertEqual(customer_age_on(date(2006, 12, 5)), 20)
+            self.assertEqual(customer_age_on(date(2006, 12, 6)), 19)
     def test_revoked_firebase_token_does_not_fall_back_to_jwt_only_validation(self):
         firebase_auth_stub = SimpleNamespace(
             verify_id_token=Mock(side_effect=ValueError("Firebase token revoked"))
@@ -126,6 +146,12 @@ class CustomerRegistrationStateTests(unittest.TestCase):
         self.assertEqual(PERSONA_IDENTITY_EVENT_STATUS["inquiry.completed"], "pending")
         self.assertEqual(PERSONA_IDENTITY_EVENT_STATUS["inquiry.approved"], "verified")
         self.assertNotEqual(PERSONA_IDENTITY_EVENT_STATUS["inquiry.completed"], "verified")
+
+    def test_email_contact_verification_is_accepted_without_phone_claim(self):
+        user = make_user(phone_verified=False, contact_verified=True)
+
+        self.assertTrue(user_contact_is_verified(user))
+        self.assertFalse(user.phone_verified)
 
     def test_email_verified_contact_can_be_active_without_claiming_phone_verification(self):
         user = make_user(phone_verified=False, contact_verified=True)
