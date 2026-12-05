@@ -754,6 +754,7 @@ const en = {
         ageRuleNotice: "Frankey RentalsCars rental policy requires the driver to be at least 20 years old.",
         identityDocumentsSecure: "Your driver’s license and identity documents are checked through a private verification process. Do not enter document numbers or attach documents to this profile.",
         contactVerificationRequired: "You changed your phone number. Verify your contact method again before requesting a reservation.",
+        profileAgeMinimum: "The driver must be at least 20 years old to rent a vehicle.",
         memberSince: "Member since",
         prototypeProfile: "Customer profile",
         profileLater: "Your profile information is managed securely from your account.",
