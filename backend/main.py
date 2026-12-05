@@ -1856,7 +1856,7 @@ def require_rental_ready(
         raise HTTPException(409, "Complete your FRANKEY registration before making a reservation.")
     if customer.status != "ACTIVE":
         raise HTTPException(403, "Your account verification must be completed before making a reservation.")
-    if not (getattr(u, "contact_verified", False) or u.phone_verified):
+    if not user_contact_is_verified(u):
         raise HTTPException(403, "Verify your current phone number or email before making a reservation.")
     age = customer_age_on(customer.date_of_birth)
     if age is None:
@@ -2498,6 +2498,11 @@ def health():
 # AUTH
 # ============================================================
 
+def user_contact_is_verified(u: User) -> bool:
+    """Treat the recorded phone or email verification method as the account's contact proof."""
+    return bool(getattr(u, "contact_verified", False) or getattr(u, "phone_verified", False))
+
+
 def _user_registration_state(s: DBSession, u: User):
     customer = (
         s.query(Customer)
@@ -2526,7 +2531,7 @@ def _user_registration_state(s: DBSession, u: User):
         or not customer
         or not customer.date_of_birth
     )
-    contact_verified = bool(getattr(u, "contact_verified", False) or u.phone_verified)
+    contact_verified = user_contact_is_verified(u)
     phone_required = bool(u.phone.strip()) and not contact_verified
 
     if not customer:
@@ -3354,7 +3359,7 @@ def accept_consent(
         and customer.date_of_birth
         and u.name.strip()
         and u.phone.strip()
-        and u.phone_verified
+        and user_contact_is_verified(u)
         and (
             not REQUIRE_IDENTITY_FOR_REGISTRATION
             or u.identity_status == "verified"
