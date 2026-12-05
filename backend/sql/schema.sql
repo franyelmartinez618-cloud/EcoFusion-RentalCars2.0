@@ -146,7 +146,7 @@ CREATE TABLE IF NOT EXISTS payments (
   updated_at DATETIME(6) NOT NULL,
   PRIMARY KEY (id),
   UNIQUE KEY uq_payments_public_id (public_id),
-  UNIQUE KEY uq_payments_demo_token_hash (demo_token_hash),
+  UNIQUE KEY ix_payments_demo_token_hash (demo_token_hash),
   KEY idx_pay_reservation (reservation_id),
   KEY idx_pay_order (square_order_id),
   CONSTRAINT fk_pay_reservation FOREIGN KEY (reservation_id) REFERENCES reservations(id) ON DELETE RESTRICT
