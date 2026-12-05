@@ -561,5 +561,3 @@ function Admin() {
 }
 
 export default Admin;
-
-.admin-table-empty{padding:26px 16px!important;text-align:center;color:var(--color-text-secondary);font-size:12px}
