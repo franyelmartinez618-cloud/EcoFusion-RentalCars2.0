@@ -215,6 +215,17 @@ function PaymentRows({ payments, language = "es" }) {
         </div>
     </article>)}</div>;
 }
+function calculateAccountAge(dateValue) {
+    const match = String(dateValue || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return null;
+    const [, yearText, monthText, dayText] = match;
+    const year = Number(yearText), month = Number(monthText), day = Number(dayText);
+    const dob = new Date(year, month - 1, day);
+    if (dob.getFullYear() !== year || dob.getMonth() !== month - 1 || dob.getDate() !== day) return null;
+    const today = new Date();
+    return today.getFullYear() - year - ((today.getMonth() + 1 < month || (today.getMonth() + 1 === month && today.getDate() < day)) ? 1 : 0);
+}
+
 function Profile({ t, user, firebaseUser, linkGoogle, refreshSession }) {
     const [name, setName] = useState(user.name || "");
     const [phone, setPhone] = useState(user.phone || "");
@@ -234,6 +245,11 @@ function Profile({ t, user, firebaseUser, linkGoogle, refreshSession }) {
         setProfileError("");
         if (!name.trim() || !phone.trim() || !dateOfBirth) {
             setProfileError(t.accountPage.profileSaveError);
+            return;
+        }
+        const age = calculateAccountAge(dateOfBirth);
+        if (age === null || age < 20) {
+            setProfileError(t.accountPage.profileAgeMinimum);
             return;
         }
         setSaving(true);
@@ -269,6 +285,7 @@ function Profile({ t, user, firebaseUser, linkGoogle, refreshSession }) {
         </form>
         <p className="account-profile-note">{t.accountPage.ageRuleNotice}</p>
         <p className="account-profile-note">{t.accountPage.identityDocumentsSecure}</p>
+        {user.contactVerified === false && !user.phoneVerified && <p className="identity-setup-message" role="status">{t.accountPage.contactVerificationRequired} <Link to="/complete-account">{t.nav.completeRegistration} →</Link></p>}
       </section>
       <section className="account-panel account-security account-security--profile">
         <span className="account-kicker">{t.accountPage.securityKicker}</span><h2>{t.accountPage.securityTitle}</h2>
