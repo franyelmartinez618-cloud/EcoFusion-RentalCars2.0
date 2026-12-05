@@ -232,7 +232,7 @@ function Profile({ t, user, firebaseUser, linkGoogle, refreshSession }) {
         event.preventDefault();
         setProfileNotice("");
         setProfileError("");
-        if (!name.trim() || !dateOfBirth) {
+        if (!name.trim() || !phone.trim() || !dateOfBirth) {
             setProfileError(t.accountPage.profileSaveError);
             return;
         }
