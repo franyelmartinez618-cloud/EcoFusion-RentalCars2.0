@@ -2417,7 +2417,7 @@ class ReservationIn(BaseModel):
 
 class ProfilePatch(BaseModel):
     name: str = Field(min_length=2, max_length=160)
-    phone: str = Field(default="", max_length=40)
+    phone: str = Field(min_length=8, max_length=40)
     date_of_birth: Optional[date] = None
 
 
