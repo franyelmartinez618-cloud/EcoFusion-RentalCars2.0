@@ -758,6 +758,7 @@ const es = {
         ageRuleNotice: "La política de alquiler de Frankey RentalsCars exige que el conductor tenga al menos 20 años.",
         identityDocumentsSecure: "La licencia y los documentos de identidad se verifican mediante un proceso privado. No introduzcas números ni adjuntes documentos en este perfil.",
         contactVerificationRequired: "Cambiaste tu teléfono. Vuelve a verificar el medio de contacto antes de solicitar una reserva.",
+        profileAgeMinimum: "El conductor debe tener al menos 20 años para alquilar un vehículo.",
         memberSince: "Miembro desde",
         prototypeProfile: "Perfil de cliente",
         profileLater: "La información de tu perfil se administra de forma segura desde tu cuenta.",
