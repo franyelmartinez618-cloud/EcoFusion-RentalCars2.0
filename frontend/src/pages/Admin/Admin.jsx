@@ -472,6 +472,17 @@ function Admin() {
         return { successful, errors };
     };
 
+    const createDemoCheckout = async (reservation) => {
+        try {
+            const result = await apiClient.adminCreateDemoCheckout(reservation.id);
+            if (!result?.checkoutUrl) throw new Error(language === "es" ? "No pudimos generar el enlace de pago." : "We could not generate the checkout link.");
+            await refreshRemote();
+            flash(language === "es" ? `Enlace ${result.reused ? "reutilizado" : "generado"} para ${reservation.id}. Ya puedes prepararlo por WhatsApp.` : `Checkout link ${result.reused ? "reused" : "created"} for ${reservation.id}. You can now prepare it in WhatsApp.`);
+        } catch (error) {
+            flash(error.message || (language === "es" ? "No pudimos generar el enlace de demostración." : "We could not create the demo checkout link."));
+        }
+    };
+
     useEffect(() => {
         void Promise.resolve().then(() => refreshRemote()).catch(() => { setServerReady(false); setRemoteErrors(["dashboard"]); });
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -605,7 +616,7 @@ function Admin() {
                 </section>}
                 {active === "reservations" && <CRUDTable t={t} title={titles.reservations} rows={collections.reservations} type="reservations" onEdit={(row) => openEditor("reservations", row)} allowEdit allowDelete={false} />}
                 {active === "customers" && <section className="admin-panel"><div className="admin-panel__header"><div><span className="admin-kicker">{language === "es" ? "CUENTAS DE CLIENTES" : "CUSTOMER ACCOUNTS"}</span><h2>{titles.customers}</h2><p>{language === "es" ? "Consulta las cuentas registradas, sus datos de contacto y el estado de verificación. Los documentos de identidad no se almacenan en este listado." : "Review registered accounts, contact details and verification status. Identity documents are not stored in this list."}</p></div></div><CRUDTable t={t} title={titles.customers} rows={collections.customers} type="customers" allowEdit={false} allowDelete={false} language={language} /></section>}
-                {active === "payments" && <PaymentsManager t={t} rows={collections.payments} language={language} />}
+                {active === "payments" && <PaymentsManager t={t} rows={collections.payments} reservations={collections.reservations} onCreateDemoLink={createDemoCheckout} language={language} />}
                 {active === "notifications" && <NotificationInbox language={language} />}
                 {active === "security" && <AdminSecuritySettings language={language} flash={flash} />}
 
