@@ -77,6 +77,7 @@ CREATE TABLE IF NOT EXISTS customers (
   last_name VARCHAR(100) NOT NULL DEFAULT '',
   email VARCHAR(254) NOT NULL DEFAULT '',
   phone VARCHAR(40) NOT NULL DEFAULT '',
+  date_of_birth DATE NULL,
   status VARCHAR(30) NOT NULL DEFAULT 'ACTIVE',
   PRIMARY KEY (id),
   UNIQUE KEY uq_customers_user (user_id),
