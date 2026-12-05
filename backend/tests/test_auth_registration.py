@@ -122,6 +122,11 @@ class CustomerRegistrationStateTests(unittest.TestCase):
         self.assertEqual(customer_age_on(date(2006, 12, 6), date(2026, 12, 5)), 19)
         self.assertEqual(customer_age_on(date(2006, 12, 5), date(2026, 12, 5)), 20)
         self.assertIsNone(customer_age_on(date(2027, 1, 1), date(2026, 12, 5)))
+
+    def test_california_local_calendar_date_is_used_by_default(self):
+        with patch.object(main, "california_today", return_value=date(2026, 12, 5)):
+            self.assertEqual(customer_age_on(date(2006, 12, 5)), 20)
+            self.assertEqual(customer_age_on(date(2006, 12, 6)), 19)
     def test_revoked_firebase_token_does_not_fall_back_to_jwt_only_validation(self):
         firebase_auth_stub = SimpleNamespace(
             verify_id_token=Mock(side_effect=ValueError("Firebase token revoked"))
