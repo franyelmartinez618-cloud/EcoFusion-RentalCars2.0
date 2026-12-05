@@ -15,13 +15,14 @@ import "./Admin.css";
 const PUBLIC_SITE_URL = "https://frankey-rentalscars.frankeyrcs.workers.dev/";
 
 const moduleDefs = [
-    ["overview", "◫"], ["vehicles", "▣"], ["reservations", "□"], ["payments", "$"],
+    ["overview", "◫"], ["vehicles", "▣"], ["reservations", "□"], ["customers", "♙"], ["payments", "$"],
     ["reviews", "★"], ["content", "▤"], ["support", "?"], ["maintenance", "⚙"], ["security", "⌑"], ["notifications", "◉"],
 ];
 
 const collectionFields = {
     vehicles: ["id", "name", "slug", "category", "pricePerDay", "seats", "transmission", "fuel", "color", "year", "luggage", "description", "features", "gallery", "location", "status", "imageUrl", "offerEnabled", "offerTitle", "offerDiscountPercent"],
     reservations: ["id", "customer", "vehicle", "pickupAt", "returnAt", "identityStatus", "status", "total", "currency"],
+    customers: ["id", "name", "email", "phone", "status", "role", "identityStatus", "createdAt"],
     payments: ["id", "reservation", "customer", "amount", "status", "method", "date", "squareStatus"],
     reviews: ["id", "name", "email", "vehicle", "rating", "status", "quote", "createdAt"],
     support: ["id", "name", "email", "phone", "message", "status", "createdAt"],
@@ -285,7 +286,7 @@ function Admin() {
     const { theme, language, toggleTheme, toggleLanguage, translations: t } = useApp();
     const { user, logout } = useAuth();
     const app = useAppData();
-    const [remote, setRemote] = useState({ vehicles: [], reservations: [], payments: [], invoices: [], inquiries: [], maintenance: [], reviews: [] });
+    const [remote, setRemote] = useState({ vehicles: [], reservations: [], customers: [], payments: [], invoices: [], inquiries: [], maintenance: [], reviews: [] });
     const [serverReady, setServerReady] = useState(false);
     const [remoteErrors, setRemoteErrors] = useState([]);
     const [active, setActive] = useState(() => {
@@ -332,9 +333,9 @@ function Admin() {
 
 
     const refreshRemote = async () => {
-        const keys = ["vehicles", "reservations", "payments", "invoices", "inquiries", "maintenance", "site", "reviews"];
+        const keys = ["vehicles", "reservations", "customers", "payments", "invoices", "inquiries", "maintenance", "site", "reviews"];
         const requests = [
-            apiClient.adminVehicles(), apiClient.adminReservations(), apiClient.adminPayments(),
+            apiClient.adminVehicles(), apiClient.adminReservations(), apiClient.adminCustomers(), apiClient.adminPayments(),
             apiClient.adminInvoices(), apiClient.adminInquiries(), apiClient.adminMaintenance(),
             apiClient.adminSiteConfiguration(), apiClient.adminReviews(),
         ];
@@ -407,6 +408,7 @@ function Admin() {
     const collections = {
         vehicles: remote.vehicles,
         reservations: remote.reservations,
+        customers: remote.customers,
         payments: remote.payments,
         support: remote.inquiries,
         maintenance: remote.maintenance,
@@ -530,6 +532,7 @@ function Admin() {
                     <CRUDTable t={t} title={titles.vehicles} rows={collections.vehicles} type="vehicles" onAdd={() => openEditor("vehicles")} onEdit={(row) => openEditor("vehicles", row)} onDelete={(id) => remove("vehicles", id)} allowEdit allowDelete language={language} />
                 </section>}
                 {active === "reservations" && <CRUDTable t={t} title={titles.reservations} rows={collections.reservations} type="reservations" onEdit={(row) => openEditor("reservations", row)} allowEdit allowDelete={false} />}
+                {active === "customers" && <section className="admin-panel"><div className="admin-panel__header"><div><span className="admin-kicker">{language === "es" ? "CUENTAS DE CLIENTES" : "CUSTOMER ACCOUNTS"}</span><h2>{titles.customers}</h2><p>{language === "es" ? "Consulta las cuentas registradas, sus datos de contacto y el estado de verificación. Los documentos de identidad no se almacenan en este listado." : "Review registered accounts, contact details and verification status. Identity documents are not stored in this list."}</p></div></div><CRUDTable t={t} title={titles.customers} rows={collections.customers} type="customers" allowEdit={false} allowDelete={false} language={language} /></section>}
                 {active === "payments" && <PaymentsManager t={t} rows={collections.payments} language={language} />}
                 {active === "notifications" && <NotificationInbox language={language} />}
                 {active === "security" && <AdminSecuritySettings language={language} flash={flash} />}
