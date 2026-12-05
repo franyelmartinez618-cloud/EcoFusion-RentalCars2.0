@@ -41,6 +41,7 @@ const en = {
         setupDescription: "Before using rental features, we need to confirm your basic details and record your acceptance of the service terms.",
         setupFullName: "Full name",
         setupBirthDate: "Date of birth",
+        registrationCancel: "Cancel and delete pending registration",
         setupAgePolicy: "Frankey RentalsCars requires drivers to be at least 20 years old. Your driver’s license and identity document are reviewed through the private verification process; do not enter document numbers here.",
         setupBirthDateError: "Enter your date of birth to continue.",
         setupAgeMinimumError: "You must be at least 20 years old to rent a vehicle from Frankey RentalsCars.",
