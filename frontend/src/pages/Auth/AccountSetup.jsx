@@ -260,7 +260,7 @@ export default function AccountSetup() {
               <span className="page-hero__eyebrow">{t.homeUi.setupEyebrow}</span>
               <h1>{t.homeUi.setupTitle}</h1>
               <p>{t.homeUi.setupDescription}</p>
-              <button type="button" className="registration-exit" onClick={exitRegistration} disabled={busy}>Cancelar y eliminar registro pendiente</button>
+              <button type="button" className="registration-exit" onClick={exitRegistration} disabled={busy}>{t.homeUi.registrationCancel}</button>
             </div>
 
             <div className="registration-progress" aria-label={t.homeUi.registrationProgressLabel}>
