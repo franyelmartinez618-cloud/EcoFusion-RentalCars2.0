@@ -35,6 +35,9 @@ function valueType(field) { return ["price", "pricePerDay", "total", "rating", "
 function CRUDTable({ t, title, rows = [], type, onAdd, onEdit, onDelete, allowDelete = true, allowEdit = true, language = "es" }) {
     const [query, setQuery] = useState("");
     const fields = collectionFields[type] || Object.keys(rows[0] || { id: "", status: "", notes: "" });
+    const identityStatusLabels = language === "es"
+        ? { verified: "Verificada", pending: "En revisión", review: "Revisión manual", failed: "No aprobada", not_started: "Sin iniciar" }
+        : { verified: "Verified", pending: "In review", review: "Manual review", failed: "Not approved", not_started: "Not started" };
     const filtered = rows.filter((row) => !query.trim() || Object.values(row).some((value) => String(value).toLowerCase().includes(query.toLowerCase())));
 
     if (type === "vehicles") {
@@ -96,7 +99,7 @@ function CRUDTable({ t, title, rows = [], type, onAdd, onEdit, onDelete, allowDe
     return <section className="admin-panel">
         <div className="admin-panel__header"><div><span className="admin-kicker">{t.admin.crudKicker}</span><h2>{title}</h2></div>{onAdd && <button className="admin-button admin-button--primary" type="button" onClick={onAdd}>+ {t.common.addRecord}</button>}</div>
         <div className="admin-toolbar"><label className="admin-search">⌕<input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.admin.searchPlaceholder} /></label><span>{filtered.length} {t.common.records}</span></div>
-        <div className="admin-table-wrap"><div className="admin-table-scroll"><table><thead><tr>{fields.map((field) => <th key={field}>{labelize(field)}</th>)}<th>{t.admin.actions}</th></tr></thead><tbody>{filtered.map((row) => <tr key={row.id}>{fields.map((field) => <td key={field}>{field === "rating" ? `${row[field]}/5` : field === "identityStatus" ? ({ verified: "Verificada", pending: "En revisión", review: "Revisión manual", failed: "No aprobada", not_started: "Sin iniciar" }[String(row[field] || "not_started")] || "Sin iniciar") : ["price","total","amount"].includes(field) ? `${row[field]}` : String(row[field] ?? "—")}</td>)}<td><div className="admin-row-actions">{allowEdit && <button type="button" onClick={() => onEdit(row)}>{t.common.edit}</button>}{allowDelete && <button type="button" onClick={() => onDelete(row.id)}>{t.common.delete}</button>}</div></td></tr>)}</tbody></table></div></div>
+        <div className="admin-table-wrap"><div className="admin-table-scroll"><table><thead><tr>{fields.map((field) => <th key={field}>{labelize(field)}</th>)}<th>{t.admin.actions}</th></tr></thead><tbody>{filtered.map((row) => <tr key={row.id}>{fields.map((field) => <td key={field}>{field === "rating" ? `${row[field]}/5` : field === "identityStatus" ? (identityStatusLabels[String(row[field] || "not_started")] || identityStatusLabels.not_started) : ["price","total","amount"].includes(field) ? `${row[field]}` : String(row[field] ?? "—")}</td>)}<td><div className="admin-row-actions">{allowEdit && <button type="button" onClick={() => onEdit(row)}>{t.common.edit}</button>}{allowDelete && <button type="button" onClick={() => onDelete(row.id)}>{t.common.delete}</button>}</div></td></tr>)}</tbody></table></div></div>
     </section>;
 }
 function Editor({ t, type, row, onCancel, onSave, vehicles = [], language }) {
