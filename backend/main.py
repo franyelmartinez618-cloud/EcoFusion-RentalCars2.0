@@ -3426,6 +3426,8 @@ def profile(
     u.name = " ".join(payload.name.strip().split())
     if payload.date_of_birth and payload.date_of_birth > date.today():
         raise HTTPException(422, "Introduce una fecha de nacimiento válida.")
+    if payload.date_of_birth and (customer_age_on(payload.date_of_birth) or 0) < 20:
+        raise HTTPException(403, "Frankey RentalsCars requires customers to be at least 20 years old.")
     next_phone = payload.phone.strip()[:40]
     if next_phone != (u.phone or ""):
         u.phone_verified = False
