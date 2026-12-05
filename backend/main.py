@@ -1850,6 +1850,8 @@ def require_rental_ready(
         raise HTTPException(409, "Complete your FRANKEY registration before making a reservation.")
     if customer.status != "ACTIVE":
         raise HTTPException(403, "Your account verification must be completed before making a reservation.")
+    if not (getattr(u, "contact_verified", False) or u.phone_verified):
+        raise HTTPException(403, "Verify your current phone number or email before making a reservation.")
     age = customer_age_on(customer.date_of_birth)
     if age is None:
         raise HTTPException(409, "Add a valid date of birth to your rental profile before making a reservation.")
@@ -3427,6 +3429,9 @@ def profile(
     next_phone = payload.phone.strip()[:40]
     if next_phone != (u.phone or ""):
         u.phone_verified = False
+        if getattr(u, "contact_verification_method", "") == "phone":
+            u.contact_verified = False
+            u.contact_verification_method = ""
     u.phone = next_phone
     customer = s.query(Customer).filter_by(user_id=u.id).first()
     if customer:
