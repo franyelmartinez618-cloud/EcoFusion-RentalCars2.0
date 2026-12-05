@@ -49,3 +49,6 @@
 .registration-exit:disabled{opacity:.55;cursor:wait;transform:none}
 html[data-theme="dark"] .registration-exit{background:#3a2027;color:#ffc2c8;border-color:#8a3b48}
 html[data-theme="dark"] .registration-exit:hover{background:#4c2630;border-color:#cc6573}
+
+
+.registration-field-note{margin:-7px 0 2px;color:var(--color-text-secondary);font-size:11px;line-height:1.55}
