@@ -13,6 +13,7 @@ from main import (
     PERSONA_IDENTITY_EVENT_STATUS,
     _user_registration_state,
     customer_age_on,
+    user_contact_is_verified,
 )
 
 
@@ -145,6 +146,12 @@ class CustomerRegistrationStateTests(unittest.TestCase):
         self.assertEqual(PERSONA_IDENTITY_EVENT_STATUS["inquiry.completed"], "pending")
         self.assertEqual(PERSONA_IDENTITY_EVENT_STATUS["inquiry.approved"], "verified")
         self.assertNotEqual(PERSONA_IDENTITY_EVENT_STATUS["inquiry.completed"], "verified")
+
+    def test_email_contact_verification_is_accepted_without_phone_claim(self):
+        user = make_user(phone_verified=False, contact_verified=True)
+
+        self.assertTrue(user_contact_is_verified(user))
+        self.assertFalse(user.phone_verified)
 
     def test_email_verified_contact_can_be_active_without_claiming_phone_verification(self):
         user = make_user(phone_verified=False, contact_verified=True)
