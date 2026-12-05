@@ -23,6 +23,7 @@ function Account() {
     const [serverReservations, setServerReservations] = useState([]);
     const [serverPayments, setServerPayments] = useState([]);
     const [paymentAvailable, setPaymentAvailable] = useState(false);
+    const [paymentMode, setPaymentMode] = useState("demo");
     const [serverLoading, setServerLoading] = useState(true);
     useEffect(() => {
         let active = true;
@@ -31,6 +32,7 @@ function Account() {
                 setServerReservations(rs || []);
                 setServerPayments(ps || []);
                 setPaymentAvailable(Boolean(options?.onlinePaymentAvailable));
+                setPaymentMode(options?.mode === "square" ? "square" : "demo");
             }
         }).catch(() => {
             if (active) { setServerReservations([]); setServerPayments([]); }
@@ -69,9 +71,9 @@ function Account() {
             <div className="account-layout">
                 <aside className="account-sidebar"><div className="account-profile"><Avatar name={profile.name} photoURL={firebaseUser?.photoURL} /><strong>{profile.name}</strong><span>{profile.email}</span><button type="button" className="account-link-button" onClick={async()=>{await logout();navigate("/sign-in")}}>{t.common.signOut}</button></div><nav aria-label={language === "es" ? "Menú de cuenta" : "Account menu"}>{tabs.map(([key,label]) => <button key={key} className={active===key?"is-active":""} type="button" role="tab" aria-selected={active===key} onClick={()=>selectTab(key)}>{label}<span aria-hidden="true">→</span></button>)}</nav></aside>
                 <main className="account-main">
-                    {active === "overview" && <Overview t={t} language={language} user={profile} next={next} payments={myPayments} reservations={myReservations} serverLoading={serverLoading} />}
-                    {active === "reservations" && <Reservations t={t} reservations={myReservations} vehicles={vehicles} language={language} paymentAvailable={paymentAvailable} />}
-                    {active === "payments" && <Payments t={t} payments={myPayments} language={language} />}
+                    {active === "overview" && <Overview t={t} language={language} user={profile} next={next} payments={myPayments} reservations={myReservations} serverLoading={serverLoading} paymentMode={paymentMode} />}
+                    {active === "reservations" && <Reservations t={t} reservations={myReservations} vehicles={vehicles} language={language} paymentAvailable={paymentAvailable} paymentMode={paymentMode} />}
+                    {active === "payments" && <Payments t={t} payments={myPayments} language={language} paymentMode={paymentMode} />}
                     {active === "reviews" && <CustomerReviews reservations={myReservations} language={language} />}
                     {active === "profile" && <Profile t={t} user={profile} firebaseUser={firebaseUser} linkGoogle={linkGoogle} refreshSession={refreshSession} />}
                     {active === "identity" && <IdentityVerification />}
