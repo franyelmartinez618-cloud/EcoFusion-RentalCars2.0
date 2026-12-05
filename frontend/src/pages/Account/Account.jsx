@@ -148,18 +148,18 @@ function CustomerReviews({ reservations, language }) {
     </section>;
 }
 
-function Overview({ t, language = "es", user, next, payments, reservations, serverLoading }) {
+function Overview({ t, language = "es", user, next, payments, reservations, serverLoading, paymentMode = "demo" }) {
     const paid = payments.filter((p) => p.status === "PAID").reduce((sum,p)=>sum+p.amount,0);
     return <>
         <DevicePushPrompt language={language} />
         <div className="account-stat-grid">{serverLoading && <div className="account-loading" role="status">{t.accountPage.loading || "Loading..."}</div>}<article><span>{t.accountPage.upcoming}</span><strong>{next?"1":"0"}</strong><small>{t.accountPage.activeBooking}</small></article><article><span>{t.accountPage.trips}</span><strong>{reservations.length}</strong><small>{t.accountPage.reservationsCount}</small></article><article><span>{t.accountPage.paid}</span><strong>${paid}</strong><small>{t.accountPage.lifetimeDemoTotal}</small></article></div>
         <section className="account-panel account-next"><div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.nextReservation}</span><h2>{next?next.vehicle:t.accountPage.noUpcoming}</h2></div>{next&&<span className={statusClass(next.status)}>{next.status.replaceAll("_"," ")}</span>}</div>{next?<><div className="reservation-meta"><span>{next.dates}</span><strong>${next.total}</strong></div><p>{t.accountPage.reservationReady}</p></>:<p>{t.accountPage.bookToSee}</p>}<Link className="text-link" to="/vehicles">{t.accountPage.browseVehicles} →</Link></section>
         <section className="account-panel"><div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.recentPayments}</span><h2>{t.accountPage.latestTransactions}</h2></div></div><PaymentRows t={t} payments={payments.slice(0,3)} language={language}/></section>
-        <section className="account-panel account-security"><span className="account-kicker">{t.accountPage.paymentSecurity}</span><h2>{t.accountPage.squareHandled}</h2><p>{t.accountPage.squareDescription}</p></section>
+        <section className="account-panel account-security"><span className="account-kicker">{t.accountPage.paymentSecurity}</span><h2>{t.accountPage.squareHandled}</h2><p>{t.accountPage.squareDescription}</p>{paymentMode === "demo" && <p className="account-demo-status-note">{language === "es" ? "El prototipo no captura datos financieros ni procesa cargos reales." : "The prototype does not collect financial details or process real charges."}</p>}</section>
         <p className="account-note">{t.accountPage.signedInAs} <strong>{user.email || user.phone || "Customer"}</strong></p>
     </>;
 }
-function Reservations({ t, reservations, language = "es", paymentAvailable = false }) {
+function Reservations({ t, reservations, language = "es", paymentAvailable = false, paymentMode = "demo" }) {
     const es = language === "es";
     const [payingId, setPayingId] = useState("");
     const [paymentError, setPaymentError] = useState("");
@@ -184,7 +184,8 @@ function Reservations({ t, reservations, language = "es", paymentAvailable = fal
     const formatDate = (value) => value ? new Date(value).toLocaleDateString(es ? "es-CO" : "en-US", { year: "numeric", month: "short", day: "numeric" }) : "";
     const money = (value, currency = "USD") => new Intl.NumberFormat(es ? "es-CO" : "en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(Number(value || 0));
     return <section className="account-panel">
-        <div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.reservationsKicker}</span><h2>{t.accountPage.reservations}</h2><p>{es ? "Revisa el estado de tus solicitudes. El pago se habilita cuando el equipo aprueba el alquiler." : "Review your request status. Payment becomes available once the team approves the rental."}</p></div><Link className="button button--primary" to="/vehicles">{t.accountPage.bookVehicle}</Link></div>
+        <div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.reservationsKicker}</span><h2>{t.accountPage.reservations}</h2><p>{es ? "Revisa el estado de tus solicitudes. Al aprobarse el alquiler, se habilita el enlace de pago ligado a esta reserva." : "Review your requests. Once the rental is approved, its linked checkout becomes available."}</p></div><Link className="button button--primary" to="/vehicles">{t.accountPage.bookVehicle}</Link></div>
+        {paymentMode === "demo" && <div className="account-demo-payment-note"><strong>{es ? "Pasarela de demostración activa" : "Demo checkout active"}</strong><span>{es ? "El prototipo no realiza cobros reales ni solicita datos de tarjeta." : "The prototype does not process real charges or request card details."}</span></div>}
         {paymentError && <p className="account-checkout-message account-checkout-message--error" role="alert">{paymentError}</p>}
         {paymentInfo && <p className="account-checkout-message" role="status">{paymentInfo}</p>}
         {reservations.length === 0 ? <p className="account-review-empty">{es ? "Todavía no tienes reservas." : "You have no reservations yet."}</p> :
@@ -201,18 +202,21 @@ function Reservations({ t, reservations, language = "es", paymentAvailable = fal
             })}</div>}
     </section>;
 }
-function Payments({ t, payments, language = "es" }) {
+function Payments({ t, payments, language = "es", paymentMode = "demo" }) {
     const es = language === "es";
     return <section className="account-panel">
-        <div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.paymentsKicker}</span><h2>{t.accountPage.paymentHistory}</h2><p>{es ? "Los pagos pendientes pueden reabrirse en Square. La confirmación se refleja aquí después del aviso seguro del proveedor." : "Pending payments can be reopened in Square. Confirmation appears here after the provider's secure notification."}</p></div></div>
+        <div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.paymentsKicker}</span><h2>{t.accountPage.paymentHistory}</h2><p>{es ? "Cada transacción queda ligada a su reserva y muestra el estado reportado por el proveedor activo." : "Every transaction is linked to its reservation and shows the status reported by the active provider."}</p></div></div>
+        {paymentMode === "demo" && <div className="account-demo-payment-note"><strong>{es ? "Modo de demostración" : "Demo mode"}</strong><span>{es ? "DEMO_PAID es un resultado simulado, no dinero recibido." : "DEMO_PAID is a simulated result, not money received."}</span></div>}
         <PaymentRows payments={payments} language={language} />
     </section>;
 }
 function PaymentRows({ payments, language = "es" }) {
     const es = language === "es";
+    const statusLabels = { PAID: es ? "Pagado" : "Paid", PENDING: es ? "Pendiente" : "Pending", FAILED: es ? "Fallido" : "Failed", CANCELED: es ? "Cancelado" : "Canceled", DEMO_PAID: es ? "Pago simulado" : "Demo payment", DEMO_DECLINED: es ? "Prueba rechazada" : "Demo declined" };
     return <div className={"account-list" + (payments.length === 0 ? " account-list--empty" : "")}>{payments.length === 0 ? <p className="account-review-empty">{es ? "Todavía no hay transacciones." : "No transactions yet."}</p> : payments.map((p) => <article className="account-list-row" key={p.id}>
-        <div><strong>{p.id}</strong><span>{p.reservation} · {p.provider || p.method || "Square"}</span></div>
-        <div><strong>{new Intl.NumberFormat(es ? "es-CO" : "en-US", { style: "currency", currency: p.currency || "USD", maximumFractionDigits: 2 }).format(Number(p.amount || 0))}</strong><span className={statusClass(p.status)}>{p.status}</span>
+        <div><strong>{p.id}</strong><span>{p.reservation} · {p.provider === "demo" ? (es ? "Demostración" : "Demo") : (p.provider || p.method || "Payment provider")}</span></div>
+        <div><strong>{new Intl.NumberFormat(es ? "es-CO" : "en-US", { style: "currency", currency: p.currency || "USD", maximumFractionDigits: 2 }).format(Number(p.amount || 0))}</strong><span className={statusClass(p.status)}>{statusLabels[String(p.status || "").toUpperCase()] || String(p.status || "—").replaceAll("_", " ")}</span>
+            {String(p.status).toUpperCase() === "DEMO_PAID" && <small className="account-demo-status-note">{es ? "No representa dinero recibido" : "Not real money received"}</small>}
             {p.checkoutUrl && String(p.status).toUpperCase() === "PENDING" && <a className="account-pay-link" href={p.checkoutUrl} target="_blank" rel="noopener noreferrer">{es ? "Continuar pago" : "Continue payment"} →</a>}
         </div>
     </article>)}</div>;
