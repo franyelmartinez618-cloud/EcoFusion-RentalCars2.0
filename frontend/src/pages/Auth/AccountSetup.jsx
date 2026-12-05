@@ -8,6 +8,15 @@ import { PHONE_COUNTRIES, getPhoneCountryFromNumber, normalizePhoneNumber, valid
 import "../SimplePages.css";
 import "./AccountSetup.css";
 
+function calculateAge(dateValue) {
+  const parts = String(dateValue || "").split("-").map(Number);
+  if (parts.length !== 3 || parts.some((part) => !Number.isFinite(part) || part < 1)) return null;
+  const [year, month, day] = parts;
+  const today = new Date();
+  if (year > today.getFullYear() || month > 12 || day > 31) return null;
+  return today.getFullYear() - year - ((today.getMonth() + 1 < month || (today.getMonth() + 1 === month && today.getDate() < day)) ? 1 : 0);
+}
+
 export default function AccountSetup() {
   const {
     user,
@@ -29,6 +38,7 @@ export default function AccountSetup() {
     return user?.name || firebaseUser?.displayName || savedName;
   });
   const [phone, setPhone] = useState(user?.phone || firebaseUser?.phoneNumber || "");
+  const [dateOfBirth, setDateOfBirth] = useState(user?.dateOfBirth || "");
   const [phoneCountry, setPhoneCountry] = useState(getPhoneCountryFromNumber(user?.phone || firebaseUser?.phoneNumber || "") || "US");
   const isDraftRegistration = Boolean(user?.registrationDraft);
   const [verificationCode, setVerificationCode] = useState("");
@@ -55,12 +65,20 @@ export default function AccountSetup() {
       setError(t.homeUi.setupNameError);
       return false;
     }
+    if (!dateOfBirth || calculateAge(dateOfBirth) === null) {
+      setError(t.homeUi.setupBirthDateError);
+      return false;
+    }
+    if (calculateAge(dateOfBirth) < 20) {
+      setError(t.homeUi.setupAgeMinimumError);
+      return false;
+    }
     if (!validatePhoneNumber(phone, phoneCountry)) {
       setError(t.homeUi.setupPhoneError);
       return false;
     }
     if (!isDraftRegistration) {
-      await apiClient.updateProfile(name, normalizePhoneNumber(phone, phoneCountry));
+      await apiClient.updateProfile(name, normalizePhoneNumber(phone, phoneCountry), dateOfBirth);
       await refreshSession();
     }
     // New registrations keep profile fields only in this form until the final
@@ -141,6 +159,7 @@ export default function AccountSetup() {
       await completeRegistration({
         profileName: name.trim(),
         phone: normalizePhoneNumber(phone, phoneCountry),
+        dateOfBirth,
         verificationMethod,
         privacyVersion: "2026-09-16",
         termsVersion: "2026-09-16",
@@ -248,6 +267,8 @@ export default function AccountSetup() {
                 <form className="simple-form" onSubmit={(e) => { e.preventDefault(); nextFromProfile(); }}>
                   <label>{t.homeUi.setupFullName}<input value={name} onChange={e => setName(e.target.value)} autoComplete="name" required /></label>
                   <label>{t.homeUi.emailLabel}<input value={user?.email || firebaseUser?.email || ""} readOnly /></label>
+                  <label>{t.homeUi.setupBirthDate}<input type="date" value={dateOfBirth} onChange={e => setDateOfBirth(e.target.value)} max={new Date().toISOString().slice(0, 10)} autoComplete="bday" required /></label>
+                  <p className="registration-field-note">{t.homeUi.setupAgePolicy}</p>
                   <label>{t.homeUi.phoneCountryLabel}
                     <select value={phoneCountry} onChange={e => setPhoneCountry(e.target.value)}>
                       {Object.entries(PHONE_COUNTRIES).map(([code, config]) => <option key={code} value={code}>{config.label}</option>)}
