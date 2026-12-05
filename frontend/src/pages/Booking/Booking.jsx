@@ -38,6 +38,9 @@ function Booking() {
     });
     const [busy, setBusy] = useState(false);
     const [reservation, setReservation] = useState(null);
+    const [quote, setQuote] = useState(null);
+    const [quoteLoading, setQuoteLoading] = useState(false);
+    const [quoteError, setQuoteError] = useState("");
     const [error, setError] = useState("");
     const [identityRequired, setIdentityRequired] = useState(false);
     const [resolvedLocations, setResolvedLocations] = useState([]);
@@ -66,11 +69,35 @@ function Booking() {
             .filter((location, index, rows) => rows.findIndex((item) => String(item.id) === String(location.id)) === index),
         [locations, resolvedLocations],
     );
-    const money = (value) => {
+    const money = (value, currency = "USD") => {
         const amount = Number(value);
         if (value === null || value === undefined || value === "" || !Number.isFinite(amount) || amount < 0) return language === "es" ? "Consultar precio" : "Contact for price";
-        return new Intl.NumberFormat(language === "es" ? "es-CO" : "en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(amount);
+        return new Intl.NumberFormat(language === "es" ? "es-CO" : "en-US", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
     };
+
+    useEffect(() => {
+        if (!vehicle || !pickupDate || !returnDate || !pickupTime || !returnTime || `${returnDate}T${returnTime}` <= `${pickupDate}T${pickupTime}`) {
+            setQuote(null);
+            setQuoteError("");
+            setQuoteLoading(false);
+            return undefined;
+        }
+        let active = true;
+        setQuoteLoading(true);
+        setQuoteError("");
+        const pickupAt = `${pickupDate}T${pickupTime}:00`;
+        const returnAt = `${returnDate}T${returnTime}:00`;
+        apiClient.vehiclePriceQuote(vehicle.id, pickupAt, returnAt)
+            .then((result) => { if (active) setQuote(result); })
+            .catch((requestError) => {
+                if (active) {
+                    setQuote(null);
+                    setQuoteError(requestError.message || (language === "es" ? "No pudimos calcular el precio para estas fechas." : "We could not calculate the price for these dates."));
+                }
+            })
+            .finally(() => { if (active) setQuoteLoading(false); });
+        return () => { active = false; };
+    }, [vehicle?.id, pickupDate, returnDate, pickupTime, returnTime, language]);
 
     const submit = async (event) => {
         event.preventDefault();
@@ -173,8 +200,16 @@ function Booking() {
                             <span className="booking-flow__success">✓ {language === "es" ? "Reserva creada" : "Reservation created"}</span>
                             <h2>{language === "es" ? "Tu solicitud está en revisión" : "Your request is under review"}</h2>
                             <p>{language === "es" ? "Referencia" : "Reference"}: <strong>{reservation.id}</strong></p>
-                            <p>{language === "es" ? "El equipo revisará tus datos y la documentación. Te avisaremos cuando la solicitud sea aprobada o si necesitamos que corrijas algo. Después podrás continuar al pago seguro desde tu cuenta." : "Our team will review your details and documents. We will notify you when the request is approved or if anything needs attention. You can then continue to secure payment from your account."}</p>
-                            <p>{language === "es" ? "Total estimado" : "Estimated total"}: <strong>{money(reservation.total)}</strong></p>
+                            <p>{language === "es" ? "El equipo revisará tus datos y la documentación. Al aprobar la solicitud, encontrarás el enlace de pago de demostración en tu cuenta. El prototipo no realiza cobros reales." : "Our team will review your details and documents. After approval, your demo checkout link will be available in your account. This prototype does not process real charges."}</p>
+                            <div className="booking-flow__quote-breakdown">
+                                <div><span>{language === "es" ? "Días de alquiler" : "Rental days"}</span><strong>{reservation.days || quote?.days || 1}</strong></div>
+                                <div><span>{language === "es" ? "Tarifa diaria aplicada" : "Applied daily rate"}</span><strong>{money(reservation.dailyRate ?? quote?.dailyRate, reservation.currency)}</strong></div>
+                                {Number(reservation.discountAmount ?? quote?.discountAmount) > 0 && <div><span>{language === "es" ? "Descuento" : "Discount"}</span><strong>−{money(reservation.discountAmount ?? quote?.discountAmount, reservation.currency)}</strong></div>}
+                                <div><span>{language === "es" ? "Subtotal" : "Subtotal"}</span><strong>{money(reservation.subtotal, reservation.currency)}</strong></div>
+                                <div><span>{language === "es" ? "Impuestos estimados" : "Estimated taxes"}</span><strong>{money(reservation.taxes, reservation.currency)}</strong></div>
+                                <div><span>{language === "es" ? "Cargos adicionales" : "Additional fees"}</span><strong>{money(reservation.fees, reservation.currency)}</strong></div>
+                                <div className="booking-flow__quote-total"><span>{language === "es" ? "Total estimado" : "Estimated total"}</span><strong>{money(reservation.total, reservation.currency)}</strong></div>
+                            </div>
                             {error && <p className="booking-flow__notice">{error}</p>}
                             <Link className="button button--primary" to="/account">{language === "es" ? "Ver mi cuenta" : "View my account"}</Link>
                         </section>
@@ -225,7 +260,26 @@ function Booking() {
                                 <span>{language === "es" ? "VEHÍCULO SELECCIONADO" : "SELECTED VEHICLE"}</span>
                                 <h2>{vehicle?.name || (language === "es" ? "Ningún vehículo seleccionado" : "No vehicle selected")}</h2>
                                 {vehicle && <div className="booking-flow__specs"><span>{vehicle.seats !== null && vehicle.seats !== undefined && vehicle.seats !== "" ? `${vehicle.seats} ${language === "es" ? "pasajeros" : "passengers"}` : (language === "es" ? "Pasajeros no especificados" : "Passenger count not specified")}</span><span>{vehicle.transmission || (language === "es" ? "Transmisión no especificada" : "Transmission not specified")}</span><span>{vehicle.airConditioning === true ? (language === "es" ? "Aire acondicionado" : "Air conditioning") : vehicle.airConditioning === false ? (language === "es" ? "Sin aire acondicionado" : "No air conditioning") : (language === "es" ? "Confort no especificado" : "Comfort not specified")}</span></div>}
-                                {vehicle && <div className="booking-flow__price"><small>{language === "es" ? "Desde" : "From"}</small><strong>{money(vehicle.price ?? vehicle.pricePerDay ?? vehicle.price_per_day)}</strong>{(vehicle.price ?? vehicle.pricePerDay ?? vehicle.price_per_day) !== null && (vehicle.price ?? vehicle.pricePerDay ?? vehicle.price_per_day) !== undefined && (vehicle.price ?? vehicle.pricePerDay ?? vehicle.price_per_day) !== "" && <span>{language === "es" ? "por día · antes de impuestos" : "per day · before taxes"}</span>}</div>}
+                                {vehicle && <div className="booking-flow__price"><small>{language === "es" ? "DESDE POR DÍA" : "FROM PER DAY"}</small><strong>{money(vehicle.price ?? vehicle.pricePerDay ?? vehicle.price_per_day)}</strong><span>{language === "es" ? "Tarifa base antes de ofertas e impuestos" : "Base rate before offers and taxes"}</span></div>}
+                                {pickupDate && returnDate && pickupTime && returnTime && (
+                                    <div className="booking-flow__quote-card" aria-live="polite">
+                                        <div className="booking-flow__quote-heading"><strong>{language === "es" ? "Desglose de tu alquiler" : "Your rental breakdown"}</strong><span>{quoteLoading ? "…" : quote ? (language === "es" ? "Calculado" : "Calculated") : (language === "es" ? "Pendiente" : "Pending")}</span></div>
+                                        {quoteLoading && <p>{language === "es" ? "Calculando tarifa, oferta e impuestos…" : "Calculating rate, offer and taxes…"}</p>}
+                                        {quoteError && <p className="booking-flow__quote-error">{quoteError}</p>}
+                                        {quote && <>
+                                            <div><span>{language === "es" ? "Duración" : "Duration"}</span><strong>{quote.days} {language === "es" ? (quote.days === 1 ? "día" : "días") : (quote.days === 1 ? "day" : "days")}</strong></div>
+                                            <div><span>{language === "es" ? "Tarifa diaria" : "Daily rate"}</span><strong>{money(quote.dailyRate, quote.currency)}</strong></div>
+                                            {Number(quote.discountAmount) > 0 && <div className="booking-flow__quote-discount"><span>{language === "es" ? `Descuento aplicado · ${quote.discountPercent}%` : `Applied discount · ${quote.discountPercent}%`}</span><strong>−{money(quote.discountAmount, quote.currency)}</strong></div>}
+                                            <div><span>{language === "es" ? "Subtotal" : "Subtotal"}</span><strong>{money(quote.subtotal, quote.currency)}</strong></div>
+                                            <div><span>{language === "es" ? `Impuestos estimados · ${quote.taxRatePercent}%` : `Estimated taxes · ${quote.taxRatePercent}%`}</span><strong>{money(quote.taxes, quote.currency)}</strong></div>
+                                            <div><span>{language === "es" ? "Cargos adicionales" : "Additional fees"}</span><strong>{money(quote.fees, quote.currency)}</strong></div>
+                                            <div className="booking-flow__quote-total"><span>{language === "es" ? "Total estimado" : "Estimated total"}</span><strong>{money(quote.total, quote.currency)}</strong></div>
+                                            <p className={quote.available ? "booking-flow__quote-availability" : "booking-flow__quote-unavailable"}>{quote.available ? (language === "es" ? "✓ Vehículo disponible para estas fechas" : "✓ Vehicle available for these dates") : (language === "es" ? "Este vehículo tiene un cruce de fechas o mantenimiento" : "Vehicle has a date conflict or maintenance")}</p>
+                                        </>}
+                                        {!quote && !quoteLoading && !quoteError && <p>{language === "es" ? "Selecciona fechas para calcular el total." : "Select dates to calculate the total."}</p>}
+                                        <small>{language === "es" ? "La cifra final se confirma y guarda en el servidor al crear la solicitud." : "The final amount is confirmed and saved by the server when the request is created."}</small>
+                                    </div>
+                                )}
                                 <Link to="/vehicles" className="booking-flow__change">{language === "es" ? "Cambiar vehículo" : "Change vehicle"} →</Link>
                             </aside>
                         </div>
