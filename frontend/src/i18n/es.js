@@ -41,6 +41,7 @@ const es = {
         setupDescription: "Antes de utilizar funciones de alquiler, necesitamos confirmar tus datos básicos y registrar tu aceptación de las condiciones de uso.",
         setupFullName: "Nombre completo",
         setupBirthDate: "Fecha de nacimiento",
+        registrationCancel: "Cancelar y eliminar registro pendiente",
         setupAgePolicy: "Frankey RentalsCars requiere que el conductor tenga al menos 20 años. La licencia y el documento de identidad se revisan mediante el proceso privado de verificación; no escribas números de documentos aquí.",
         setupBirthDateError: "Introduce tu fecha de nacimiento para continuar.",
         setupAgeMinimumError: "Debes tener al menos 20 años para alquilar un vehículo con Frankey RentalsCars.",
