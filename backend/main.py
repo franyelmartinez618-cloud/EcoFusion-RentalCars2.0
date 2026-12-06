@@ -5622,8 +5622,6 @@ def get_demo_checkout(
         "total": float(payment.amount),
         "currency": payment.currency,
         "status": payment.status,
-        "customerName": f"{customer.first_name} {customer.last_name}".strip(),
-        "customerEmail": customer.email,
         "demoMode": True,
         "notice": "DEMO ONLY — no real charge is processed and no card details are collected.",
     }
