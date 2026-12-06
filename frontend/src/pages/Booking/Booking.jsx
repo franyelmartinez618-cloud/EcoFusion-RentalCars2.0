@@ -38,9 +38,7 @@ function Booking() {
     });
     const [busy, setBusy] = useState(false);
     const [reservation, setReservation] = useState(null);
-    const [quote, setQuote] = useState(null);
-    const [quoteLoading, setQuoteLoading] = useState(false);
-    const [quoteError, setQuoteError] = useState("");
+    const [quoteState, setQuoteState] = useState(null);
     const [error, setError] = useState("");
     const [identityRequired, setIdentityRequired] = useState(false);
     const [resolvedLocations, setResolvedLocations] = useState([]);
@@ -75,29 +73,38 @@ function Booking() {
         return new Intl.NumberFormat(language === "es" ? "es-CO" : "en-US", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
     };
 
-    useEffect(() => {
-        if (!vehicle || !pickupDate || !returnDate || !pickupTime || !returnTime || `${returnDate}T${returnTime}` <= `${pickupDate}T${pickupTime}`) {
-            setQuote(null);
-            setQuoteError("");
-            setQuoteLoading(false);
-            return undefined;
-        }
-        let active = true;
-        setQuoteLoading(true);
-        setQuoteError("");
+    const quoteInput = useMemo(() => {
+        if (!vehicle || !pickupDate || !returnDate || !pickupTime || !returnTime || `${returnDate}T${returnTime}` <= `${pickupDate}T${pickupTime}`) return null;
         const pickupAt = `${pickupDate}T${pickupTime}:00`;
         const returnAt = `${returnDate}T${returnTime}:00`;
-        apiClient.vehiclePriceQuote(vehicle.id, pickupAt, returnAt)
-            .then((result) => { if (active) setQuote(result); })
-            .catch((requestError) => {
-                if (active) {
-                    setQuote(null);
-                    setQuoteError(requestError.message || (language === "es" ? "No pudimos calcular el precio para estas fechas." : "We could not calculate the price for these dates."));
-                }
+        return {
+            key: [vehicle.id, pickupAt, returnAt].join("|"),
+            vehicleId: vehicle.id,
+            pickupAt,
+            returnAt,
+        };
+    }, [vehicle, pickupDate, returnDate, pickupTime, returnTime]);
+
+    const quote = quoteInput && quoteState?.key === quoteInput.key ? quoteState.data : null;
+    const quoteError = quoteInput && quoteState?.key === quoteInput.key ? quoteState.error : "";
+    const quoteLoading = Boolean(quoteInput && quoteState?.key !== quoteInput.key);
+
+    useEffect(() => {
+        if (!quoteInput) return undefined;
+        let active = true;
+        apiClient.vehiclePriceQuote(quoteInput.vehicleId, quoteInput.pickupAt, quoteInput.returnAt)
+            .then((result) => {
+                if (active) setQuoteState({ key: quoteInput.key, data: result, error: "" });
             })
-            .finally(() => { if (active) setQuoteLoading(false); });
+            .catch((requestError) => {
+                if (active) setQuoteState({
+                    key: quoteInput.key,
+                    data: null,
+                    error: requestError.message || (language === "es" ? "No pudimos calcular el precio para estas fechas." : "We could not calculate the price for these dates."),
+                });
+            });
         return () => { active = false; };
-    }, [vehicle?.id, pickupDate, returnDate, pickupTime, returnTime, language]);
+    }, [quoteInput, language]);
 
     const submit = async (event) => {
         event.preventDefault();
