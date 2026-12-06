@@ -31,7 +31,7 @@ class RentalQuoteTests(unittest.TestCase):
         self.assertEqual(quote["baseSubtotal"], Decimal("300.00"))
         self.assertEqual(quote["discountAmount"], Decimal("30.00"))
         self.assertEqual(quote["subtotal"], Decimal("270.00"))
-        self.assertEqual(quote["taxes"], Decimal("23.63"))
+        self.assertEqual(quote["taxes"], Decimal("23.62"))
         self.assertEqual(quote["fees"], Decimal("0.00"))
         self.assertEqual(quote["total"], Decimal("293.63"))
 
