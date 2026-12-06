@@ -263,30 +263,91 @@ function ContentManager({ t, app, flash, language }) {
     </section>;
 }
 
-function PaymentsManager({ t, rows, language }) {
+function PaymentsManager({ t, rows, language, reservations = [], onCreateDemoLink }) {
     const es = language === "es";
+    const [creatingReservation, setCreatingReservation] = useState("");
     const paid = rows.filter((row) => String(row.status).toUpperCase() === "PAID");
+    const demoPaid = rows.filter((row) => String(row.status).toUpperCase() === "DEMO_PAID");
     const pending = rows.filter((row) => String(row.status).toUpperCase() === "PENDING");
+    const approvedReservations = reservations.filter((reservation) => String(reservation.status).toUpperCase() === "CONFIRMED");
     const totalPaid = paid.reduce((sum, row) => sum + Number(row.amount || 0), 0);
-    const money = (value) => new Intl.NumberFormat(es ? "es-CO" : "en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(Number(value || 0));
-    const statusLabel = (status) => ({ PAID: es ? "Pagado" : "Paid", PENDING: es ? "Pendiente" : "Pending", FAILED: es ? "Fallido" : "Failed", CANCELED: es ? "Cancelado" : "Canceled" }[String(status || "").toUpperCase()] || status || "—");
+    const money = (value, currency = "USD") => new Intl.NumberFormat(es ? "es-CO" : "en-US", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value || 0));
+    const statusLabel = (status) => ({
+        PAID: es ? "Pagado" : "Paid",
+        PENDING: es ? "Pendiente" : "Pending",
+        FAILED: es ? "Fallido" : "Failed",
+        CANCELED: es ? "Cancelado" : "Canceled",
+        DEMO_PAID: es ? "Pago simulado" : "Demo payment",
+        DEMO_DECLINED: es ? "Prueba rechazada" : "Demo declined",
+    }[String(status || "").toUpperCase()] || status || "—");
+    const latestPayment = (reservationId) => rows.find((row) => String(row.reservation) === String(reservationId));
+    const shareHref = (reservation, payment) => {
+        const phone = String(payment?.customerPhone || reservation.customerPhone || "").replace(/[^0-9]/g, "");
+        const message = es
+            ? `Hola ${reservation.customer || payment?.customer || ""}. Tu solicitud de alquiler FRANKEY ha sido aprobada.\n\nVehículo: ${reservation.vehicle}\nReserva: ${reservation.id}\nImporte: ${money(reservation.total, reservation.currency)}\n\nPuedes revisar el resumen y continuar en este enlace individual:\n${payment.checkoutUrl}\n\nEste enlace corresponde únicamente a tu reserva.${payment.provider === "demo" ? " Es una demostración: no se realiza ningún cobro real." : ""}`
+            : `Hello ${reservation.customer || payment?.customer || ""}. Your FRANKEY rental request has been approved.\n\nVehicle: ${reservation.vehicle}\nReservation: ${reservation.id}\nAmount: ${money(reservation.total, reservation.currency)}\n\nReview the summary and continue using this individual link:\n${payment.checkoutUrl}\n\nThis link belongs only to your reservation.${payment.provider === "demo" ? " This is a demo; no real charge is made." : ""}`;
+        return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+    };
+    const createLink = async (reservation) => {
+        if (!onCreateDemoLink || creatingReservation) return;
+        setCreatingReservation(reservation.id);
+        try {
+            await onCreateDemoLink(reservation);
+        } finally {
+            setCreatingReservation("");
+        }
+    };
     return <section className="admin-payments">
         <div className="admin-panel">
-            <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "COBROS Y TRANSACCIONES" : "CHECKOUT AND TRANSACTIONS"}</span><h2>{t.admin.modules.payments}</h2><p>{es ? "Consulta los pagos de tus reservas. Los importes se actualizan cuando Square confirma cada operación." : "Review payments for your reservations. Amounts update when Square confirms each transaction."}</p></div></div>
-            <div className="admin-payment-stats">
-                <article><span>{es ? "Total recibido" : "Total received"}</span><strong>{money(totalPaid)}</strong></article>
-                <article><span>{es ? "Pagos confirmados" : "Confirmed payments"}</span><strong>{paid.length}</strong></article>
-                <article><span>{es ? "Pendientes" : "Pending"}</span><strong>{pending.length}</strong></article>
+            <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "COBROS Y TRANSACCIONES" : "CHECKOUT AND TRANSACTIONS"}</span><h2>{t.admin.modules.payments}</h2><p>{es ? "Controla los enlaces de pago ligados a cada reserva. Los pagos de demostración nunca se suman al dinero recibido." : "Manage payment links tied to each reservation. Demo payments are never counted as money received."}</p></div></div>
+            <div className="admin-payment-connection">
+                <span className="admin-payment-connection__dot" />
+                <div><strong>{es ? "Pasarela de demostración activa" : "Demo checkout active"}</strong><p>{es ? "Puedes generar y compartir enlaces individuales. La simulación no usa tarjetas, no mueve dinero y no genera facturas reales. Square queda preparado como adaptador futuro." : "Generate and share individual links. The simulation uses no cards, moves no money and creates no real invoices. Square remains ready as the future provider adapter."}</p></div>
             </div>
-            <div className="admin-payment-flow"><strong>{es ? "Proceso de alquiler y pago" : "Rental and payment process"}</strong><span>{es ? "1. El cliente envía una solicitud de alquiler." : "1. The customer submits a rental request."}</span><span>{es ? "2. El equipo revisa la identidad y aprueba o rechaza la solicitud." : "2. The team reviews identity and approves or rejects the request."}</span><span>{es ? "3. Tras la aprobación, el cliente puede abrir el enlace seguro de pago desde su cuenta." : "3. After approval, the customer can open the secure payment link from their account."}</span><span>{es ? "4. Square confirma el pago y se actualiza el estado de la transacción." : "4. Square confirms payment and the transaction status is updated."}</span></div>
+            <div className="admin-payment-stats">
+                <article><span>{es ? "Dinero real recibido" : "Real money received"}</span><strong>{money(totalPaid)}</strong></article>
+                <article><span>{es ? "Pagos reales confirmados" : "Real payments confirmed"}</span><strong>{paid.length}</strong></article>
+                <article><span>{es ? "Enlaces pendientes" : "Pending links"}</span><strong>{pending.length}</strong></article>
+                <article><span>{es ? "Simulaciones aprobadas" : "Approved simulations"}</span><strong>{demoPaid.length}</strong></article>
+            </div>
+            <div className="admin-payment-flow"><strong>{es ? "Flujo enlazado de reserva y pago" : "Linked reservation and payment flow"}</strong><span>{es ? "1. El cliente envía una solicitud y el sistema calcula el total en el servidor." : "1. The customer submits a request and the server calculates the rental total."}</span><span>{es ? "2. El administrador revisa identidad, disponibilidad y aprueba la reserva." : "2. Admin reviews identity and availability, then approves the reservation."}</span><span>{es ? "3. Se genera un enlace privado ligado a esa reserva y puede compartirse por WhatsApp." : "3. A private link tied to that reservation is generated and can be shared via WhatsApp."}</span><span>{es ? "4. El cliente realiza una simulación. DEMO_PAID no significa que se recibió dinero." : "4. Customer completes a simulation. DEMO_PAID does not mean money was received."}</span></div>
         </div>
+
+        <div className="admin-panel">
+            <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "RESERVAS APROBADAS" : "APPROVED RESERVATIONS"}</span><h2>{es ? "Generar y compartir enlace" : "Generate and share a checkout link"}</h2><p>{es ? "Cada enlace contiene una referencia única y muestra el total guardado en la reserva." : "Each link has a unique reference and displays the amount saved on the reservation."}</p></div><span className="admin-payment-count">{approvedReservations.length} {es ? "aprobadas" : "approved"}</span></div>
+            {approvedReservations.length === 0 ? <div className="admin-empty-state"><strong>{es ? "No hay reservas aprobadas pendientes de pago" : "No approved reservations awaiting payment"}</strong><p>{es ? "Cuando apruebes una solicitud, aparecerá aquí para generar su enlace." : "After you approve a request, it will appear here to generate its link."}</p></div> :
+                <div className="admin-payment-list">{approvedReservations.map((reservation) => {
+                    const payment = latestPayment(reservation.id);
+                    const status = String(payment?.status || "").toUpperCase();
+                    const completed = status === "PAID" || status === "DEMO_PAID";
+                    const needsNewLink = !payment || status === "DEMO_DECLINED" || status === "FAILED" || status === "CANCELED";
+                    return <article className="admin-payment-row admin-payment-row--reservation" key={reservation.id}>
+                        <div className="admin-payment-row__main">
+                            <strong>{reservation.vehicle}</strong>
+                            <span>{reservation.id} · {reservation.customer || (es ? "Cliente" : "Customer")}</span>
+                            <small>{reservation.customerEmail || "—"} · {reservation.customerPhone || (es ? "Sin teléfono" : "No phone")}</small>
+                        </div>
+                        <strong className="admin-payment-row__amount">{money(reservation.total, reservation.currency)}</strong>
+                        {completed ? <span className={"admin-payment-status admin-payment-status--" + status.toLowerCase()}>{statusLabel(status)}</span> :
+                            needsNewLink ? <button type="button" className="admin-button admin-button--primary admin-payment-generate" disabled={creatingReservation === reservation.id} onClick={() => createLink(reservation)}>{creatingReservation === reservation.id ? (es ? "Generando…" : "Generating…") : (es ? "Crear enlace demo" : "Create demo link")}</button> :
+                                <span className={"admin-payment-status admin-payment-status--" + status.toLowerCase()}>{statusLabel(status)}</span>}
+                        {payment?.checkoutUrl && !completed && <>
+                            <a className="admin-payment-link" href={payment.checkoutUrl} target="_blank" rel="noopener noreferrer">{es ? "Abrir checkout" : "Open checkout"} ↗</a>
+                            <a className="admin-payment-whatsapp" href={shareHref(reservation, payment)} target="_blank" rel="noopener noreferrer">{es ? "Preparar WhatsApp" : "Prepare WhatsApp"} ↗</a>
+                        </>}
+                        {status === "DEMO_PAID" && <small className="admin-payment-demo-note">{es ? "Simulado · sin dinero recibido" : "Simulated · no money received"}</small>}
+                    </article>;
+                })}</div>}
+        </div>
+
         <div className="admin-panel">
             <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "HISTORIAL" : "HISTORY"}</span><h2>{es ? "Transacciones" : "Transactions"}</h2></div><span className="admin-payment-count">{rows.length} {es ? "registros" : "records"}</span></div>
-            {rows.length === 0 ? <div className="admin-empty-state"><strong>{es ? "Todavía no hay pagos" : "No payments yet"}</strong><p>{es ? "Los pagos aparecen cuando un cliente inicia el checkout de una reserva." : "Payments appear when a customer starts checkout for a reservation."}</p></div> :
+            {rows.length === 0 ? <div className="admin-empty-state"><strong>{es ? "Todavía no hay pagos" : "No payments yet"}</strong><p>{es ? "Los pagos aparecen cuando se genera un enlace ligado a una reserva aprobada." : "Payments appear after a link is generated for an approved reservation."}</p></div> :
                 <div className="admin-payment-list">{rows.map((row) => <article className="admin-payment-row" key={row.id}>
-                    <div className="admin-payment-row__main"><strong>{row.reservation || row.id}</strong><span>{row.customer || (es ? "Cliente" : "Customer")} · {row.provider || "Square"}</span></div>
-                    <strong className="admin-payment-row__amount">{money(row.amount)}</strong>
+                    <div className="admin-payment-row__main"><strong>{row.reservation || row.id}</strong><span>{row.customer || (es ? "Cliente" : "Customer")} · {row.provider === "demo" ? (es ? "Demostración" : "Demo") : row.provider || "Square"}</span><small>{row.customerEmail || ""}</small></div>
+                    <strong className="admin-payment-row__amount">{money(row.amount, row.currency)}</strong>
                     <span className={"admin-payment-status admin-payment-status--" + String(row.status || "").toLowerCase()}>{statusLabel(row.status)}</span>
+                    {row.status === "DEMO_PAID" && <small className="admin-payment-demo-note">{es ? "No suma a dinero recibido" : "Not counted as money received"}</small>}
                     {row.checkoutUrl && String(row.status).toUpperCase() === "PENDING" && <a className="admin-payment-link" href={row.checkoutUrl} target="_blank" rel="noopener noreferrer">{es ? "Ver checkout" : "View checkout"} ↗</a>}
                 </article>)}</div>}
         </div>
@@ -409,6 +470,17 @@ function Admin() {
             if (importedCount) flash(language === "es" ? "Catálogo sincronizado con la base de datos." : "Vehicle catalogue synchronized with the database.");
         }
         return { successful, errors };
+    };
+
+    const createDemoCheckout = async (reservation) => {
+        try {
+            const result = await apiClient.adminCreateDemoCheckout(reservation.id);
+            if (!result?.checkoutUrl) throw new Error(language === "es" ? "No pudimos generar el enlace de pago." : "We could not generate the checkout link.");
+            await refreshRemote();
+            flash(language === "es" ? `Enlace ${result.reused ? "reutilizado" : "generado"} para ${reservation.id}. Ya puedes prepararlo por WhatsApp.` : `Checkout link ${result.reused ? "reused" : "created"} for ${reservation.id}. You can now prepare it in WhatsApp.`);
+        } catch (error) {
+            flash(error.message || (language === "es" ? "No pudimos generar el enlace de demostración." : "We could not create the demo checkout link."));
+        }
     };
 
     useEffect(() => {
@@ -544,7 +616,7 @@ function Admin() {
                 </section>}
                 {active === "reservations" && <CRUDTable t={t} title={titles.reservations} rows={collections.reservations} type="reservations" onEdit={(row) => openEditor("reservations", row)} allowEdit allowDelete={false} />}
                 {active === "customers" && <section className="admin-panel"><div className="admin-panel__header"><div><span className="admin-kicker">{language === "es" ? "CUENTAS DE CLIENTES" : "CUSTOMER ACCOUNTS"}</span><h2>{titles.customers}</h2><p>{language === "es" ? "Consulta las cuentas registradas, sus datos de contacto y el estado de verificación. Los documentos de identidad no se almacenan en este listado." : "Review registered accounts, contact details and verification status. Identity documents are not stored in this list."}</p></div></div><CRUDTable t={t} title={titles.customers} rows={collections.customers} type="customers" allowEdit={false} allowDelete={false} language={language} /></section>}
-                {active === "payments" && <PaymentsManager t={t} rows={collections.payments} language={language} />}
+                {active === "payments" && <PaymentsManager t={t} rows={collections.payments} reservations={collections.reservations} onCreateDemoLink={createDemoCheckout} language={language} />}
                 {active === "notifications" && <NotificationInbox language={language} />}
                 {active === "security" && <AdminSecuritySettings language={language} flash={flash} />}
 

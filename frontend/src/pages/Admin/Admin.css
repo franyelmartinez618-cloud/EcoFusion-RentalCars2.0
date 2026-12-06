@@ -685,3 +685,15 @@ html[data-theme="dark"] .admin-vehicle-delete{border-color:#8a3b48!important;bac
 @media(max-width:420px){.admin-vehicle-list{padding:0 12px 12px}.admin-vehicle-row{grid-template-columns:76px minmax(0,1fr);gap:10px;padding:13px 0}.admin-vehicle-row__image{width:76px;height:62px}.admin-vehicle-row__title strong{font-size:12px}.admin-vehicle-row__meta{gap:6px 9px}}
 
 .admin-table-empty{padding:26px 16px!important;text-align:center;color:var(--color-text-secondary);font-size:12px}
+
+
+.admin-payment-row--reservation{grid-template-columns:minmax(190px,1.6fr) minmax(105px,.65fr) auto auto auto}
+.admin-payment-row__main small{color:var(--color-text-secondary);font-size:9px;overflow-wrap:anywhere}
+.admin-payment-generate,.admin-payment-whatsapp{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:7px 10px;border:1px solid var(--color-border);border-radius:9px;font-size:9px;font-weight:850;text-decoration:none;white-space:nowrap}
+.admin-payment-whatsapp{border-color:#91d2ae;background:#eaf8ef;color:#176a3e}
+.admin-payment-demo-note{grid-column:1/-1;color:#96712e;font-size:9px}
+.admin-payment-status--demo_paid{border-color:#e1c98c;background:#fff7df;color:#8b681f}
+.admin-payment-status--demo_declined{border-color:#e1a0a5;background:#fff0f1;color:#ae2533}
+@media(max-width:900px){.admin-payment-row--reservation{grid-template-columns:minmax(150px,1fr) auto;gap:10px}.admin-payment-row--reservation>*:nth-child(3),.admin-payment-row--reservation>*:nth-child(4),.admin-payment-row--reservation>*:nth-child(5){grid-column:2}.admin-payment-row--reservation .admin-payment-demo-note{grid-column:1/-1}}
+@media(max-width:560px){.admin-payment-row--reservation{grid-template-columns:1fr 1fr}.admin-payment-row--reservation .admin-payment-row__main{grid-column:1/-1}.admin-payment-row--reservation>*:nth-child(3),.admin-payment-row--reservation>*:nth-child(4),.admin-payment-row--reservation>*:nth-child(5){grid-column:auto}.admin-payment-row--reservation>*:nth-child(4),.admin-payment-row--reservation>*:nth-child(5){justify-self:start}}
+

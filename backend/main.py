@@ -192,6 +192,12 @@ SessionLocal = sessionmaker(
 # EXTERNAL SERVICES
 # ============================================================
 
+# Demo is deliberately the default. Set PAYMENT_MODE=square only after the official
+# Square credentials and signed webhook are configured in the production environment.
+PAYMENT_MODE = os.getenv("PAYMENT_MODE", "demo").strip().lower()
+if PAYMENT_MODE not in {"demo", "square"}:
+    PAYMENT_MODE = "demo"
+
 SQUARE_TOKEN = os.getenv("SQUARE_ACCESS_TOKEN", "").strip()
 SQUARE_ENV = os.getenv("SQUARE_ENVIRONMENT", "sandbox").strip().lower()
 SQUARE_LOCATION_ID = os.getenv("SQUARE_LOCATION_ID", "").strip()
@@ -829,6 +835,15 @@ class Payment(Base):
         default="",
     )
 
+    # SHA-256 of a high-entropy demo checkout token. The raw token is never
+    # stored in this column; it is present only in the shareable checkout URL.
+    demo_token_hash: Mapped[Optional[str]] = mapped_column(
+        String(64),
+        nullable=True,
+        unique=True,
+        index=True,
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime,
         default=lambda: datetime.now(timezone.utc),
@@ -1236,6 +1251,20 @@ def ensure_reservation_location_columns(target_engine=None):
             ))
 
 
+def ensure_payment_demo_columns(target_engine=None):
+    """Add a private token hash for demo checkout links to existing payment tables."""
+    target_engine = target_engine or engine
+    columns = {column["name"] for column in inspect(target_engine).get_columns("payments")}
+    indexes = {index.get("name") for index in inspect(target_engine).get_indexes("payments")}
+    with target_engine.begin() as connection:
+        if "demo_token_hash" not in columns:
+            connection.execute(text("ALTER TABLE payments ADD COLUMN demo_token_hash VARCHAR(64) NULL"))
+        if "ix_payments_demo_token_hash" not in indexes:
+            connection.execute(text(
+                "CREATE UNIQUE INDEX ix_payments_demo_token_hash ON payments (demo_token_hash)"
+            ))
+
+
 def ensure_location_search_columns(target_engine=None):
     """Add local catalogue metadata without replacing existing location records."""
     target_engine = target_engine or engine
@@ -1254,6 +1283,7 @@ def ensure_location_search_columns(target_engine=None):
 ensure_contact_verification_columns()
 ensure_customer_profile_columns()
 ensure_reservation_location_columns()
+ensure_payment_demo_columns()
 ensure_location_search_columns()
 
 
@@ -2421,6 +2451,11 @@ class ReservationIn(BaseModel):
     return_place_id: Optional[str] = Field(default=None, min_length=10, max_length=256, pattern=r"^[A-Za-z0-9_-]+$")
     notes: str = Field(default="", max_length=1000)
     currency: Literal["USD"] = "USD"
+
+
+class DemoPaymentDecision(BaseModel):
+    decision: Literal["APPROVED", "DECLINED"] = "APPROVED"
+    method: Literal["card", "bank", "wallet"] = "card"
 
 
 class ProfilePatch(BaseModel):
@@ -4698,12 +4733,122 @@ def my_payments(
             "id": p.public_id,
             "reservation": r.public_id,
             "amount": float(p.amount),
+            "currency": p.currency,
             "status": p.status,
             "provider": p.provider,
             "checkoutUrl": p.checkout_url,
+            "createdAt": p.created_at.isoformat(),
         }
         for p, r in rows
     ]
+
+
+def calculate_rental_quote(vehicle: Vehicle, pickup_at: datetime, return_at: datetime) -> dict:
+    """Single authoritative pricing function shared by previews and saved reservations."""
+    if return_at <= pickup_at:
+        raise HTTPException(422, "Return date must be after pickup date.")
+
+    days = max(1, (return_at.date() - pickup_at.date()).days)
+    metadata = vehicle.metadata_json if isinstance(vehicle.metadata_json, dict) else {}
+    discount_percent = int(metadata.get("offer_discount_percent") or 0)
+    if not metadata.get("offer_enabled") or discount_percent < 0 or discount_percent > 70:
+        discount_percent = 0
+
+    base_daily_rate = Decimal(str(vehicle.price_per_day or 0)).quantize(Decimal("0.01"))
+    daily_rate = base_daily_rate
+    if discount_percent:
+        daily_rate = (base_daily_rate * Decimal(100 - discount_percent) / Decimal(100)).quantize(Decimal("0.01"))
+
+    base_subtotal = (Decimal(days) * base_daily_rate).quantize(Decimal("0.01"))
+    subtotal = (Decimal(days) * daily_rate).quantize(Decimal("0.01"))
+    discount_amount = (base_subtotal - subtotal).quantize(Decimal("0.01"))
+    tax_rate = Decimal("0.0875")
+    taxes = (subtotal * tax_rate).quantize(Decimal("0.01"))
+    fees = Decimal("0.00")
+    total = (subtotal + taxes + fees).quantize(Decimal("0.01"))
+
+    return {
+        "days": days,
+        "baseDailyRate": base_daily_rate,
+        "dailyRate": daily_rate,
+        "discountPercent": discount_percent,
+        "discountAmount": discount_amount,
+        "baseSubtotal": base_subtotal,
+        "subtotal": subtotal,
+        "taxRatePercent": tax_rate * Decimal("100"),
+        "taxes": taxes,
+        "fees": fees,
+        "total": total,
+    }
+
+
+def demo_payment_token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def create_demo_payment_link(
+    s: DBSession,
+    reservation: Reservation,
+    actor_user_id: int,
+    request: Request,
+):
+    """Create/reuse a no-charge demo link for one approved reservation."""
+    latest = (
+        s.query(Payment)
+        .filter(Payment.reservation_id == reservation.id)
+        .order_by(Payment.id.desc())
+        .first()
+    )
+    if latest and latest.status in {"PAID", "DEMO_PAID"}:
+        raise HTTPException(409, "This reservation already has a completed payment record.")
+    if latest and latest.provider == "demo" and latest.status == "PENDING" and latest.checkout_url:
+        return latest, True
+
+    raw_token = secrets.token_urlsafe(32)
+    checkout_url = (
+        FRONTEND_ORIGIN.rstrip("/")
+        + "/checkout/demo?token="
+        + quote(raw_token, safe="")
+    )
+    payment = Payment(
+        public_id=f"PAY-{uuid.uuid4().hex[:10].upper()}",
+        reservation_id=reservation.id,
+        provider="demo",
+        status="PENDING",
+        amount=reservation.total,
+        currency=reservation.currency,
+        checkout_url=checkout_url,
+        demo_token_hash=demo_payment_token_hash(raw_token),
+    )
+    s.add(payment)
+    s.flush()
+    audit(
+        s,
+        request,
+        actor_user_id,
+        "create",
+        "payments",
+        payment.public_id,
+        {"reservation_id": reservation.public_id, "provider": "demo", "realCharge": False},
+    )
+    s.commit()
+    return payment, False
+
+
+def demo_payment_from_token(s: DBSession, token: str, *, for_update: bool = False):
+    token = str(token or "").strip()
+    if len(token) < 32 or len(token) > 128:
+        raise HTTPException(404, "Demo checkout link not found.")
+    query = s.query(Payment).filter(
+        Payment.provider == "demo",
+        Payment.demo_token_hash == demo_payment_token_hash(token),
+    )
+    if for_update:
+        query = query.with_for_update()
+    payment = query.first()
+    if not payment:
+        raise HTTPException(404, "Demo checkout link not found or expired.")
+    return payment
 
 
 @app.post("/api/v1/account/reservations")
@@ -4819,35 +4964,10 @@ def create_reservation(
     if maintenance_clash:
         raise HTTPException(409, "Vehicle is in maintenance for those dates")
 
-    days = max(
-        1,
-        (
-            payload.return_at.date()
-            - payload.pickup_at.date()
-        ).days,
-    )
-
-    metadata = vehicle.metadata_json if isinstance(vehicle.metadata_json, dict) else {}
-    offer_enabled = bool(metadata.get("offer_enabled"))
-    offer_discount_percent = int(metadata.get("offer_discount_percent") or 0)
-    if offer_discount_percent < 0 or offer_discount_percent > 70:
-        offer_discount_percent = 0
-    applied_discount_percent = offer_discount_percent if offer_enabled else 0
-    daily_rate = Decimal(vehicle.price_per_day)
-    if applied_discount_percent:
-        daily_rate = (daily_rate * Decimal(100 - applied_discount_percent) / Decimal(100)).quantize(Decimal("0.01"))
-    subtotal = (
-        Decimal(days)
-        * daily_rate
-    )
-
-    taxes = (
-        subtotal * Decimal("0.0875")
-    ).quantize(
-        Decimal("0.01")
-    )
-
-    total = subtotal + taxes
+    quote = calculate_rental_quote(vehicle, payload.pickup_at, payload.return_at)
+    subtotal = quote["subtotal"]
+    taxes = quote["taxes"]
+    total = quote["total"]
 
     r = Reservation(
         public_id=f"RS-{uuid.uuid4().hex[:10].upper()}",
@@ -4901,10 +5021,65 @@ def create_reservation(
 
     return {
         "id": r.public_id,
+        "days": quote["days"],
+        "baseDailyRate": float(quote["baseDailyRate"]),
+        "dailyRate": float(quote["dailyRate"]),
+        "discountPercent": quote["discountPercent"],
+        "discountAmount": float(quote["discountAmount"]),
+        "baseSubtotal": float(quote["baseSubtotal"]),
         "subtotal": float(subtotal),
+        "taxRatePercent": float(quote["taxRatePercent"]),
         "taxes": float(taxes),
+        "fees": float(quote["fees"]),
         "total": float(total),
         "currency": r.currency,
+    }
+
+
+@app.get("/api/v1/vehicles/{vehicle_id}/price-quote")
+def vehicle_price_quote(
+    vehicle_id: int,
+    pickup_at: datetime,
+    return_at: datetime,
+    s: DBSession = Depends(db),
+):
+    vehicle = s.query(Vehicle).filter(
+        Vehicle.id == vehicle_id,
+        Vehicle.status == "ACTIVE",
+    ).first()
+    if not vehicle:
+        raise HTTPException(404, "Vehicle not found.")
+    quote = calculate_rental_quote(vehicle, pickup_at, return_at)
+    clash = s.query(Reservation.id).filter(
+        Reservation.vehicle_id == vehicle.id,
+        Reservation.status.in_(["PENDING", "CONFIRMED", "ACTIVE"]),
+        Reservation.pickup_at < return_at,
+        Reservation.return_at > pickup_at,
+    ).first()
+    maintenance_clash = s.query(VehicleMaintenance.id).filter(
+        VehicleMaintenance.vehicle_id == vehicle.id,
+        VehicleMaintenance.status == "ACTIVE",
+        VehicleMaintenance.start_at < return_at,
+        VehicleMaintenance.end_at > pickup_at,
+    ).first()
+    return {
+        "vehicleId": vehicle.id,
+        "vehicle": vehicle.name,
+        "currency": "USD",
+        "available": clash is None and maintenance_clash is None,
+        "days": quote["days"],
+        "baseDailyRate": float(quote["baseDailyRate"]),
+        "dailyRate": float(quote["dailyRate"]),
+        "discountPercent": quote["discountPercent"],
+        "discountAmount": float(quote["discountAmount"]),
+        "baseSubtotal": float(quote["baseSubtotal"]),
+        "subtotal": float(quote["subtotal"]),
+        "taxRatePercent": float(quote["taxRatePercent"]),
+        "taxes": float(quote["taxes"]),
+        "fees": float(quote["fees"]),
+        "total": float(quote["total"]),
+        "taxLabel": "Estimated taxes",
+        "feesLabel": "No additional fees configured",
     }
 
 
@@ -5044,13 +5219,14 @@ def account_payment_options(
     s: DBSession = Depends(db),
 ):
     require_auth(request, s, "client")
+    square_ready = bool(SQUARE_TOKEN and SQUARE_LOCATION_ID and SQUARE_WEBHOOK_KEY and SQUARE_WEBHOOK_URL)
     return {
-        "onlinePaymentAvailable": bool(
-            SQUARE_TOKEN
-            and SQUARE_LOCATION_ID
-            and SQUARE_WEBHOOK_KEY
-            and SQUARE_WEBHOOK_URL
-        )
+        "mode": PAYMENT_MODE,
+        "provider": "demo" if PAYMENT_MODE == "demo" else "square",
+        "demoMode": PAYMENT_MODE == "demo",
+        "squareConfigured": square_ready,
+        "onlinePaymentAvailable": PAYMENT_MODE == "demo" or square_ready,
+        "message": "Demo checkout only. No real charge is processed." if PAYMENT_MODE == "demo" else "Official Square checkout.",
     }
 
 
@@ -5069,17 +5245,6 @@ async def create_checkout(
     )
 
     c = require_rental_ready(request, s, sess, u)
-
-    if (
-        not SQUARE_TOKEN
-        or not SQUARE_LOCATION_ID
-        or not SQUARE_WEBHOOK_KEY
-        or not SQUARE_WEBHOOK_URL
-    ):
-        raise HTTPException(
-            503,
-            "Secure payment is temporarily unavailable",
-        )
 
     r = (
         s.query(Reservation)
@@ -5103,7 +5268,20 @@ async def create_checkout(
     if r.status != "CONFIRMED":
         raise HTTPException(409, "Payment is available only after the rental request is approved.")
 
-    # Reuse an existing pending checkout instead of creating one on every
+    if PAYMENT_MODE == "demo":
+        payment, reused = create_demo_payment_link(s, r, u.id, request)
+        return {
+            "paymentId": payment.public_id,
+            "checkoutUrl": payment.checkout_url,
+            "provider": "demo",
+            "demoMode": True,
+            "reused": reused,
+        }
+
+    if not (SQUARE_TOKEN and SQUARE_LOCATION_ID and SQUARE_WEBHOOK_KEY and SQUARE_WEBHOOK_URL):
+        raise HTTPException(503, "The official payment provider is not configured.")
+
+    # Reuse an existing pending Square checkout instead of creating one on every
     # retry. The reservation row lock prevents two requests from racing here.
     latest_payment = (
         s.query(Payment)
@@ -5111,10 +5289,11 @@ async def create_checkout(
         .order_by(Payment.id.desc())
         .first()
     )
-    if latest_payment and latest_payment.status == "PAID":
-        raise HTTPException(409, "Reservation has already been paid")
+    if latest_payment and latest_payment.status in {"PAID", "DEMO_PAID"}:
+        raise HTTPException(409, "Reservation has already been paid or simulated as paid")
     if (
         latest_payment
+        and latest_payment.provider == "square"
         and latest_payment.status == "PENDING"
         and latest_payment.checkout_url
     ):
@@ -5344,12 +5523,11 @@ async def square_webhook(
         p = (
             s.query(Payment)
             .filter(
+                Payment.provider == "square",
                 or_(
-                    Payment.square_order_id
-                    == order_id,
-                    Payment.square_payment_link_id
-                    == square_id,
-                )
+                    Payment.square_order_id == order_id,
+                    Payment.square_payment_link_id == square_id,
+                ),
             )
             .first()
         )
@@ -5415,6 +5593,149 @@ async def square_webhook(
     return {
         "ok": True,
         "eventId": event_id,
+    }
+
+
+@app.get("/api/v1/payments/demo/{token}")
+def get_demo_checkout(
+    token: str,
+    s: DBSession = Depends(db),
+):
+    payment = demo_payment_from_token(s, token)
+    reservation = s.get(Reservation, payment.reservation_id)
+    if not reservation:
+        raise HTTPException(404, "Reservation not found.")
+    vehicle = s.get(Vehicle, reservation.vehicle_id)
+    customer = s.get(Customer, reservation.customer_id)
+    if not vehicle or not customer:
+        raise HTTPException(404, "Checkout details are unavailable.")
+    return {
+        "paymentId": payment.public_id,
+        "reservationId": reservation.public_id,
+        "vehicle": vehicle.name,
+        "vehicleImage": vehicle.image_url,
+        "pickupAt": reservation.pickup_at.isoformat(),
+        "returnAt": reservation.return_at.isoformat(),
+        "subtotal": float(reservation.subtotal),
+        "taxes": float(reservation.taxes),
+        "fees": float(reservation.fees),
+        "total": float(payment.amount),
+        "currency": payment.currency,
+        "status": payment.status,
+        "demoMode": True,
+        "notice": "DEMO ONLY — no real charge is processed and no card details are collected.",
+    }
+
+
+@app.post("/api/v1/payments/demo/{token}/simulate")
+def simulate_demo_payment(
+    token: str,
+    payload: DemoPaymentDecision,
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    payment = demo_payment_from_token(s, token, for_update=True)
+    reservation = s.get(Reservation, payment.reservation_id)
+    if not reservation:
+        raise HTTPException(404, "Reservation not found.")
+    customer = s.get(Customer, reservation.customer_id)
+    if not customer:
+        raise HTTPException(404, "Customer not found.")
+    if payment.status == "DEMO_PAID":
+        return {"ok": True, "status": "DEMO_PAID", "alreadyCompleted": True}
+    if payment.status != "PENDING":
+        raise HTTPException(409, "This demo payment link is no longer active.")
+
+    previous = payment.status
+    payment.status = "DEMO_PAID" if payload.decision == "APPROVED" else "DEMO_DECLINED"
+    payment.updated_at = now()
+    audit(
+        s,
+        request,
+        customer.user_id,
+        "simulate",
+        "payments",
+        payment.public_id,
+        {
+            "provider": "demo",
+            "decision": payload.decision,
+            "method": payload.method,
+            "realCharge": False,
+        },
+    )
+    if payment.status == "DEMO_PAID":
+        notify_user(
+            s,
+            customer.user_id,
+            "payment",
+            "Pago de demostración completado",
+            f"La simulación del pago para tu reserva {reservation.public_id} finalizó correctamente. No se realizó ningún cobro real.",
+            "/account?tab=payments",
+        )
+        notify_admins(
+            s,
+            "payment",
+            "Pago de demostración aprobado",
+            f"{reservation.public_id} · {payment.amount} {payment.currency} · sin cobro real",
+            "/panel?section=payments",
+        )
+    else:
+        notify_user(
+            s,
+            customer.user_id,
+            "payment",
+            "Pago de demostración no aprobado",
+            f"La simulación del pago para tu reserva {reservation.public_id} fue rechazada. Puedes solicitar un nuevo enlace al equipo.",
+            "/account?tab=payments",
+        )
+    s.commit()
+    return {
+        "ok": True,
+        "paymentId": payment.public_id,
+        "status": payment.status,
+        "realCharge": False,
+        "previousStatus": previous,
+    }
+
+
+@app.post("/api/v1/admin/reservations/{reservation_id}/demo-checkout")
+def admin_create_demo_checkout(
+    reservation_id: str,
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    session, admin_user = require_auth(request, s, "admin")
+    require_csrf(request, session)
+    if PAYMENT_MODE != "demo":
+        raise HTTPException(409, "Demo checkout is disabled while the official payment provider is active.")
+    reservation = s.query(Reservation).filter(
+        Reservation.public_id == reservation_id,
+    ).with_for_update().first()
+    if not reservation:
+        raise HTTPException(404, "Reservation not found.")
+    if reservation.status != "CONFIRMED":
+        raise HTTPException(409, "Approve the reservation before generating its payment link.")
+    payment, reused = create_demo_payment_link(s, reservation, admin_user.id, request)
+    customer = s.get(Customer, reservation.customer_id)
+    if customer and not reused:
+        notify_user(
+            s,
+            customer.user_id,
+            "payment",
+            "Tu enlace de pago está listo",
+            f"El equipo preparó el enlace de pago de demostración para {reservation.public_id}. No se realizará ningún cobro real.",
+            "/account?tab=payments",
+        )
+        s.commit()
+    return {
+        "ok": True,
+        "paymentId": payment.public_id,
+        "reservationId": reservation.public_id,
+        "checkoutUrl": payment.checkout_url,
+        "provider": "demo",
+        "demoMode": True,
+        "reused": reused,
+        "realCharge": False,
     }
 
 
@@ -5809,6 +6130,8 @@ def admin_reservations(
                 f"{c.first_name} "
                 f"{c.last_name}"
             ).strip(),
+            "customerPhone": c.phone,
+            "customerEmail": c.email,
             "vehicle": v.name,
             "vehicleId": r.vehicle_id,
             "status": r.status,
@@ -5896,9 +6219,11 @@ def update_admin_reservation_status(
     if customer:
         if target == "CONFIRMED":
             title = "Tu solicitud de alquiler fue aprobada"
-            payment_ready = bool(SQUARE_TOKEN and SQUARE_LOCATION_ID and SQUARE_WEBHOOK_KEY and SQUARE_WEBHOOK_URL)
+            payment_ready = PAYMENT_MODE == "demo" or bool(SQUARE_TOKEN and SQUARE_LOCATION_ID and SQUARE_WEBHOOK_KEY and SQUARE_WEBHOOK_URL)
             payment_message = (
-                "Ya puedes entrar a tu cuenta y abrir el enlace de pago seguro."
+                "Ya está disponible un enlace de pago de demostración en tu cuenta. No realiza cobros reales."
+                if PAYMENT_MODE == "demo" and payment_ready
+                else "Ya puedes entrar a tu cuenta y abrir el enlace de pago seguro."
                 if payment_ready
                 else "Te avisaremos cuando el enlace de pago seguro esté disponible."
             )
@@ -6151,10 +6476,14 @@ def admin_payments(
                 f"{c.first_name} "
                 f"{c.last_name}"
             ).strip(),
+            "customerPhone": c.phone,
+            "customerEmail": c.email,
             "amount": float(p.amount),
+            "currency": p.currency,
             "status": p.status,
             "provider": p.provider,
             "checkoutUrl": p.checkout_url,
+            "createdAt": p.created_at.isoformat(),
         }
         for p, r, c in rows
     ]
