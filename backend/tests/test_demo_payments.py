@@ -33,7 +33,7 @@ class RentalQuoteTests(unittest.TestCase):
         self.assertEqual(quote["subtotal"], Decimal("270.00"))
         self.assertEqual(quote["taxes"], Decimal("23.62"))
         self.assertEqual(quote["fees"], Decimal("0.00"))
-        self.assertEqual(quote["total"], Decimal("293.63"))
+        self.assertEqual(quote["total"], Decimal("293.62"))
 
     def test_quote_uses_one_minimum_day_and_zero_fees_when_none_are_configured(self):
         vehicle = SimpleNamespace(
