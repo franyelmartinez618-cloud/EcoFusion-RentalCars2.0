@@ -5523,12 +5523,11 @@ async def square_webhook(
         p = (
             s.query(Payment)
             .filter(
+                Payment.provider == "square",
                 or_(
-                    Payment.square_order_id
-                    == order_id,
-                    Payment.square_payment_link_id
-                    == square_id,
-                )
+                    Payment.square_order_id == order_id,
+                    Payment.square_payment_link_id == square_id,
+                ),
             )
             .first()
         )
