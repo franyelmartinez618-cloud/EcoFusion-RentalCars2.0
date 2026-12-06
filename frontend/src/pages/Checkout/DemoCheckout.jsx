@@ -33,50 +33,51 @@ export default function DemoCheckout() {
     const { language } = useApp();
     const es = language === "es";
     const token = new URLSearchParams(window.location.search).get("token") || "";
-    const [payment, setPayment] = useState(null);
+    const [checkoutRequest, setCheckoutRequest] = useState(null);
     const [method, setMethod] = useState("card");
-    const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
-    const [error, setError] = useState("");
-    const [completedStatus, setCompletedStatus] = useState("");
+    const [statusOverride, setStatusOverride] = useState("");
+    const [actionError, setActionError] = useState("");
+
+    const payment = checkoutRequest?.token === token ? checkoutRequest.payment : null;
+    const loading = Boolean(token && checkoutRequest?.token !== token);
+    const error = !token
+        ? (es ? "Este enlace no contiene una referencia válida." : "This link does not contain a valid reference.")
+        : checkoutRequest?.token === token ? checkoutRequest.error : "";
 
     useEffect(() => {
+        if (!token) return undefined;
         let active = true;
-        if (!token) {
-            setError(es ? "Este enlace no contiene una referencia válida." : "This link does not contain a valid reference.");
-            setLoading(false);
-            return () => { active = false; };
-        }
         apiClient.getDemoCheckout(token)
             .then((data) => {
-                if (!active) return;
-                setPayment(data);
-                if (data.status === "DEMO_PAID" || data.status === "DEMO_DECLINED") setCompletedStatus(data.status);
+                if (active) setCheckoutRequest({ token, payment: data, error: "" });
             })
             .catch((requestError) => {
-                if (active) setError(requestError.message || (es ? "Este enlace no está disponible. Solicita uno nuevo al equipo." : "This link is unavailable. Ask the team for a new one."));
-            })
-            .finally(() => { if (active) setLoading(false); });
+                if (active) setCheckoutRequest({
+                    token,
+                    payment: null,
+                    error: requestError.message || (es ? "Este enlace no está disponible. Solicita uno nuevo al equipo." : "This link is unavailable. Ask the team for a new one."),
+                });
+            });
         return () => { active = false; };
     }, [token, es]);
 
     const submit = async (decision = "APPROVED") => {
         if (!token || !payment || submitting || payment.status !== "PENDING") return;
         setSubmitting(true);
-        setError("");
+        setActionError("");
         try {
             const result = await apiClient.simulateDemoPayment(token, decision, method);
             const nextStatus = result.status || (decision === "APPROVED" ? "DEMO_PAID" : "DEMO_DECLINED");
-            setCompletedStatus(nextStatus);
-            setPayment((current) => ({ ...current, status: nextStatus }));
+            setStatusOverride(nextStatus);
         } catch (requestError) {
-            setError(requestError.message || (es ? "No pudimos completar la simulación. No se realizó ningún cobro." : "We could not complete the simulation. No charge was made."));
+            setActionError(requestError.message || (es ? "No pudimos completar la simulación. No se realizó ningún cobro." : "We could not complete the simulation. No charge was made."));
         } finally {
             setSubmitting(false);
         }
     };
 
-    const status = completedStatus || payment?.status || "";
+    const status = statusOverride || payment?.status || "";
     const paid = status === "DEMO_PAID";
     const declined = status === "DEMO_DECLINED";
     const currency = payment?.currency || "USD";
@@ -140,7 +141,7 @@ export default function DemoCheckout() {
                                         ))}
                                     </div>
                                     <div className="demo-checkout__no-card-data"><span>▣</span><div><strong>{es ? "No necesitas introducir datos de tarjeta" : "No card details are required"}</strong><p>{es ? "La selección anterior representa un método ficticio. Al confirmar, el servidor registra un resultado DEMO_PAID o DEMO_DECLINED." : "The options above are simulated methods. On confirmation, the server records a DEMO_PAID or DEMO_DECLINED result."}</p></div></div>
-                                    {error && <p className="demo-checkout__error" role="alert">{error}</p>}
+                                    {actionError && <p className="demo-checkout__error" role="alert">{actionError}</p>}
                                     <button type="button" className="demo-checkout__confirm" disabled={submitting} onClick={() => submit("APPROVED")}>{submitting ? (es ? "Procesando demostración…" : "Processing demo…") : (es ? "Confirmar pago de prueba" : "Confirm test payment")}<span>→</span></button>
                                     <details className="demo-checkout__qa"><summary>{es ? "Herramientas de prueba adicionales" : "Additional test scenarios"}</summary><p>{es ? "Permite comprobar cómo se ve un rechazo sin usar datos reales." : "Preview the declined state without using real payment details."}</p><button type="button" disabled={submitting} onClick={() => submit("DECLINED")}>{es ? "Simular pago rechazado" : "Simulate declined payment"}</button></details>
                                 </>
