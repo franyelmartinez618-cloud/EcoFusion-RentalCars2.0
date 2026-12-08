@@ -790,7 +790,7 @@ const en = {
     admin: {
         console: "Admin Console",
         modules: {
-            overview: "Overview", vehicles: "Vehicles", reservations: "Reservations", payments: "Payments", customers: "Customers", reviews: "Ratings & reviews", content: "Site content", locations: "Locations", offers: "Offers", support: "Support", maintenance: "Maintenance", gps: "GPS", database: "Business records", settings: "Settings"
+            overview: "Overview", vehicles: "Vehicles", reservations: "Reservations", payments: "Payments", customers: "Customers", identity: "Identity review", reviews: "Ratings & reviews", content: "Site content", locations: "Locations", offers: "Offers", support: "Support", maintenance: "Maintenance", gps: "GPS", database: "Business records", settings: "Settings"
         },
         manage: "Manage",
         status: "Protected server session",
