@@ -257,11 +257,9 @@ function ContentManager({ t, app, flash, language }) {
     </section>;
 }
 
-function PaymentsManager({ t, rows, language, reservations = [], onCreateDemoLink }) {
+function PaymentsManager({ t, rows, language, reservations = [] }) {
     const es = language === "es";
-    const [creatingReservation, setCreatingReservation] = useState("");
     const paid = rows.filter((row) => String(row.status).toUpperCase() === "PAID");
-    const demoPaid = rows.filter((row) => String(row.status).toUpperCase() === "DEMO_PAID");
     const pending = rows.filter((row) => String(row.status).toUpperCase() === "PENDING");
     const approvedReservations = reservations.filter((reservation) => String(reservation.status).toUpperCase() === "CONFIRMED");
     const totalPaid = paid.reduce((sum, row) => sum + Number(row.amount || 0), 0);
@@ -271,50 +269,31 @@ function PaymentsManager({ t, rows, language, reservations = [], onCreateDemoLin
         PENDING: es ? "Pendiente" : "Pending",
         FAILED: es ? "Fallido" : "Failed",
         CANCELED: es ? "Cancelado" : "Canceled",
-        DEMO_PAID: es ? "Pago simulado" : "Demo payment",
-        DEMO_DECLINED: es ? "Prueba rechazada" : "Demo declined",
     }[String(status || "").toUpperCase()] || status || "—");
     const latestPayment = (reservationId) => rows.find((row) => String(row.reservation) === String(reservationId));
     const shareHref = (reservation, payment) => {
         const phone = String(payment?.customerPhone || reservation.customerPhone || "").replace(/[^0-9]/g, "");
         const message = es
-            ? `Hola ${reservation.customer || payment?.customer || ""}. Tu solicitud de alquiler FRANKEY ha sido aprobada.\n\nVehículo: ${reservation.vehicle}\nReserva: ${reservation.id}\nImporte: ${money(reservation.total, reservation.currency)}\n\nPuedes revisar el resumen y continuar en este enlace individual:\n${payment.checkoutUrl}\n\nEste enlace corresponde únicamente a tu reserva.${payment.provider === "demo" ? " Es una demostración: no se realiza ningún cobro real." : ""}`
-            : `Hello ${reservation.customer || payment?.customer || ""}. Your FRANKEY rental request has been approved.\n\nVehicle: ${reservation.vehicle}\nReservation: ${reservation.id}\nAmount: ${money(reservation.total, reservation.currency)}\n\nReview the summary and continue using this individual link:\n${payment.checkoutUrl}\n\nThis link belongs only to your reservation.${payment.provider === "demo" ? " This is a demo; no real charge is made." : ""}`;
+            ? `Hola ${reservation.customer || payment?.customer || ""}. Tu solicitud de alquiler FRANKEY fue aprobada.\n\nVehículo: ${reservation.vehicle}\nReserva: ${reservation.id}\nImporte: ${money(reservation.total, reservation.currency)}\n\nPuedes continuar el pago seguro en este enlace:\n${payment.checkoutUrl}`
+            : `Hello ${reservation.customer || payment?.customer || ""}. Your FRANKEY rental request has been approved.\n\nVehicle: ${reservation.vehicle}\nReservation: ${reservation.id}\nAmount: ${money(reservation.total, reservation.currency)}\n\nContinue to secure payment using this link:\n${payment.checkoutUrl}`;
         return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
-    };
-    const createLink = async (reservation) => {
-        if (!onCreateDemoLink || creatingReservation) return;
-        setCreatingReservation(reservation.id);
-        try {
-            await onCreateDemoLink(reservation);
-        } finally {
-            setCreatingReservation("");
-        }
     };
     return <section className="admin-payments">
         <div className="admin-panel">
-            <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "COBROS Y TRANSACCIONES" : "CHECKOUT AND TRANSACTIONS"}</span><h2>{t.admin.modules.payments}</h2><p>{es ? "Controla los enlaces de pago ligados a cada reserva. Los pagos de demostración nunca se suman al dinero recibido." : "Manage payment links tied to each reservation. Demo payments are never counted as money received."}</p></div></div>
-            <div className="admin-payment-connection">
-                <span className="admin-payment-connection__dot" />
-                <div><strong>{es ? "Pasarela de demostración activa" : "Demo checkout active"}</strong><p>{es ? "Puedes generar y compartir enlaces individuales. La simulación no usa tarjetas, no mueve dinero y no genera facturas reales. Square queda preparado como adaptador futuro." : "Generate and share individual links. The simulation uses no cards, moves no money and creates no real invoices. Square remains ready as the future provider adapter."}</p></div>
-            </div>
+            <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "COBROS Y TRANSACCIONES" : "PAYMENTS AND TRANSACTIONS"}</span><h2>{t.admin.modules.payments}</h2><p>{es ? "El historial solo muestra transacciones notificadas y confirmadas por Square." : "The ledger shows only transactions reported and confirmed by Square."}</p></div></div>
             <div className="admin-payment-stats">
-                <article><span>{es ? "Dinero real recibido" : "Real money received"}</span><strong>{money(totalPaid)}</strong></article>
-                <article><span>{es ? "Pagos reales confirmados" : "Real payments confirmed"}</span><strong>{paid.length}</strong></article>
-                <article><span>{es ? "Enlaces pendientes" : "Pending links"}</span><strong>{pending.length}</strong></article>
-                <article><span>{es ? "Simulaciones aprobadas" : "Approved simulations"}</span><strong>{demoPaid.length}</strong></article>
+                <article><span>{es ? "Importe confirmado" : "Confirmed amount"}</span><strong>{money(totalPaid)}</strong></article>
+                <article><span>{es ? "Pagos confirmados" : "Confirmed payments"}</span><strong>{paid.length}</strong></article>
+                <article><span>{es ? "Transacciones pendientes" : "Pending transactions"}</span><strong>{pending.length}</strong></article>
+                <article><span>{es ? "Reservas aprobadas" : "Approved reservations"}</span><strong>{approvedReservations.length}</strong></article>
             </div>
-            <div className="admin-payment-flow"><strong>{es ? "Flujo enlazado de reserva y pago" : "Linked reservation and payment flow"}</strong><span>{es ? "1. El cliente envía una solicitud y el sistema calcula el total en el servidor." : "1. The customer submits a request and the server calculates the rental total."}</span><span>{es ? "2. El administrador revisa identidad, disponibilidad y aprueba la reserva." : "2. Admin reviews identity and availability, then approves the reservation."}</span><span>{es ? "3. Se genera un enlace privado ligado a esa reserva y puede compartirse por WhatsApp." : "3. A private link tied to that reservation is generated and can be shared via WhatsApp."}</span><span>{es ? "4. El cliente realiza una simulación. DEMO_PAID no significa que se recibió dinero." : "4. Customer completes a simulation. DEMO_PAID does not mean money was received."}</span></div>
         </div>
-
         <div className="admin-panel">
-            <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "RESERVAS APROBADAS" : "APPROVED RESERVATIONS"}</span><h2>{es ? "Generar y compartir enlace" : "Generate and share a checkout link"}</h2><p>{es ? "Cada enlace contiene una referencia única y muestra el total guardado en la reserva." : "Each link has a unique reference and displays the amount saved on the reservation."}</p></div><span className="admin-payment-count">{approvedReservations.length} {es ? "aprobadas" : "approved"}</span></div>
-            {approvedReservations.length === 0 ? <div className="admin-empty-state"><strong>{es ? "No hay reservas aprobadas pendientes de pago" : "No approved reservations awaiting payment"}</strong><p>{es ? "Cuando apruebes una solicitud, aparecerá aquí para generar su enlace." : "After you approve a request, it will appear here to generate its link."}</p></div> :
+            <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "RESERVAS APROBADAS" : "APPROVED RESERVATIONS"}</span><h2>{es ? "Estado del pago" : "Payment status"}</h2><p>{es ? "Cada reserva muestra el estado de la transacción asociada. El cliente puede iniciar el pago desde su cuenta." : "Each reservation displays its linked transaction status. Customers can start checkout from their account."}</p></div><span className="admin-payment-count">{approvedReservations.length}</span></div>
+            {approvedReservations.length === 0 ? <div className="admin-empty-state"><strong>{es ? "No hay reservas aprobadas" : "No approved reservations"}</strong><p>{es ? "Las reservas aprobadas aparecerán aquí." : "Approved reservations will appear here."}</p></div> :
                 <div className="admin-payment-list">{approvedReservations.map((reservation) => {
                     const payment = latestPayment(reservation.id);
                     const status = String(payment?.status || "").toUpperCase();
-                    const completed = status === "PAID" || status === "DEMO_PAID";
-                    const needsNewLink = !payment || status === "DEMO_DECLINED" || status === "FAILED" || status === "CANCELED";
                     return <article className="admin-payment-row admin-payment-row--reservation" key={reservation.id}>
                         <div className="admin-payment-row__main">
                             <strong>{reservation.vehicle}</strong>
@@ -322,27 +301,22 @@ function PaymentsManager({ t, rows, language, reservations = [], onCreateDemoLin
                             <small>{reservation.customerEmail || "—"} · {reservation.customerPhone || (es ? "Sin teléfono" : "No phone")}</small>
                         </div>
                         <strong className="admin-payment-row__amount">{money(reservation.total, reservation.currency)}</strong>
-                        {completed ? <span className={"admin-payment-status admin-payment-status--" + status.toLowerCase()}>{statusLabel(status)}</span> :
-                            needsNewLink ? <button type="button" className="admin-button admin-button--primary admin-payment-generate" disabled={creatingReservation === reservation.id} onClick={() => createLink(reservation)}>{creatingReservation === reservation.id ? (es ? "Generando…" : "Generating…") : (es ? "Crear enlace demo" : "Create demo link")}</button> :
-                                <span className={"admin-payment-status admin-payment-status--" + status.toLowerCase()}>{statusLabel(status)}</span>}
-                        {payment?.checkoutUrl && !completed && <>
-                            <a className="admin-payment-link" href={payment.checkoutUrl} target="_blank" rel="noopener noreferrer">{es ? "Abrir checkout" : "Open checkout"} ↗</a>
-                            <a className="admin-payment-whatsapp" href={shareHref(reservation, payment)} target="_blank" rel="noopener noreferrer">{es ? "Preparar WhatsApp" : "Prepare WhatsApp"} ↗</a>
+                        <span className={"admin-payment-status admin-payment-status--" + (status ? status.toLowerCase() : "pending")}>{status ? statusLabel(status) : (es ? "Esperando pago del cliente" : "Awaiting customer payment")}</span>
+                        {payment?.checkoutUrl && status === "PENDING" && <>
+                            <a className="admin-payment-link" href={payment.checkoutUrl} target="_blank" rel="noopener noreferrer">{es ? "Abrir enlace seguro" : "Open secure link"} ↗</a>
+                            <a className="admin-payment-whatsapp" href={shareHref(reservation, payment)} target="_blank" rel="noopener noreferrer">{es ? "Compartir por WhatsApp" : "Share via WhatsApp"} ↗</a>
                         </>}
-                        {status === "DEMO_PAID" && <small className="admin-payment-demo-note">{es ? "Simulado · sin dinero recibido" : "Simulated · no money received"}</small>}
                     </article>;
                 })}</div>}
         </div>
-
         <div className="admin-panel">
-            <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "HISTORIAL" : "HISTORY"}</span><h2>{es ? "Transacciones" : "Transactions"}</h2></div><span className="admin-payment-count">{rows.length} {es ? "registros" : "records"}</span></div>
-            {rows.length === 0 ? <div className="admin-empty-state"><strong>{es ? "Todavía no hay pagos" : "No payments yet"}</strong><p>{es ? "Los pagos aparecen cuando se genera un enlace ligado a una reserva aprobada." : "Payments appear after a link is generated for an approved reservation."}</p></div> :
+            <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "HISTORIAL" : "HISTORY"}</span><h2>{es ? "Transacciones Square" : "Square transactions"}</h2></div><span className="admin-payment-count">{rows.length}</span></div>
+            {rows.length === 0 ? <div className="admin-empty-state"><strong>{es ? "Todavía no hay transacciones" : "No transactions yet"}</strong><p>{es ? "Aquí aparecerán los pagos cuando Square confirme una operación." : "Payments appear here after Square confirms a transaction."}</p></div> :
                 <div className="admin-payment-list">{rows.map((row) => <article className="admin-payment-row" key={row.id}>
-                    <div className="admin-payment-row__main"><strong>{row.reservation || row.id}</strong><span>{row.customer || (es ? "Cliente" : "Customer")} · {row.provider === "demo" ? (es ? "Demostración" : "Demo") : row.provider || "Square"}</span><small>{row.customerEmail || ""}</small></div>
+                    <div className="admin-payment-row__main"><strong>{row.reservation || row.id}</strong><span>{row.customer || (es ? "Cliente" : "Customer")} · Square</span><small>{row.customerEmail || ""}</small></div>
                     <strong className="admin-payment-row__amount">{money(row.amount, row.currency)}</strong>
                     <span className={"admin-payment-status admin-payment-status--" + String(row.status || "").toLowerCase()}>{statusLabel(row.status)}</span>
-                    {row.status === "DEMO_PAID" && <small className="admin-payment-demo-note">{es ? "No suma a dinero recibido" : "Not counted as money received"}</small>}
-                    {row.checkoutUrl && String(row.status).toUpperCase() === "PENDING" && <a className="admin-payment-link" href={row.checkoutUrl} target="_blank" rel="noopener noreferrer">{es ? "Ver checkout" : "View checkout"} ↗</a>}
+                    {row.checkoutUrl && String(row.status).toUpperCase() === "PENDING" && <a className="admin-payment-link" href={row.checkoutUrl} target="_blank" rel="noopener noreferrer">{es ? "Ver enlace" : "View link"} ↗</a>}
                 </article>)}</div>}
         </div>
     </section>;
