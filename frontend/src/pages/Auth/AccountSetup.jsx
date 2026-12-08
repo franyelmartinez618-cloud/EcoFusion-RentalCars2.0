@@ -42,6 +42,7 @@ export default function AccountSetup() {
     startEmailRegistrationVerification,
     confirmEmailRegistrationVerification,
     completeRegistration,
+    requestPasswordReset,
   } = useAuth();
   const { translations: t, language } = useApp();
   const [step, setStep] = useState(1);
@@ -63,6 +64,9 @@ export default function AccountSetup() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [showAccountExists, setShowAccountExists] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetMessage, setResetMessage] = useState("");
   const saveProfile = async () => {
     setError("");
     if (name.trim().length < 2) {
@@ -200,6 +204,21 @@ export default function AccountSetup() {
     }
   };
 
+  const sendAccountRecoveryLink = async () => {
+    const email = user?.email || firebaseUser?.email || "";
+    if (!email) return;
+    setResetBusy(true);
+    setResetMessage("");
+    try {
+      await requestPasswordReset(email);
+      setResetMessage(t.account.passwordResetSent);
+    } catch (err) {
+      setResetMessage(err.message || t.account.authErrors.generic);
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
   const nextFromConsent = async () => {
     setBusy(true);
     setError("");
@@ -210,7 +229,12 @@ export default function AccountSetup() {
         navigate("/account");
       }
     } catch (err) {
-      setError(err.message || t.homeUi.setupFailure);
+      if (["ACCOUNT_EXISTS", "ACCOUNT_AMBIGUOUS"].includes(err?.code)) {
+        setShowAccountExists(true);
+        setError("");
+      } else {
+        setError(err.message || t.homeUi.setupFailure);
+      }
     } finally {
       setBusy(false);
     }
@@ -387,6 +411,26 @@ export default function AccountSetup() {
           </article>
         </div>
       </section>
+      {showAccountExists && (
+        <div className="account-exists-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowAccountExists(false); }}>
+          <section className="account-exists-dialog" role="dialog" aria-modal="true" aria-labelledby="setup-account-exists-title">
+            <button type="button" className="account-exists-close" onClick={() => setShowAccountExists(false)} aria-label={t.common.close}>×</button>
+            <span className="page-hero__eyebrow">{t.account.authEyebrow}</span>
+            <h2 id="setup-account-exists-title">{t.account.accountExistsModalTitle}</h2>
+            <p>{t.account.accountExistsModalText}</p>
+            {resetMessage && <p className="auth-success" role="status">{resetMessage}</p>}
+            <div className="account-exists-actions">
+              <Link to="/sign-in" className="button-primary" onClick={() => setShowAccountExists(false)}>{t.account.signIn}</Link>
+              {(user?.email || firebaseUser?.email) && (
+                <button type="button" className="button-secondary" onClick={sendAccountRecoveryLink} disabled={resetBusy}>
+                  {resetBusy ? t.account.sending : t.account.resetPasswordAction}
+                </button>
+              )}
+              <button type="button" className="account-exists-dismiss" onClick={() => setShowAccountExists(false)}>{t.common.close}</button>
+            </div>
+          </section>
+        </div>
+      )}
     </PageShell>
   );
 }
