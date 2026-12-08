@@ -24,7 +24,7 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).with_name(".env"))
 
-from fastapi import FastAPI, Request, Response, HTTPException, Depends, BackgroundTasks, Query
+from fastapi import FastAPI, Request, Response, HTTPException, Depends, BackgroundTasks, Query, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
@@ -43,12 +43,16 @@ from sqlalchemy import (
     Numeric,
     ForeignKey,
     JSON,
+    LargeBinary,
+    UniqueConstraint,
     select,
     and_,
     or_,
     func,
 )
-from sqlalchemy.dialects.mysql import BIGINT
+from sqlalchemy.dialects.mysql import BIGINT, MEDIUMBLOB
+from cryptography.fernet import Fernet, InvalidToken
+
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
@@ -128,6 +132,10 @@ PRIVACY_VERSION = os.getenv("PRIVACY_POLICY_VERSION", "2026-09-16").strip() or "
 TERMS_VERSION = os.getenv("TERMS_VERSION", "2026-09-16").strip() or "2026-09-16"
 
 MAX_BODY_BYTES = 1024 * 1024
+MAX_IDENTITY_DOCUMENT_BYTES = 10 * 1024 * 1024
+IDENTITY_DOCUMENT_ENCRYPTION_KEY = os.getenv("IDENTITY_DOCUMENT_ENCRYPTION_KEY", "").strip()
+IDENTITY_DOCUMENT_TYPES = {"driver_license", "government_id"}
+IDENTITY_DOCUMENT_BLOB = LargeBinary().with_variant(MEDIUMBLOB(), "mysql")
 
 ADMIN_SESSION_TTL = max(900, min(SESSION_TTL, int(os.getenv("ADMIN_SESSION_TTL_SECONDS", "900"))))
 ADMIN_BOOTSTRAP_TOKEN = os.getenv("ADMIN_BOOTSTRAP_TOKEN", "").strip()
@@ -192,11 +200,10 @@ SessionLocal = sessionmaker(
 # EXTERNAL SERVICES
 # ============================================================
 
-# Demo is deliberately the default. Set PAYMENT_MODE=square only after the official
-# Square credentials and signed webhook are configured in the production environment.
-PAYMENT_MODE = os.getenv("PAYMENT_MODE", "demo").strip().lower()
+# Square is the customer-facing provider. A live deployment never defaults to a fake checkout.
+PAYMENT_MODE = os.getenv("PAYMENT_MODE", "square").strip().lower()
 if PAYMENT_MODE not in {"demo", "square"}:
-    PAYMENT_MODE = "demo"
+    PAYMENT_MODE = "square"
 
 SQUARE_TOKEN = os.getenv("SQUARE_ACCESS_TOKEN", "").strip()
 SQUARE_ENV = os.getenv("SQUARE_ENVIRONMENT", "sandbox").strip().lower()
@@ -1009,6 +1016,28 @@ class RegistrationEmailCode(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
+class IdentityDocument(Base):
+    __tablename__ = "identity_documents"
+    __table_args__ = (
+        UniqueConstraint("user_id", "document_type", name="uq_identity_documents_user_type"),
+    )
+
+    id: Mapped[int] = mapped_column(DB_BIGINT, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(DB_BIGINT, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    document_type: Mapped[str] = mapped_column(String(40), index=True)
+    file_name: Mapped[str] = mapped_column(String(180), default="")
+    content_type: Mapped[str] = mapped_column(String(80), default="application/pdf")
+    file_size: Mapped[int] = mapped_column(Integer, default=0)
+    sha256_hash: Mapped[str] = mapped_column(String(64), default="")
+    encrypted_content: Mapped[bytes] = mapped_column(IDENTITY_DOCUMENT_BLOB)
+    status: Mapped[str] = mapped_column(String(20), default="PENDING", index=True)
+    review_reason: Mapped[str] = mapped_column(String(500), default="")
+    reviewed_by: Mapped[Optional[int]] = mapped_column(DB_BIGINT, nullable=True)
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+
 class AdminPushSubscription(Base):
     __tablename__ = "admin_push_subscriptions"
 
@@ -1585,7 +1614,9 @@ async def require_cloudflare_origin(request: Request, call_next):
 async def security_headers(request: Request, call_next):
     cl = request.headers.get("content-length")
 
-    if cl and int(cl) > MAX_BODY_BYTES:
+    path = request.url.path
+    request_limit = MAX_IDENTITY_DOCUMENT_BYTES + 256 * 1024 if path == "/api/v1/account/identity/documents" else MAX_BODY_BYTES
+    if cl and int(cl) > request_limit:
         return Response(
             status_code=413,
             content="Request body too large",
@@ -2002,6 +2033,26 @@ def send_transactional_email(to_email: str, subject: str, html: str, text_body: 
         return False
 
 
+def identity_document_cipher():
+    if not IDENTITY_DOCUMENT_ENCRYPTION_KEY:
+        raise HTTPException(503, "La carga segura de documentos no está habilitada.")
+    try:
+        return Fernet(IDENTITY_DOCUMENT_ENCRYPTION_KEY.encode("ascii"))
+    except (ValueError, TypeError, UnicodeEncodeError) as exc:
+        logger.error("Identity document encryption key is invalid")
+        raise HTTPException(503, "La carga segura de documentos no está disponible.") from exc
+
+
+def inspect_identity_document(data: bytes) -> str:
+    if data.startswith(b"%PDF-"):
+        return "application/pdf"
+    if data.startswith(b"\\xff\\xd8\\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+        return "image/png"
+    raise HTTPException(415, "Sube un archivo PDF, JPG o PNG válido.")
+
+
 def send_admin_notification_email(s: DBSession, title: str, message: str, link: str = "") -> None:
     recipients = set(ADMIN_NOTIFICATION_EMAILS)
     for (email,) in (
@@ -2315,6 +2366,11 @@ class RegistrationEmailCodeRequest(BaseModel):
 
 class RegistrationEmailCodeVerify(RegistrationEmailCodeRequest):
     code: str = Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
+
+
+class IdentityDocumentReviewPayload(BaseModel):
+    status: Literal["verified", "failed"]
+    reason: str = Field(default="", max_length=500)
 
 
 class AdminPushSubscriptionPayload(BaseModel):
@@ -2809,7 +2865,7 @@ def exchange_firebase(
     # already completed FRANKEY account; they do not insert a User, Customer,
     # identity, consent, audit record or session.
     if payload.mode in {"register", "check"}:
-        if provider == "password" and not email_verified:
+        if provider == "password" and not email_verified and payload.mode == "check":
             raise HTTPException(
                 403,
                 {
@@ -2951,7 +3007,7 @@ def exchange_firebase(
 
 @app.get("/api/v1/auth/registration/options")
 def registration_options():
-    return {"emailCodeEnabled": bool(SENDER_API_TOKEN and SENDER_FROM_EMAIL)}
+    return {"emailCodeEnabled": bool(SENDER_API_TOKEN and SENDER_FROM_EMAIL), "emailCodeLength": 6, "emailCodeExpirySeconds": 600}
 
 
 @app.post("/api/v1/auth/registration/email-code")
@@ -3132,14 +3188,8 @@ def complete_customer_registration(
     registration_age = customer_age_on(payload.date_of_birth)
     if registration_age is None or registration_age < 20:
         raise HTTPException(403, "Frankey RentalsCars requires customers to be at least 20 years old to rent a vehicle.")
-    if provider == "password" and (not email or not email_verified):
-        raise HTTPException(
-            403,
-            {
-                "code": "EMAIL_NOT_VERIFIED",
-                "message": "Verifica tu correo electrónico antes de completar el registro.",
-            },
-        )
+    if provider == "password" and not email:
+        raise HTTPException(403, "No pudimos identificar el correo de esta cuenta.")
     if provider == "google.com" and (not email or not email_verified):
         raise HTTPException(403, "No se pudo verificar el correo de Google.")
 
@@ -3156,12 +3206,20 @@ def complete_customer_registration(
             raise HTTPException(403, "El teléfono verificado no coincide con el número del perfil.")
         phone = verified_phone[:40]
     else:
-        if not email or not email_verified:
+        if not email:
+            raise HTTPException(403, "No pudimos identificar el correo de esta cuenta.")
+        email_challenge = (
+            s.query(RegistrationEmailCode)
+            .filter_by(firebase_uid=uid, email=email)
+            .with_for_update()
+            .first()
+        )
+        if not email_challenge or not email_challenge.verified_at or email_challenge.expires_at <= now():
             raise HTTPException(
                 403,
                 {
-                    "code": "EMAIL_NOT_VERIFIED",
-                    "message": "Abre el enlace de verificación enviado por Firebase antes de continuar.",
+                    "code": "EMAIL_CODE_NOT_VERIFIED",
+                    "message": "Introduce el código de seis dígitos enviado a tu correo antes de continuar.",
                 },
             )
         phone = submitted_phone[:40]
@@ -4709,7 +4767,8 @@ def my_payments(
             Reservation.id == Payment.reservation_id,
         )
         .filter(
-            Reservation.customer_id == c.id
+            Reservation.customer_id == c.id,
+            Payment.provider == "square",
         )
         .order_by(
             Payment.created_at.desc()
@@ -4788,7 +4847,7 @@ def create_demo_payment_link(
         .order_by(Payment.id.desc())
         .first()
     )
-    if latest and latest.status in {"PAID", "DEMO_PAID"}:
+    if latest and latest.status == "PAID":
         raise HTTPException(409, "This reservation already has a completed payment record.")
     if latest and latest.provider == "demo" and latest.status == "PENDING" and latest.checkout_url:
         return latest, True
@@ -5210,12 +5269,10 @@ def account_payment_options(
     require_auth(request, s, "client")
     square_ready = bool(SQUARE_TOKEN and SQUARE_LOCATION_ID and SQUARE_WEBHOOK_KEY and SQUARE_WEBHOOK_URL)
     return {
-        "mode": PAYMENT_MODE,
-        "provider": "demo" if PAYMENT_MODE == "demo" else "square",
-        "demoMode": PAYMENT_MODE == "demo",
+        "mode": "square",
+        "provider": "square",
         "squareConfigured": square_ready,
-        "onlinePaymentAvailable": PAYMENT_MODE == "demo" or square_ready,
-        "message": "Demo checkout only. No real charge is processed." if PAYMENT_MODE == "demo" else "Official Square checkout.",
+        "onlinePaymentAvailable": PAYMENT_MODE == "square" and square_ready,
     }
 
 
@@ -5278,7 +5335,7 @@ async def create_checkout(
         .order_by(Payment.id.desc())
         .first()
     )
-    if latest_payment and latest_payment.status in {"PAID", "DEMO_PAID"}:
+    if latest_payment and latest_payment.status == "PAID":
         raise HTTPException(409, "Reservation has already been paid or simulated as paid")
     if (
         latest_payment
@@ -5733,34 +5790,157 @@ def admin_create_demo_checkout(
 # ============================================================
 
 @app.get("/api/v1/account/identity")
-def identity_status(
-    request: Request,
-    s: DBSession = Depends(db),
-):
-    _, u = require_auth(
-        request,
-        s,
-        "client",
-    )
-
-    can_start = bool(PERSONA_API_KEY and PERSONA_TEMPLATE_ID)
-    approval_sync_configured = bool(PERSONA_WEBHOOK_SECRET)
-    missing_configuration = [
-        name for name, value in (
-            ("PERSONA_API_KEY", PERSONA_API_KEY),
-            ("PERSONA_INQUIRY_TEMPLATE_ID", PERSONA_TEMPLATE_ID),
-            ("PERSONA_WEBHOOK_SECRET", PERSONA_WEBHOOK_SECRET),
-        ) if not value
-    ]
+def identity_status(request: Request, s: DBSession = Depends(db)):
+    _, user = require_auth(request, s, "client")
+    rows = s.query(IdentityDocument).filter_by(user_id=user.id).order_by(IdentityDocument.document_type.asc()).all()
+    uploaded_types = {row.document_type for row in rows if row.encrypted_content}
+    documents = [{
+        "id": row.id, "documentType": row.document_type, "fileName": row.file_name,
+        "contentType": row.content_type, "fileSize": row.file_size, "status": row.status,
+        "reviewReason": row.review_reason, "uploadedAt": row.created_at.isoformat() if row.created_at else None,
+    } for row in rows]
+    latest_reason = next((row.review_reason for row in reversed(rows) if row.review_reason), "")
     return {
-        "status": u.identity_status,
-        "provider": u.identity_provider,
-        "inquiryId": u.identity_inquiry_id,
-        "configured": can_start,
-        "canStart": can_start,
-        "approvalSyncConfigured": approval_sync_configured,
-        "missingConfiguration": missing_configuration,
+        "status": user.identity_status, "provider": "frankey_manual_review",
+        "uploadEnabled": bool(IDENTITY_DOCUMENT_ENCRYPTION_KEY), "documents": documents,
+        "documentsComplete": IDENTITY_DOCUMENT_TYPES.issubset(uploaded_types),
+        "missingDocuments": sorted(IDENTITY_DOCUMENT_TYPES - uploaded_types),
+        "reviewReason": latest_reason,
     }
+
+
+@app.post("/api/v1/account/identity/documents")
+async def upload_identity_document(
+    request: Request, document_type: str = Form(...), consent: bool = Form(False),
+    file: UploadFile = File(...), s: DBSession = Depends(db),
+):
+    sess, user = require_auth(request, s, "client")
+    require_csrf(request, sess)
+    if not consent:
+        raise HTTPException(400, "Debes aceptar el uso de estos documentos para verificar tu identidad.")
+    if document_type not in IDENTITY_DOCUMENT_TYPES:
+        raise HTTPException(422, "Selecciona un tipo de documento válido.")
+    if user.identity_status == "verified":
+        raise HTTPException(409, "Tu identidad ya está verificada.")
+    content = await file.read(MAX_IDENTITY_DOCUMENT_BYTES + 1)
+    if not content:
+        raise HTTPException(400, "Selecciona un archivo antes de continuar.")
+    if len(content) > MAX_IDENTITY_DOCUMENT_BYTES:
+        raise HTTPException(413, "El archivo supera el límite de 10 MB.")
+    content_type = inspect_identity_document(content)
+    if file.content_type and file.content_type not in {content_type, "application/octet-stream"}:
+        raise HTTPException(415, "El formato del archivo no coincide con su contenido.")
+    encrypted = identity_document_cipher().encrypt(content)
+    safe_name = re.sub(r"[^A-Za-z0-9._ -]", "", os.path.basename(file.filename or "document")).strip()[:170] or "document"
+    row = s.query(IdentityDocument).filter_by(user_id=user.id, document_type=document_type).with_for_update().first()
+    clock = now()
+    if row is None:
+        row = IdentityDocument(
+            user_id=user.id, document_type=document_type, file_name=safe_name, content_type=content_type,
+            file_size=len(content), sha256_hash=hashlib.sha256(content).hexdigest(), encrypted_content=encrypted,
+            status="PENDING", review_reason="", created_at=clock, updated_at=clock,
+        )
+        s.add(row)
+    else:
+        row.file_name = safe_name
+        row.content_type = content_type
+        row.file_size = len(content)
+        row.sha256_hash = hashlib.sha256(content).hexdigest()
+        row.encrypted_content = encrypted
+        row.status = "PENDING"
+        row.review_reason = ""
+        row.reviewed_by = None
+        row.reviewed_at = None
+        row.updated_at = clock
+    user.identity_status = "pending"
+    user.identity_provider = "frankey_manual_review"
+    user.identity_inquiry_id = None
+    audit(s, request, user.id, "identity_document_uploaded", "identity_documents", row.id, {
+        "documentType": document_type, "contentType": content_type, "fileSize": len(content),
+    })
+    notify_admins(s, "identity", "Nueva verificación de identidad", f"{user.name or user.email} cargó un documento para revisión.", "/panel?section=identity")
+    s.commit()
+    return {"ok": True, "status": user.identity_status, "document": {
+        "id": row.id, "documentType": row.document_type, "fileName": row.file_name, "status": row.status,
+    }}
+
+
+@app.get("/api/v1/admin/identity/reviews")
+def admin_identity_reviews(request: Request, s: DBSession = Depends(db)):
+    require_auth(request, s, "admin")
+    rows = (
+        s.query(IdentityDocument, User).join(User, User.id == IdentityDocument.user_id)
+        .filter(User.role == "client").order_by(IdentityDocument.updated_at.desc()).all()
+    )
+    grouped = {}
+    for document, user in rows:
+        item = grouped.setdefault(user.id, {
+            "userId": user.id, "name": user.name, "email": user.email, "phone": user.phone,
+            "identityStatus": user.identity_status, "documents": [],
+        })
+        item["documents"].append({
+            "id": document.id, "documentType": document.document_type, "fileName": document.file_name,
+            "contentType": document.content_type, "fileSize": document.file_size, "status": document.status,
+            "reviewReason": document.review_reason, "uploadedAt": document.created_at.isoformat() if document.created_at else None,
+            "hasFile": bool(document.encrypted_content),
+        })
+    return list(grouped.values())
+
+
+@app.get("/api/v1/admin/identity/documents/{document_id}/file")
+def admin_identity_document_file(document_id: int, request: Request, s: DBSession = Depends(db)):
+    require_auth(request, s, "admin")
+    row = s.get(IdentityDocument, document_id)
+    if not row or not row.encrypted_content:
+        raise HTTPException(404, "El documento ya no está disponible.")
+    try:
+        content = identity_document_cipher().decrypt(row.encrypted_content)
+    except InvalidToken as exc:
+        logger.error("Identity document decryption failed for document %s", document_id)
+        raise HTTPException(500, "No pudimos abrir el documento de forma segura.") from exc
+    suffix = {"application/pdf": ".pdf", "image/jpeg": ".jpg", "image/png": ".png"}.get(row.content_type, ".bin")
+    return Response(content=content, media_type=row.content_type, headers={
+        "Content-Disposition": f'inline; filename="identity-document-{row.id}{suffix}"',
+        "Cache-Control": "private, no-store, max-age=0", "X-Content-Type-Options": "nosniff", "Pragma": "no-cache",
+    })
+
+
+@app.post("/api/v1/admin/identity/reviews/{user_id}")
+def admin_review_identity(user_id: int, payload: IdentityDocumentReviewPayload, request: Request, s: DBSession = Depends(db)):
+    session, admin_user = require_auth(request, s, "admin")
+    require_csrf(request, session)
+    user = s.query(User).filter_by(id=user_id, role="client").with_for_update().first()
+    if not user:
+        raise HTTPException(404, "No encontramos al cliente.")
+    documents = s.query(IdentityDocument).filter_by(user_id=user.id).with_for_update().all()
+    uploaded_types = {row.document_type for row in documents if row.encrypted_content}
+    if payload.status == "verified" and not IDENTITY_DOCUMENT_TYPES.issubset(uploaded_types):
+        raise HTTPException(409, "Para aprobar, el cliente debe cargar su licencia y un documento de identidad.")
+    reason = payload.reason.strip()[:500]
+    if payload.status == "failed" and len(reason) < 5:
+        raise HTTPException(422, "Indica el motivo del rechazo para que el cliente pueda corregir sus documentos.")
+    clock = now()
+    target = "VERIFIED" if payload.status == "verified" else "REJECTED"
+    for row in documents:
+        row.status = target
+        row.review_reason = reason
+        row.reviewed_by = admin_user.id
+        row.reviewed_at = clock
+    user.identity_status = payload.status
+    user.identity_provider = "frankey_manual_review"
+    user.identity_inquiry_id = None
+    if payload.status == "verified":
+        customer = s.query(Customer).filter_by(user_id=user.id).first()
+        if customer:
+            customer.status = "ACTIVE"
+    title = "Identidad verificada" if payload.status == "verified" else "Documentos de identidad requieren corrección"
+    message = "Ya puedes continuar con tu reserva." if payload.status == "verified" else f"No pudimos aprobar tus documentos. Motivo: {reason}"
+    notify_user(s, user.id, "identity", title, message, "/account?tab=identity")
+    audit(s, request, admin_user.id, "identity_review_completed", "users", user.id, {
+        "status": payload.status, "documentCount": len(documents), "reason": reason,
+    })
+    s.commit()
+    return {"ok": True, "userId": user.id, "status": user.identity_status, "reason": reason}
 
 
 @app.post("/api/v1/account/identity/start")
@@ -6208,14 +6388,8 @@ def update_admin_reservation_status(
     if customer:
         if target == "CONFIRMED":
             title = "Tu solicitud de alquiler fue aprobada"
-            payment_ready = PAYMENT_MODE == "demo" or bool(SQUARE_TOKEN and SQUARE_LOCATION_ID and SQUARE_WEBHOOK_KEY and SQUARE_WEBHOOK_URL)
-            payment_message = (
-                "Ya está disponible un enlace de pago de demostración en tu cuenta. No realiza cobros reales."
-                if PAYMENT_MODE == "demo" and payment_ready
-                else "Ya puedes entrar a tu cuenta y abrir el enlace de pago seguro."
-                if payment_ready
-                else "Te avisaremos cuando el enlace de pago seguro esté disponible."
-            )
+            payment_ready = PAYMENT_MODE == "square" and bool(SQUARE_TOKEN and SQUARE_LOCATION_ID and SQUARE_WEBHOOK_KEY and SQUARE_WEBHOOK_URL)
+            payment_message = "Ya puedes entrar a tu cuenta y abrir el enlace de pago seguro." if payment_ready else "El equipo te notificará cuando el pago seguro esté habilitado."
             message = f"Tu solicitud {reservation.public_id} fue aprobada. {payment_message}"
         elif target == "REJECTED":
             title = "Actualización de tu solicitud de alquiler"
@@ -6451,6 +6625,7 @@ def admin_payments(
             Customer.id
             == Reservation.customer_id,
         )
+        .filter(Payment.provider == "square")
         .order_by(
             Payment.created_at.desc()
         )
