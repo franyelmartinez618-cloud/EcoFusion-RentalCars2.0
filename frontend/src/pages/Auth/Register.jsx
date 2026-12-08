@@ -139,8 +139,8 @@ export default function Register() {
         try {
             await requestPasswordReset(email);
             setResetMessage(t.account.passwordResetSent);
-        } catch {
-            setResetMessage(t.account.passwordResetSent);
+        } catch (err) {
+            setResetMessage(err.message || t.account.authErrors.generic);
         } finally {
             setResetBusy(false);
         }
