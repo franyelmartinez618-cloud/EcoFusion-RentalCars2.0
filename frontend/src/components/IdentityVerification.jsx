@@ -1,120 +1,173 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiClient } from "../services/api";
 import { useApp } from "../context/AppContext";
 
+const DOCUMENTS = [
+  { type: "driver_license", es: "Licencia de conducir", en: "Driver's license", descriptionEs: "Carga una foto clara del frente de tu licencia vigente.", descriptionEn: "Upload a clear photo of the front of your valid driver's license." },
+  { type: "government_id", es: "Documento oficial", en: "Documento oficial", descriptionEs: "Pasaporte, identificación estatal u otro documento oficial con foto.", descriptionEn: "Passport, state ID or another official photo identification document." },
+];
+
+function documentStatus(value, es) {
+  const status = String(value || "").toUpperCase();
+  return ({
+    PENDING: es ? "Pendiente de revisión" : "Pending review",
+    VERIFIED: es ? "Revisado" : "Reviewed",
+    REJECTED: es ? "Necesita corrección" : "Needs correction",
+  })[status] || (es ? "Sin cargar" : "Not uploaded");
+}
+
 export default function IdentityVerification() {
-  const { translations: t, language } = useApp();
+  const { language } = useApp();
   const es = language === "es";
   const [status, setStatus] = useState("not_started");
-  const [canStart, setCanStart] = useState(false);
-  const [approvalSyncConfigured, setApprovalSyncConfigured] = useState(false);
-  const [identityUrl, setIdentityUrl] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [documents, setDocuments] = useState([]);
+  const [uploadEnabled, setUploadEnabled] = useState(false);
+  const [documentsComplete, setDocumentsComplete] = useState(false);
+  const [consent, setConsent] = useState(false);
+  const [busyType, setBusyType] = useState("");
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [reviewReason, setReviewReason] = useState("");
 
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     try {
       const data = await apiClient.identityStatus();
       setStatus(data.status || "not_started");
-      setCanStart(Boolean(data.canStart ?? data.configured));
-      setApprovalSyncConfigured(Boolean(data.approvalSyncConfigured ?? data.webhookConfigured ?? data.configured));
+      setDocuments(Array.isArray(data.documents) ? data.documents : []);
+      setUploadEnabled(Boolean(data.uploadEnabled));
+      setDocumentsComplete(Boolean(data.documentsComplete));
+      setReviewReason(data.reviewReason || "");
+      setError("");
     } catch (err) {
-      setError(es ? (err.message || "No se pudo consultar la verificación de identidad.") : "We could not load identity verification. Please try again.");
+      setError(err.message || (es ? "No se pudo consultar la verificación." : "We could not load verification status."));
+    } finally {
+      setLoading(false);
     }
-  };
+  }, [es]);
 
   useEffect(() => {
     let active = true;
-    void Promise.resolve().then(() => refresh()).catch(() => {});
-    const timer = window.setInterval(() => {
-      if (active) refresh().catch(() => {});
-    }, 30000);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
+    const load = async () => {
+      try {
+        const data = await apiClient.identityStatus();
+        if (!active) return;
+        setStatus(data.status || "not_started");
+        setDocuments(Array.isArray(data.documents) ? data.documents : []);
+        setUploadEnabled(Boolean(data.uploadEnabled));
+        setDocumentsComplete(Boolean(data.documentsComplete));
+        setReviewReason(data.reviewReason || "");
+        setError("");
+      } catch (err) {
+        if (active) setError(err.message || (es ? "No se pudo consultar la verificación." : "We could not load verification status."));
+      } finally {
+        if (active) setLoading(false);
+      }
     };
-  }, []);
+    void load();
+    const timer = window.setInterval(() => { if (active) void load(); }, 30000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [es]);
 
-  const start = async () => {
+  const documentsByType = useMemo(
+    () => new Map(documents.map((item) => [item.documentType, item])),
+    [documents],
+  );
+
+  const upload = async (documentType, file) => {
+    if (!file) return;
     setError("");
     setMessage("");
-    if (!canStart) {
-      setError(es
-        ? "La verificación todavía no está conectada. Contacta al equipo de atención para habilitarla; no envíes documentos por esta página."
-        : "Identity verification is not connected yet. Contact the support team to enable it; do not send documents through this page.");
+    if (file.size > 10 * 1024 * 1024) {
+      setError(es ? "El archivo supera el límite de 10 MB." : "The file exceeds the 10 MB limit.");
       return;
     }
-    setBusy(true);
-    setError("");
-    setMessage("");
+    setBusyType(documentType);
     try {
-      const data = await apiClient.identityStart();
-      setStatus(data.status || "pending");
-      setIdentityUrl(data.url || "");
-      if (data.url) {
-        setMessage(es ? "Abriendo el proceso seguro…" : "Opening the secure process…");
-        window.location.assign(data.url);
-      } else if (data.status !== "verified") {
-        throw new Error(es
-          ? "El proveedor no devolvió un enlace de verificación. No se ha enviado ningún documento; inténtalo de nuevo."
-          : "The provider did not return a verification link. No document was submitted; please try again.");
-      }
+      await apiClient.uploadIdentityDocument(documentType, file, consent);
+      setMessage(es ? "Documento recibido de forma segura. El equipo lo revisará desde el panel administrativo." : "Document received securely. The team will review it from the administrator panel.");
+      await refresh();
     } catch (err) {
-      setError(es ? (err.message || "No se pudo iniciar la verificación.") : "We could not start identity verification. Please try again.");
+      setError(err.message || (es ? "No se pudo cargar el documento." : "We could not upload the document."));
     } finally {
-      setBusy(false);
+      setBusyType("");
     }
   };
 
-  const label = t.identity?.statuses?.[status] || status;
-  const verified = status === "verified";
+  const labels = {
+    verified: es ? "Identidad aprobada" : "Identity approved",
+    pending: es ? "En revisión" : "Under review",
+    review: es ? "Revisión manual" : "Manual review",
+    failed: es ? "Necesita corrección" : "Needs correction",
+    not_started: es ? "Pendiente de documentos" : "Documents required",
+  };
 
-  return <section className="account-panel identity-panel">
-    <div className="account-panel__header">
-      <div>
-        <span className="account-kicker">{t.identity.kicker}</span>
-        <h2>{t.identity.title}</h2>
-        <p>{t.identity.description}</p>
+  return (
+    <section className="account-panel identity-panel">
+      <div className="account-panel__header">
+        <div>
+          <span className="account-kicker">{es ? "VERIFICACIÓN DE IDENTIDAD" : "IDENTITY VERIFICATION"}</span>
+          <h2>{es ? "Carga tus documentos" : "Upload your documents"}</h2>
+          <p>{es ? "Para reservar, necesitamos revisar tu licencia vigente y un documento oficial. Los archivos se guardan cifrados y solo el equipo autorizado puede abrirlos." : "Before booking, we need to review your valid driver's license and an official ID. Files are encrypted at rest and can only be opened by authorized staff."}</p>
+        </div>
+        <span className={`account-status account-status--${String(status).replace(/_/g, "-")}`}>{labels[status] || status}</span>
       </div>
-      <span className={`account-status account-status--${status.replace(/_/g, "-")}`}>{label}</span>
-    </div>
 
-    <div className="identity-checklist">
-      <div><span>✓</span><strong>{t.identity.document}</strong><small>{t.identity.documentHelp}</small></div>
-      <div><span>✓</span><strong>{t.identity.selfie}</strong><small>{t.identity.selfieHelp}</small></div>
-      <div><span>✓</span><strong>{t.identity.liveness}</strong><small>{t.identity.livenessHelp}</small></div>
-    </div>
+      {!uploadEnabled && (
+        <p className="identity-setup-message" role="status">
+          {es ? "La carga privada está esperando que el almacenamiento cifrado quede habilitado. No envíes documentos por WhatsApp ni por correo." : "Private upload is waiting for encrypted storage to be enabled. Do not send documents by WhatsApp or email."}
+        </p>
+      )}
 
-    {!canStart && !verified && (
-      <p className="identity-setup-message" role="status">
-        {es
-          ? "La verificación privada todavía no está disponible. No cargues documentos en esta página; el equipo habilitará el proceso seguro antes de aceptar solicitudes."
-          : "Private identity verification is not available yet. Do not upload documents on this page; the team must enable the secure provider flow before accepting requests."}
-      </p>
-    )}
+      <div className="identity-upload-grid">
+        {DOCUMENTS.map((document) => {
+          const saved = documentsByType.get(document.type);
+          const label = es ? document.es : document.en;
+          return (
+            <article className="identity-upload-card" key={document.type}>
+              <div className="identity-upload-card__top">
+                <span className="identity-upload-card__icon">▤</span>
+                <span className={`identity-document-status identity-document-status--${String(saved?.status || "missing").toLowerCase()}`}>{documentStatus(saved?.status, es)}</span>
+              </div>
+              <h3>{label}</h3>
+              <p>{es ? document.descriptionEs : document.descriptionEn}</p>
+              {saved?.fileName && <p className="identity-upload-card__filename">{saved.fileName}</p>}
+              {saved?.reviewReason && <p className="identity-review-reason">{saved.reviewReason}</p>}
+              <label className="identity-file-picker">
+                <span>{busyType === document.type ? (es ? "Cargando…" : "Uploading…") : saved ? (es ? "Reemplazar archivo" : "Replace file") : (es ? "Seleccionar archivo" : "Choose file")}</span>
+                <input
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                  disabled={!uploadEnabled || busyType !== ""}
+                  onChange={(event) => {
+                    const selected = event.target.files?.[0];
+                    event.target.value = "";
+                    void upload(document.type, selected);
+                  }}
+                />
+              </label>
+            </article>
+          );
+        })}
+      </div>
 
-    {canStart && !approvalSyncConfigured && !verified && (
-      <p className="identity-setup-message identity-setup-message--warning" role="status">
-        {es
-          ? "El proceso privado puede abrirse, pero la recepción segura del resultado aún no está lista. Tu identidad no se aprobará hasta validar la respuesta oficial del proveedor."
-          : "The private flow can open, but secure result delivery is not ready yet. Your identity will not be approved until the provider's signed result is validated."}
-      </p>
-    )}
+      <label className="identity-upload-consent">
+        <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
+        <span>{es ? "Autorizo a FRANKEY RentalsCars a tratar estos documentos únicamente para verificar mi identidad y elegibilidad de alquiler." : "I authorize FRANKEY RentalsCars to process these documents solely to verify my identity and rental eligibility."}</span>
+      </label>
 
-    {error && <p className="auth-error" role="alert">{error}</p>}
-    {message && <p className="auth-success" role="status">{message}</p>}
+      {error && <p className="auth-error" role="alert">{error}</p>}
+      {message && <p className="auth-success" role="status">{message}</p>}
+      {loading && <p className="identity-upload-footnote">{es ? "Consultando el estado de tus documentos…" : "Checking document status…"}</p>}
+      {documentsComplete && status !== "verified" && (
+        <p className="identity-setup-message" role="status">
+          {es ? "Recibimos los dos documentos. El administrador revisará la licencia y la identificación; podrás reservar cuando se apruebe la verificación." : "Both documents have been received. An administrator will review them; booking becomes available after approval."}
+        </p>
+      )}
+      {status === "verified" && <p className="identity-verified-message" role="status">{es ? "Tu identidad fue aprobada. Ya puedes continuar con tu reserva." : "Your identity has been approved. You can continue with your booking."}</p>}
+      {reviewReason && status === "failed" && <p className="identity-review-reason">{reviewReason}</p>}
 
-    <button type="button" className="button button--primary" onClick={start} disabled={busy || verified || !canStart}>
-      {verified ? t.identity.verified : busy ? t.identity.starting : !canStart ? (es ? "Verificación no disponible" : "Verification unavailable") : status === "pending" || status === "review" ? t.identity.resume : t.identity.start}
-    </button>
-
-    {identityUrl && <a className="text-link identity-reopen-link" href={identityUrl} target="_blank" rel="noreferrer">{es ? "Abrir verificación" : "Open verification"}</a>}
-    <p className="identity-privacy">
-      {es
-        ? "La política de alquiler exige que el conductor tenga al menos 20 años y una licencia vigente. La verificación se realiza mediante un proceso privado del proveedor; no adjuntes documentos ni introduzcas números de identificación en esta página."
-        : "Rental approval requires the driver to be at least 20 years old and hold a valid driver’s license. Identity documents are reviewed through a private provider flow; do not attach documents or enter identification numbers on this page."}
-      {" "}{t.identity.privacy}
-    </p>
-  </section>;
+      <p className="identity-upload-footnote">{es ? "Formatos permitidos: PDF, JPG o PNG. Máximo 10 MB por archivo. No escribas números de identificación en los formularios." : "Accepted files: PDF, JPG or PNG. Maximum 10 MB per file. Do not type ID numbers into any form."}</p>
+    </section>
+  );
 }
