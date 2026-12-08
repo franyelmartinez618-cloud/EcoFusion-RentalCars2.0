@@ -495,16 +495,26 @@ export function AuthProvider({ children }) {
 
         try {
             let firebaseAccount;
+            let resumed = false;
             try {
                 const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
                 firebaseAccount = credential.user;
             } catch (creationError) {
-                if (creationError?.code === "auth/email-already-in-use") {
-                    const duplicate = new Error("ACCOUNT_EXISTS");
-                    duplicate.code = "ACCOUNT_EXISTS";
-                    throw duplicate;
+                if (creationError?.code !== "auth/email-already-in-use") throw creationError;
+                try {
+                    // An abandoned Firebase-only identity is not yet a FRANKEY
+                    // customer. Let its owner resume onboarding with the password.
+                    const existing = await signInWithEmailAndPassword(auth, email.trim(), password);
+                    firebaseAccount = existing.user;
+                    resumed = true;
+                } catch (signInError) {
+                    if (["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found"].includes(signInError?.code)) {
+                        const duplicate = new Error("ACCOUNT_EXISTS");
+                        duplicate.code = "ACCOUNT_EXISTS";
+                        throw duplicate;
+                    }
+                    throw signInError;
                 }
-                throw creationError;
             }
 
             saveRegistrationDraftDetails();
@@ -514,17 +524,17 @@ export function AuthProvider({ children }) {
                 await signOut(auth);
                 return {
                     needsVerification: true,
-                    registrationCreated: true,
-                    registrationResumed: false,
+                    registrationCreated: !resumed,
+                    registrationResumed: resumed,
                 };
             }
 
-            // This is a read-only check first. A completed customer account is
-            // routed to sign-in; a provisional Firebase identity becomes a draft.
+            // A completed customer is rejected by the backend's read-only check.
+            // A provisional or abandoned identity continues its original onboarding.
             const draft = await completeGoogleExchange(firebaseAccount, "register");
             return {
                 registrationRequired: true,
-                registrationResumed: false,
+                registrationResumed: resumed,
                 user: draft,
             };
         } catch (error) {
