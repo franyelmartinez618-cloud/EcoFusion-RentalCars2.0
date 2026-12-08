@@ -794,7 +794,7 @@ const es = {
     admin: {
         console: "Consola de administración",
         modules: {
-            overview: "Resumen", vehicles: "Vehículos", reservations: "Reservas", payments: "Pagos", customers: "Clientes", reviews: "Valoraciones y reseñas", content: "Contenido del sitio", locations: "Ubicaciones", offers: "Ofertas", support: "Soporte", maintenance: "Mantenimiento", gps: "GPS", database: "Registros del negocio", settings: "Configuración"
+            overview: "Resumen", vehicles: "Vehículos", reservations: "Reservas", payments: "Pagos", customers: "Clientes", identity: "Verificación de identidad", reviews: "Valoraciones y reseñas", content: "Contenido del sitio", locations: "Ubicaciones", offers: "Ofertas", support: "Soporte", maintenance: "Mantenimiento", gps: "GPS", database: "Registros del negocio", settings: "Configuración"
         },
         manage: "Gestionar",
         status: "Almacenamiento local de prototipo",
