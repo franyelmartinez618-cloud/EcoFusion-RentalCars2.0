@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import PageShell from "../../components/PageShell/PageShell";
 import { Link, navigate } from "../../utils/router";
 import { useAuth } from "../../context/AuthContext";
@@ -58,6 +58,7 @@ export default function AccountSetup() {
   const [verificationCode, setVerificationCode] = useState("");
   const [verificationMethod, setVerificationMethod] = useState("phone");
   const [codeSent, setCodeSent] = useState(false);
+  const [emailCodeAvailable, setEmailCodeAvailable] = useState(false);
   const [privacy, setPrivacy] = useState(false);
   const [terms, setTerms] = useState(false);
   const [marketing, setMarketing] = useState(false);
@@ -67,6 +68,13 @@ export default function AccountSetup() {
   const [showAccountExists, setShowAccountExists] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
   const [resetMessage, setResetMessage] = useState("");
+  useEffect(() => {
+    let active = true;
+    apiClient.registrationOptions()
+      .then((options) => { if (active) setEmailCodeAvailable(Boolean(options?.emailCodeEnabled)); })
+      .catch(() => { if (active) setEmailCodeAvailable(false); });
+    return () => { active = false; };
+  }, []);
   const saveProfile = async () => {
     setError("");
     if (name.trim().length < 2) {
@@ -329,13 +337,18 @@ export default function AccountSetup() {
                     type="button"
                     className={verificationMethod === "email" ? "registration-contact-method is-selected" : "registration-contact-method"}
                     onClick={() => { setVerificationMethod("email"); setCodeSent(false); setVerificationCode(""); setError(""); setMessage(""); }}
-                    disabled={busy || !isDraftRegistration || !(user?.email || firebaseUser?.email)}
-                    aria-describedby={undefined}
+                    disabled={busy || !isDraftRegistration || !emailCodeAvailable || !(user?.email || firebaseUser?.email)}
+                    aria-describedby="email-code-availability"
                   >
                     <strong>{language === "es" ? "Código de verificación por correo" : "Email verification code"}</strong>
                     <span>{user?.email || firebaseUser?.email}</span>
                   </button>
                 </div>
+                {verificationMethod === "email" && !emailCodeAvailable && (
+                  <p id="email-code-availability" className="registration-hint" role="status">
+                    {language === "es" ? "La verificación por correo está temporalmente no disponible. Usa SMS mientras se habilita el envío seguro." : "Email verification is temporarily unavailable. Use SMS while secure email delivery is enabled."}
+                  </p>
+                )}
                 {verificationMethod === "phone" && <div id="recaptcha-container" className="registration-recaptcha" />}
 
                 {verificationMethod === "email" ? (
@@ -343,7 +356,7 @@ export default function AccountSetup() {
                     {!codeSent ? (
                       <div className="registration-actions">
                         <button type="button" className="button-secondary" onClick={() => setStep(1)} disabled={busy}>{t.homeUi.backRegistration}</button>
-                        <button type="button" onClick={startEmail} disabled={busy || !isDraftRegistration || !(user?.email || firebaseUser?.email)}>
+                        <button type="button" onClick={startEmail} disabled={busy || !isDraftRegistration || !emailCodeAvailable || !(user?.email || firebaseUser?.email)}>
                           {busy ? (language === "es" ? "Enviando código…" : "Sending code…") : (language === "es" ? "Enviar código de verificación" : "Send verification code")}
                         </button>
                       </div>
