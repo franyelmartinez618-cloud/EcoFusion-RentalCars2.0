@@ -121,7 +121,7 @@ export default function AccountSetup() {
       setCodeSent(true);
       setMessage(language === "es" ? "Te enviamos un enlace seguro. Abre tu correo y confirma la dirección antes de continuar." : "We sent you a secure link. Open your inbox and verify your email before continuing.");
     } catch (err) {
-      setError(err.message || (language === "es" ? "No pudimos enviar el código al correo." : "We could not send the email code."));
+      setError(err.message || (language === "es" ? "No pudimos enviar el enlace de verificación." : "We could not send the email verification link."));
     } finally {
       setBusy(false);
     }
@@ -313,7 +313,7 @@ export default function AccountSetup() {
                     disabled={busy || !isDraftRegistration || !(user?.email || firebaseUser?.email)}
                     aria-describedby={undefined}
                   >
-                    <strong>{language === "es" ? "Código por correo" : "Email code"}</strong>
+                    <strong>{language === "es" ? "Enlace de verificación por correo" : "Email verification link"}</strong>
                     <span>{user?.email || firebaseUser?.email}</span>
                   </button>
                 </div>
@@ -324,7 +324,7 @@ export default function AccountSetup() {
                     {!codeSent ? (
                       <div className="registration-actions">
                         <button type="button" className="button-secondary" onClick={() => setStep(1)} disabled={busy}>{t.homeUi.backRegistration}</button>
-                        <button type="button" onClick={startEmail} disabled={busy || !isDraftRegistration}>
+                        <button type="button" onClick={startEmail} disabled={busy || !isDraftRegistration || !(user?.email || firebaseUser?.email)}>
                           {busy ? (language === "es" ? "Enviando enlace…" : "Sending link…") : (language === "es" ? "Enviar enlace de verificación" : "Send verification link")}
                         </button>
                       </div>
