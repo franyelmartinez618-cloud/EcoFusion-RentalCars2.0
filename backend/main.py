@@ -2689,8 +2689,8 @@ def _find_user_for_firebase_identity(
         raise HTTPException(
             409,
             {
-                "code": "ACCOUNT_AMBIGUOUS",
-                "message": "More than one FRANKEY account matches this verified identity. Contact support before linking the account.",
+                "code": "ACCOUNT_EXISTS",
+                "message": "Ya hay una cuenta de FRANKEY vinculada con los datos que verificaste. Inicia sesión o recupera el acceso para continuar.",
             },
         )
 
@@ -2765,8 +2765,8 @@ def _verified_registration_candidate(
         raise HTTPException(
             409,
             {
-                "code": "ACCOUNT_AMBIGUOUS",
-                "message": "More than one FRANKEY account matches this verified identity. Contact support before linking the account.",
+                "code": "ACCOUNT_EXISTS",
+                "message": "Ya hay una cuenta de FRANKEY vinculada con los datos que verificaste. Inicia sesión o recupera el acceso para continuar.",
             },
         )
     return next(iter(candidates.values()), None)
@@ -3122,7 +3122,6 @@ def complete_customer_registration(
     submitted_phone = payload.phone.strip()
     name = " ".join(payload.profile_name.split())[:160]
     verification_method = payload.verification_method
-    email_challenge = None
 
     if not uid:
         raise HTTPException(401, "Firebase token has no user identity")
@@ -3157,22 +3156,14 @@ def complete_customer_registration(
             raise HTTPException(403, "El teléfono verificado no coincide con el número del perfil.")
         phone = verified_phone[:40]
     else:
-        email_challenge = (
-            s.query(RegistrationEmailCode)
-            .filter_by(firebase_uid=uid, email=email)
-            .with_for_update()
-            .first()
-        )
-        if not email_verified or not email_challenge or not email_challenge.verified_at:
+        if not email or not email_verified:
             raise HTTPException(
                 403,
                 {
-                    "code": "EMAIL_CODE_NOT_VERIFIED",
-                    "message": "Confirma primero el código enviado a tu correo electrónico.",
+                    "code": "EMAIL_NOT_VERIFIED",
+                    "message": "Abre el enlace de verificación enviado por Firebase antes de continuar.",
                 },
             )
-        if email_challenge.expires_at <= now():
-            raise HTTPException(410, "La verificación del correo venció. Solicita un nuevo código.")
         phone = submitted_phone[:40]
 
     if payload.privacy_version != PRIVACY_VERSION or payload.terms_version != TERMS_VERSION:
@@ -3308,8 +3299,6 @@ def complete_customer_registration(
             "contactVerificationMethod": verification_method,
         },
     )
-    if email_challenge is not None:
-        s.delete(email_challenge)
     s.commit()
     set_cookies(response, sid, csrf)
     return {

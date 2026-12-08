@@ -20,7 +20,7 @@ function GoogleMark() {
 
 export default function SignIn() {
     const { translations: t } = useApp();
-    const { user: currentUser, login, loginGoogle, startPhoneSignIn, confirmPhoneCode, authError, firebaseConfigured } = useAuth();
+    const { user: currentUser, login, loginGoogle, startPhoneSignIn, confirmPhoneCode, requestPasswordReset, authError, firebaseConfigured } = useAuth();
 
     useEffect(() => {
         if (currentUser?.role === "client") {
@@ -34,6 +34,7 @@ export default function SignIn() {
     const [code, setCode] = useState("");
     const [codeSent, setCodeSent] = useState(false);
     const [error, setError] = useState("");
+    const [resetMessage, setResetMessage] = useState("");
     const [busy, setBusy] = useState(false);
 
     const finish = (result) => {
@@ -55,6 +56,24 @@ export default function SignIn() {
         setBusy(true);
         try {
             finish(await fn());
+        } catch (err) {
+            setError(err.message || t.account.authErrors.generic);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const sendResetLink = async () => {
+        setError("");
+        setResetMessage("");
+        if (!email.trim()) {
+            setError(t.account.enterEmailForReset);
+            return;
+        }
+        setBusy(true);
+        try {
+            await requestPasswordReset(email);
+            setResetMessage(t.account.passwordResetSent);
         } catch (err) {
             setError(err.message || t.account.authErrors.generic);
         } finally {
@@ -104,6 +123,8 @@ export default function SignIn() {
                             <form className="simple-form" onSubmit={(event) => { event.preventDefault(); run(() => login(email, password)); }}>
                                 <label>{t.account.email}<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required autoComplete="email"/></label>
                                 <label>{t.account.password}<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required autoComplete="current-password"/></label>
+                                <button type="button" className="auth-forgot-link" onClick={sendResetLink} disabled={busy}>{t.account.forgotPassword}</button>
+                                {resetMessage && <p className="auth-success" role="status">{resetMessage}</p>}
                                 {error && <p className="auth-error">{error}</p>}
                                 <button type="submit" disabled={busy}>{busy ? t.account.verifying : t.account.signIn}</button>
                             </form>

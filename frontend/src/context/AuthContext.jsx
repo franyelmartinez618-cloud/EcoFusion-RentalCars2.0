@@ -5,6 +5,7 @@ import {
     deleteUser,
     onAuthStateChanged,
     sendEmailVerification,
+    sendPasswordResetEmail,
     signInWithEmailAndPassword,
     getRedirectResult,
     signInWithRedirect,
@@ -70,7 +71,7 @@ async function req(path, options = {}) {
                 ? "Has realizado demasiadas solicitudes. Espera un momento y vuelve a intentarlo."
                 : response.status === 401
                     ? "Tu sesión no está activa. Inicia sesión para continuar."
-                    : ["ACCOUNT_EXISTS", "EMAIL_NOT_VERIFIED", "PHONE_NOT_VERIFIED", "EMAIL_CODE_NOT_VERIFIED", "CONSENT_VERSION_MISMATCH", "REGISTRATION_REQUIRED"].includes(code) && detailMessage
+                    : ["ACCOUNT_EXISTS", "ACCOUNT_AMBIGUOUS", "EMAIL_NOT_VERIFIED", "PHONE_NOT_VERIFIED", "EMAIL_CODE_NOT_VERIFIED", "CONSENT_VERSION_MISMATCH", "REGISTRATION_REQUIRED"].includes(code) && detailMessage
                     ? detailMessage
                     : response.status === 403
                         ? "No tienes permiso para realizar esta acción."
@@ -94,6 +95,7 @@ function firebaseError(error, t) {
         "auth/email-already-in-use": t.account.authErrors.emailExists,
         "auth/account-exists-with-different-credential": t.account.authErrors.accountExists || t.account.authErrors.emailExists,
         "ACCOUNT_EXISTS": t.account.authErrors.accountExists || t.account.authErrors.emailExists,
+        "ACCOUNT_AMBIGUOUS": t.account.authErrors.accountExists || t.account.authErrors.emailExists,
         "EMAIL_NOT_VERIFIED": t.account.authErrors.emailNotVerified || "Verifica tu correo electrónico antes de continuar.",
         "PHONE_NOT_VERIFIED": t.account.authErrors.phoneNotVerified || "Verifica tu número de teléfono antes de continuar.",
         "auth/invalid-credential": t.account.authErrors.invalidCredential,
@@ -499,19 +501,26 @@ export function AuthProvider({ children }) {
                 firebaseAccount = credential.user;
             } catch (creationError) {
                 if (creationError?.code !== "auth/email-already-in-use") throw creationError;
-
-                // Firebase may still hold a provisional identity after an earlier
-                // registration was cancelled. Sign in with the supplied password
-                // and resume that draft instead of reporting a false FRANKEY account.
-                const existing = await signInWithEmailAndPassword(auth, email.trim(), password);
-                firebaseAccount = existing.user;
-                resumed = true;
+                try {
+                    // An abandoned Firebase-only identity is not yet a FRANKEY
+                    // customer. Let its owner resume onboarding with the password.
+                    const existing = await signInWithEmailAndPassword(auth, email.trim(), password);
+                    firebaseAccount = existing.user;
+                    resumed = true;
+                } catch (signInError) {
+                    if (["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found"].includes(signInError?.code)) {
+                        const duplicate = new Error("ACCOUNT_EXISTS");
+                        duplicate.code = "ACCOUNT_EXISTS";
+                        throw duplicate;
+                    }
+                    throw signInError;
+                }
             }
 
             saveRegistrationDraftDetails();
 
             if (!firebaseAccount.emailVerified) {
-                await sendEmailVerification(firebaseAccount);
+                await sendEmailVerification(firebaseAccount, { url: `${window.location.origin}/sign-in?emailVerified=1` });
                 await signOut(auth);
                 return {
                     needsVerification: true,
@@ -520,8 +529,8 @@ export function AuthProvider({ children }) {
                 };
             }
 
-            // This is a read-only check first. A completed customer account is
-            // routed to sign-in; a provisional Firebase identity becomes a draft.
+            // A completed customer is rejected by the backend's read-only check.
+            // A provisional or abandoned identity continues its original onboarding.
             const draft = await completeGoogleExchange(firebaseAccount, "register");
             return {
                 registrationRequired: true,
@@ -529,8 +538,10 @@ export function AuthProvider({ children }) {
                 user: draft,
             };
         } catch (error) {
-            if (error?.code === "ACCOUNT_EXISTS") {
-                throw new Error("Esta cuenta ya completó su registro. Inicia sesión con este correo para entrar.", { cause: error });
+            if (["ACCOUNT_EXISTS", "ACCOUNT_AMBIGUOUS"].includes(error?.code)) {
+                const duplicate = new Error(firebaseError(error, latestTranslations.current), { cause: error });
+                duplicate.code = "ACCOUNT_EXISTS";
+                throw duplicate;
             }
             throw new Error(firebaseError(error, latestTranslations.current), { cause: error });
         } finally {
@@ -604,7 +615,9 @@ export function AuthProvider({ children }) {
                 setUser(null);
                 googleFlowRef.current = false;
                 explicitAuthFlowRef.current = false;
-                throw new Error(firebaseError(error, latestTranslations.current), { cause: error });
+                const wrapped = new Error(firebaseError(error, latestTranslations.current), { cause: error });
+                if (["ACCOUNT_EXISTS", "ACCOUNT_AMBIGUOUS"].includes(error?.code)) wrapped.code = "ACCOUNT_EXISTS";
+                throw wrapped;
             } finally {
                 registerGoogleAttemptRef.current = null;
             }
@@ -849,7 +862,9 @@ export function AuthProvider({ children }) {
                 userRef.current = null;
                 setUser(null);
             }
-            throw new Error(firebaseError(error, latestTranslations.current), { cause: error });
+            const wrapped = new Error(firebaseError(error, latestTranslations.current), { cause: error });
+            if (mode === "register" && ["ACCOUNT_EXISTS", "ACCOUNT_AMBIGUOUS"].includes(error?.code)) wrapped.code = "ACCOUNT_EXISTS";
+            throw wrapped;
         } finally {
             explicitAuthFlowRef.current = false;
         }
@@ -859,26 +874,26 @@ export function AuthProvider({ children }) {
     const startEmailRegistrationVerification = useCallback(async () => {
         const current = auth?.currentUser || firebaseUser;
         if (!current) throw new Error("Inicia sesión de nuevo para verificar tu correo.");
-        const idToken = await current.getIdToken(true);
-        return req("/auth/registration/email-code", {
-            method: "POST",
-            body: JSON.stringify({ id_token: idToken }),
-        });
+        await current.reload();
+        if (current.emailVerified) {
+            await current.getIdToken(true);
+            return { alreadyVerified: true };
+        }
+        try {
+            await sendEmailVerification(current, { url: `${window.location.origin}/sign-in?emailVerified=1` });
+            return { linkSent: true };
+        } catch (error) {
+            throw new Error(firebaseError(error, latestTranslations.current), { cause: error });
+        }
     }, [firebaseUser]);
 
-    const confirmEmailRegistrationVerification = useCallback(async (code) => {
+    const confirmEmailRegistrationVerification = useCallback(async () => {
         const current = auth?.currentUser || firebaseUser;
         if (!current) throw new Error("Inicia sesión de nuevo para verificar tu correo.");
-        const cleanCode = String(code || "").trim();
-        if (!/^[0-9]{6}$/.test(cleanCode)) {
-            throw new Error("Ingresa el código de seis dígitos que enviamos a tu correo.");
-        }
-        const idToken = await current.getIdToken(true);
-        await req("/auth/registration/email-code/verify", {
-            method: "POST",
-            body: JSON.stringify({ id_token: idToken, code: cleanCode }),
-        });
         await current.reload();
+        if (!current.emailVerified) {
+            throw new Error("Todavía no aparece verificado tu correo. Abre el enlace que te enviamos y vuelve a pulsar este botón.");
+        }
         await current.getIdToken(true);
 
         if (userRef.current?.registrationDraft) {
@@ -908,6 +923,19 @@ export function AuthProvider({ children }) {
         }
         return null;
     }, [firebaseUser]);
+
+    const requestPasswordReset = useCallback(async (email) => {
+        ensureConfigured();
+        const address = String(email || "").trim();
+        if (!address) throw new Error("Escribe primero el correo de tu cuenta.");
+        try {
+            await sendPasswordResetEmail(auth, address, { url: `${window.location.origin}/sign-in` });
+            return true;
+        } catch (error) {
+            if (error?.code === "auth/user-not-found") return true;
+            throw new Error(firebaseError(error, latestTranslations.current), { cause: error });
+        }
+    }, []);
 
     const completeRegistration = useCallback(async ({
         profileName,
@@ -1028,6 +1056,7 @@ export function AuthProvider({ children }) {
         confirmPhoneVerification,
         startEmailRegistrationVerification,
         confirmEmailRegistrationVerification,
+        requestPasswordReset,
         completeRegistration,
         refreshSession,
         logout,
@@ -1049,6 +1078,7 @@ export function AuthProvider({ children }) {
         confirmPhoneVerification,
         startEmailRegistrationVerification,
         confirmEmailRegistrationVerification,
+        requestPasswordReset,
         completeRegistration,
         refreshSession,
         logout,
