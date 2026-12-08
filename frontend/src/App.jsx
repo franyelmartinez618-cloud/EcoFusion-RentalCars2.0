@@ -5,7 +5,7 @@ import About from "./pages/About/About";
 import Contact from "./pages/Contact/Contact";
 import SignIn from "./pages/SignIn/SignIn";
 import Booking from "./pages/Booking/Booking";
-import DemoCheckout from "./pages/Checkout/DemoCheckout";
+
 import Account from "./pages/Account/Account";
 import { AppProvider, useApp } from "./context/AppContext";
 import { AppDataProvider } from "./context/AppDataContext";
@@ -88,7 +88,7 @@ function RouterView() {
     if (path === "/cookies") return <LegalPage type="cookies" />;
     if (path === "/complete-account") return <GuardedRoute role="client" loginPath="/sign-in" allowSetup><AccountSetup /></GuardedRoute>;
     if (path === "/book") return <Booking />;
-    if (path === "/checkout/demo") return <DemoCheckout />;
+
     if (path === "/account" || path.startsWith("/account/")) return <GuardedRoute role="client" loginPath="/sign-in"><Account /></GuardedRoute>;
     return <NotFound />;
 }
