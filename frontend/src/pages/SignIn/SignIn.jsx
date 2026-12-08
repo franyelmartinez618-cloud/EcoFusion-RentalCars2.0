@@ -74,8 +74,8 @@ export default function SignIn() {
         try {
             await requestPasswordReset(email);
             setResetMessage(t.account.passwordResetSent);
-        } catch {
-            setResetMessage(t.account.passwordResetSent);
+        } catch (err) {
+            setError(err.message || t.account.authErrors.generic);
         } finally {
             setBusy(false);
         }
