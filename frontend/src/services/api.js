@@ -146,9 +146,6 @@ export const apiClient = {
   },
   createReservation: (payload) => api("/account/reservations", { method: "POST", body: JSON.stringify(payload) }),
   checkout: (reservationId) => api(`/account/reservations/${encodeURIComponent(reservationId)}/checkout`, { method: "POST" }),
-  getDemoCheckout: (token) => api(`/payments/demo/${encodeURIComponent(token)}`),
-  simulateDemoPayment: (token, decision = "APPROVED", method = "card") => api(`/payments/demo/${encodeURIComponent(token)}/simulate`, { method: "POST", body: JSON.stringify({ decision, method }) }),
-  adminCreateDemoCheckout: (reservationId) => api(`/admin/reservations/${encodeURIComponent(reservationId)}/demo-checkout`, { method: "POST", body: JSON.stringify({}) }),
   identityStatus: () => api("/account/identity"),
   uploadIdentityDocument: (documentType, file, consent) => {
     const form = new FormData();
