@@ -919,9 +919,10 @@ export function AuthProvider({ children }) {
         const address = String(email || "").trim();
         if (!address) throw new Error("Escribe primero el correo de tu cuenta.");
         try {
-            await sendPasswordResetEmail(auth, address);
+            await sendPasswordResetEmail(auth, address, { url: `${window.location.origin}/sign-in` });
             return true;
         } catch (error) {
+            if (error?.code === "auth/user-not-found") return true;
             throw new Error(firebaseError(error, latestTranslations.current), { cause: error });
         }
     }, []);
