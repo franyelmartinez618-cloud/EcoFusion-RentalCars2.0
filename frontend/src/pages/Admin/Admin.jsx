@@ -488,7 +488,7 @@ function Admin() {
                     seats: Number(vehicle.seats),
                     price_per_day: Number(vehicle.price),
                     location: "",
-                    status: "ACTIVE",
+                    status: "HIDDEN",
                     image_url: imageUrl,
                     metadata_json: {
                         categoryLabel: vehicle.categoryLabel || "",
