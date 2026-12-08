@@ -21,7 +21,7 @@ function GoogleMark() {
 
 export default function Register() {
     const { translations: t } = useApp();
-    const { user: currentUser, register, registerGoogle, startPhoneSignIn, confirmPhoneCode, authError, firebaseConfigured } = useAuth();
+    const { user: currentUser, register, registerGoogle, startPhoneSignIn, confirmPhoneCode, requestPasswordReset, authError, firebaseConfigured } = useAuth();
     const [method, setMethod] = useState("email");
     const [name, setName] = useState("");
     const [email, setEmail] = useState("");
@@ -33,6 +33,9 @@ export default function Register() {
     const [message, setMessage] = useState("");
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
+    const [showAccountExists, setShowAccountExists] = useState(false);
+    const [resetBusy, setResetBusy] = useState(false);
+    const [resetMessage, setResetMessage] = useState("");
 
 
     useEffect(() => {
@@ -70,7 +73,12 @@ export default function Register() {
             const account = result?.user;
             if (!account || account.role !== "client") throw new Error(t.account.clientOnly);
         } catch (err) {
-            setError(err.message || t.account.authErrors.generic);
+            if (["ACCOUNT_EXISTS", "ACCOUNT_AMBIGUOUS"].includes(err?.code)) {
+                setShowAccountExists(true);
+                setError("");
+            } else {
+                setError(err.message || t.account.authErrors.generic);
+            }
         } finally {
             setBusy(false);
         }
@@ -85,7 +93,12 @@ export default function Register() {
             const result = await register(name, email, password);
             if (result?.needsVerification) setMessage(t.account.emailVerificationNotice);
         } catch (err) {
-            setError(err.message || t.account.authErrors.generic);
+            if (["ACCOUNT_EXISTS", "ACCOUNT_AMBIGUOUS"].includes(err?.code)) {
+                setShowAccountExists(true);
+                setError("");
+            } else {
+                setError(err.message || t.account.authErrors.generic);
+            }
         } finally {
             setBusy(false);
         }
@@ -108,9 +121,28 @@ export default function Register() {
                 if (account.role !== "client") throw new Error(t.account.clientOnly);
             }
         } catch (err) {
-            setError(err.message || t.account.authErrors.generic);
+            if (["ACCOUNT_EXISTS", "ACCOUNT_AMBIGUOUS"].includes(err?.code)) {
+                setShowAccountExists(true);
+                setError("");
+            } else {
+                setError(err.message || t.account.authErrors.generic);
+            }
         } finally {
             setBusy(false);
+        }
+    };
+
+    const sendResetLink = async () => {
+        if (!email.trim()) return;
+        setResetBusy(true);
+        setResetMessage("");
+        try {
+            await requestPasswordReset(email);
+            setResetMessage(t.account.passwordResetSent);
+        } catch {
+            setResetMessage(t.account.passwordResetSent);
+        } finally {
+            setResetBusy(false);
         }
     };
 
@@ -173,6 +205,22 @@ export default function Register() {
                     </article>
                 </div>
             </section>
+            {showAccountExists && (
+                <div className="account-exists-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowAccountExists(false); }}>
+                    <section className="account-exists-dialog" role="dialog" aria-modal="true" aria-labelledby="account-exists-title">
+                        <button type="button" className="account-exists-close" onClick={() => setShowAccountExists(false)} aria-label={t.common.close}>×</button>
+                        <span className="page-hero__eyebrow">{t.account.authEyebrow}</span>
+                        <h2 id="account-exists-title">{t.account.accountExistsModalTitle}</h2>
+                        <p>{t.account.accountExistsModalText}</p>
+                        {resetMessage && <p className="auth-success" role="status">{resetMessage}</p>}
+                        <div className="account-exists-actions">
+                            <Link to="/sign-in" className="button-primary" onClick={() => setShowAccountExists(false)}>{t.account.signIn}</Link>
+                            {email.trim() && <button type="button" className="button-secondary" onClick={sendResetLink} disabled={resetBusy}>{resetBusy ? t.account.sending : t.account.resetPasswordAction}</button>}
+                            <button type="button" className="account-exists-dismiss" onClick={() => setShowAccountExists(false)}>{t.common.close}</button>
+                        </div>
+                    </section>
+                </div>
+            )}
         </PageShell>
     );
 }
