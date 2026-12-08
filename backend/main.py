@@ -1467,6 +1467,25 @@ def ensure_california_service_areas():
 ensure_california_service_areas()
 
 
+def hide_default_sample_vehicles():
+    sample_slugs = (
+        "toyota-prius", "toyota-rav4", "toyota-corolla",
+        "toyota-camry", "toyota-highlander", "toyota-sienna",
+    )
+    with SessionLocal() as session:
+        rows = session.query(Vehicle).filter(
+            Vehicle.slug.in_(sample_slugs),
+            Vehicle.status == "ACTIVE",
+        ).all()
+        for vehicle in rows:
+            vehicle.status = "HIDDEN"
+        if rows:
+            session.commit()
+
+
+hide_default_sample_vehicles()
+
+
 def bootstrap_admin_from_environment():
     """One-time admin provisioning guarded by private Render environment values."""
     if os.getenv("ADMIN_BOOTSTRAP_ON_START", "").strip() != "1":
