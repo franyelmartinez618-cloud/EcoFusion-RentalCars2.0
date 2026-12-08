@@ -2046,9 +2046,9 @@ def identity_document_cipher():
 def inspect_identity_document(data: bytes) -> str:
     if data.startswith(b"%PDF-"):
         return "application/pdf"
-    if data.startswith(b"\\xff\\xd8\\xff"):
+    if data.startswith(b"\xff\xd8\xff"):
         return "image/jpeg"
-    if data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
     raise HTTPException(415, "Sube un archivo PDF, JPG o PNG válido.")
 
