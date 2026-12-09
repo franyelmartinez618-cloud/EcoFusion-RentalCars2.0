@@ -753,7 +753,7 @@ function Admin() {
                                     protected_admin: language === "es" ? "Administración protegida" : "Admin protected",
                                     email_mismatch: language === "es" ? "Correo no coincide" : "Email mismatch",
                                     not_found: language === "es" ? "No encontrada" : "Not found",
-                                })[item.status] || item.result || item.status}</span>
+                                })[item.status] || ({ deleted: language === "es" ? "Eliminada" : "Deleted", anonymized: language === "es" ? "Anonimizada · historial conservado" : "Anonymized · history retained", skipped: language === "es" ? "Sin cambios · protegida" : "Unchanged · protected" })[item.result] || item.result || item.status}</span>
                             </article>)}
                             <button type="button" className="admin-button admin-button--danger" onClick={executeCustomerCleanup} disabled={customerCleanupBusy || !customerCleanupPreview.some((item) => ["delete", "anonymize"].includes(item.status))}>
                                 {customerCleanupBusy ? (language === "es" ? "Procesando…" : "Processing…") : (language === "es" ? "Ejecutar limpieza segura" : "Run safe cleanup")}
