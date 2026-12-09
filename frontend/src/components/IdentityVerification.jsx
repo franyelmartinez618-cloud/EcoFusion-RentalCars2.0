@@ -2,13 +2,22 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiClient } from "../services/api";
 import { useApp } from "../context/AppContext";
 
-const LICENSE_DOCUMENT = {
-  type: "driver_license",
-  es: "Licencia de conducir · frente",
-  en: "Driver's license · front",
-  descriptionEs: "Foto clara y completa del frente de tu licencia vigente.",
-  descriptionEn: "A clear, complete photo of the front of your valid driver's license.",
-};
+const LICENSE_DOCUMENTS = [
+  {
+    type: "driver_license_front",
+    es: "Licencia de conducir · frente",
+    en: "Driver's license · front",
+    descriptionEs: "Foto completa y legible de la parte frontal de tu licencia vigente.",
+    descriptionEn: "A complete, readable photo of the front of your valid driver's license.",
+  },
+  {
+    type: "driver_license_back",
+    es: "Licencia de conducir · reverso",
+    en: "Driver's license · back",
+    descriptionEs: "Foto completa y legible de la parte posterior de la misma licencia.",
+    descriptionEn: "A complete, readable photo of the back of the same driver's license.",
+  },
+];
 
 const ID_CARD_DOCUMENTS = [
   {
@@ -30,9 +39,9 @@ const ID_CARD_DOCUMENTS = [
 const PASSPORT_DOCUMENT = {
   type: "passport",
   es: "Pasaporte · página de datos",
-  en: "Passport · biographical page",
-  descriptionEs: "Sube la página con tu fotografía y datos personales. No necesitas una página en blanco.",
-  descriptionEn: "Upload the page containing your photo and personal details. A blank page is not required.",
+  en: "Passport · página de datos",
+  descriptionEs: "Sube la página que contiene tu fotografía y datos personales.",
+  descriptionEn: "Upload the page containing your photo and personal details.",
 };
 
 function documentStatus(value, es) {
@@ -44,31 +53,36 @@ function documentStatus(value, es) {
   })[status] || (es ? "Sin cargar" : "Not uploaded");
 }
 
-function UploadCard({ document, saved, es, busy, disabled, onUpload }) {
-  const label = es ? document.es : document.en;
+function UploadCard({ document, saved, selectedFile, es, disabled, onSelect }) {
   return (
     <article className="identity-upload-card" key={document.type}>
       <div className="identity-upload-card__top">
         <span className="identity-upload-card__icon" aria-hidden="true">▤</span>
         <span className={`identity-document-status identity-document-status--${String(saved?.status || "missing").toLowerCase()}`}>
-          {documentStatus(saved?.status, es)}
+          {selectedFile
+            ? (es ? "Listo para enviar" : "Ready to submit")
+            : documentStatus(saved?.status, es)}
         </span>
       </div>
-      <h3>{label}</h3>
+      <h3>{es ? document.es : document.en}</h3>
       <p>{es ? document.descriptionEs : document.descriptionEn}</p>
-      {saved?.fileName && <p className="identity-upload-card__filename">{saved.fileName}</p>}
+      {selectedFile
+        ? <p className="identity-upload-card__filename">{selectedFile.name}</p>
+        : saved?.fileName && <p className="identity-upload-card__filename">{saved.fileName}</p>}
       {saved?.reviewReason && <p className="identity-review-reason">{saved.reviewReason}</p>}
       <label className="identity-file-picker">
-        <span>{busy ? (es ? "Cargando…" : "Uploading…") : saved ? (es ? "Reemplazar archivo" : "Replace file") : (es ? "Elegir foto o archivo" : "Choose photo or file")}</span>
+        <span>{selectedFile
+          ? (es ? "Cambiar archivo seleccionado" : "Change selected file")
+          : saved ? (es ? "Seleccionar reemplazo" : "Select replacement") : (es ? "Seleccionar foto o archivo" : "Choose photo or file")}</span>
         <input
           type="file"
           accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
           capture="environment"
-          disabled={disabled || busy}
+          disabled={disabled}
           onChange={(event) => {
-            const selected = event.target.files?.[0];
+            const selected = event.target.files?.[0] || null;
             event.target.value = "";
-            onUpload(document.type, selected);
+            onSelect(document.type, selected);
           }}
         />
       </label>
@@ -85,7 +99,9 @@ export default function IdentityVerification() {
   const [documentsComplete, setDocumentsComplete] = useState(false);
   const [idDocumentKind, setIdDocumentKind] = useState("card");
   const [consent, setConsent] = useState(false);
-  const [busyType, setBusyType] = useState("");
+  const [selectedFiles, setSelectedFiles] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -108,8 +124,10 @@ export default function IdentityVerification() {
       const data = await apiClient.identityStatus();
       applyStatus(data);
       setError("");
+      return data;
     } catch (err) {
       setError(err.message || (es ? "No se pudo consultar la verificación." : "We could not load verification status."));
+      return null;
     } finally {
       setLoading(false);
     }
@@ -140,27 +158,78 @@ export default function IdentityVerification() {
     [documents],
   );
 
-  const upload = async (documentType, file) => {
-    if (!file) return;
+  const selectedIdentityDocuments = idDocumentKind === "passport"
+    ? [PASSPORT_DOCUMENT]
+    : ID_CARD_DOCUMENTS;
+  const requiredDocuments = [...LICENSE_DOCUMENTS, ...selectedIdentityDocuments];
+
+  const savedFor = (document) => {
+    if (document.type === "driver_license_front") {
+      return documentsByType.get(document.type) || documentsByType.get("driver_license");
+    }
+    return documentsByType.get(document.type);
+  };
+
+  const selectFile = (documentType, file) => {
     setError("");
     setMessage("");
-    if (!consent) {
-      setError(es ? "Primero autoriza el uso de tus documentos para verificar tu identidad." : "First authorize the use of your documents for identity verification.");
-      return;
-    }
+    if (!file) return;
     if (file.size > 10 * 1024 * 1024) {
       setError(es ? "El archivo supera el límite de 10 MB." : "The file exceeds the 10 MB limit.");
       return;
     }
-    setBusyType(documentType);
+    setSelectedFiles((current) => ({ ...current, [documentType]: file }));
+  };
+
+  const submitDocuments = async (event) => {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+    if (!uploadEnabled) {
+      setError(es ? "La carga privada no está habilitada en el servidor." : "Private uploads are not enabled on the server.");
+      return;
+    }
+    if (status === "verified") {
+      setError(es ? "Tu identidad ya fue aprobada." : "Your identity has already been approved.");
+      return;
+    }
+    if (!consent) {
+      setError(es ? "Autoriza el uso de tus documentos antes de enviarlos." : "Authorize document processing before submitting.");
+      return;
+    }
+    const missing = requiredDocuments.filter((document) => !selectedFiles[document.type] && !savedFor(document));
+    if (missing.length) {
+      setError(es
+        ? "Completa todos los archivos: licencia por delante y por detrás, y la identificación por ambos lados o el pasaporte."
+        : "Complete every required file: driver's license front and back, plus both ID-card sides or a passport data page.");
+      return;
+    }
+    const pending = requiredDocuments.filter((document) => selectedFiles[document.type]);
+    if (!pending.length) {
+      setError(es ? "Selecciona los archivos que deseas enviar." : "Select the files you want to submit.");
+      return;
+    }
+    setBusy(true);
     try {
-      await apiClient.uploadIdentityDocument(documentType, file, consent);
-      setMessage(es ? "Archivo recibido de forma segura. El equipo lo revisará desde el panel administrativo." : "File received securely. The team will review it from the administrator panel.");
+      for (let index = 0; index < pending.length; index += 1) {
+        const document = pending[index];
+        setProgress(es
+          ? `Enviando archivo ${index + 1} de ${pending.length}: ${document.es}…`
+          : `Submitting file ${index + 1} of ${pending.length}: ${document.en}…`);
+        await apiClient.uploadIdentityDocument(document.type, selectedFiles[document.type], consent);
+      }
+      setSelectedFiles({});
+      setProgress("");
+      setMessage(es
+        ? "Todos los archivos seleccionados fueron enviados. El equipo revisará el frente y reverso de la licencia y tu identificación."
+        : "All selected files have been submitted. The team will review both sides of your license and your official ID.");
       await refresh();
     } catch (err) {
-      setError(err.message || (es ? "No se pudo cargar el documento." : "We could not upload the document."));
+      setError(err.message || (es ? "No se pudieron enviar todos los archivos. Revisa el estado y vuelve a intentarlo." : "Not all files could be submitted. Check the status and try again."));
+      await refresh();
     } finally {
-      setBusyType("");
+      setBusy(false);
+      setProgress("");
     }
   };
 
@@ -172,9 +241,9 @@ export default function IdentityVerification() {
     not_started: es ? "Pendiente de documentos" : "Documents required",
   };
 
-  const selectedIdentityDocuments = idDocumentKind === "passport"
-    ? [PASSPORT_DOCUMENT]
-    : ID_CARD_DOCUMENTS;
+  const selectedCount = requiredDocuments.filter((document) => selectedFiles[document.type]).length;
+  const missingCount = requiredDocuments.filter((document) => !selectedFiles[document.type] && !savedFor(document)).length;
+  const canSubmit = uploadEnabled && status !== "verified" && consent && selectedCount > 0 && missingCount === 0 && !busy;
 
   return (
     <section className="account-panel identity-panel">
@@ -183,8 +252,8 @@ export default function IdentityVerification() {
           <span className="account-kicker">{es ? "VERIFICACIÓN DE IDENTIDAD" : "IDENTITY VERIFICATION"}</span>
           <h2>{es ? "Carga tus documentos" : "Upload your documents"}</h2>
           <p>{es
-            ? "Sube tu licencia vigente y elige una identificación oficial. Si usas cédula o identificación estatal, necesitamos el frente y el reverso; si usas pasaporte, basta la página de datos."
-            : "Upload your valid driver's license and choose one official ID. For an ID card, upload both front and back; for a passport, upload the biographical page."}</p>
+            ? "Selecciona los archivos necesarios y después pulsa «Enviar documentos». Necesitamos la licencia de conducir por delante y por detrás, y el frente y reverso de la cédula/ID o la página de datos del pasaporte."
+            : "Select all required files, then press “Submit documents”. We need both sides of your driver's license and both sides of an ID card, or the passport biographical page."}</p>
         </div>
         <span className={`account-status account-status--${String(status).replace(/_/g, "-")}`}>{labels[status] || status}</span>
       </div>
@@ -198,52 +267,54 @@ export default function IdentityVerification() {
       <div className="identity-document-choice">
         <strong>{es ? "¿Qué documento oficial vas a presentar?" : "Which official ID will you provide?"}</strong>
         <div role="group" aria-label={es ? "Tipo de identificación" : "Identification type"}>
-          <button type="button" className={idDocumentKind === "card" ? "is-selected" : ""} onClick={() => setIdDocumentKind("card")} disabled={status === "verified"}>
+          <button type="button" className={idDocumentKind === "card" ? "is-selected" : ""} onClick={() => { setIdDocumentKind("card"); setSelectedFiles({}); }} disabled={status === "verified" || busy}>
             {es ? "Cédula / identificación estatal" : "National ID / state ID"}
             <small>{es ? "Frente y reverso" : "Front and back"}</small>
           </button>
-          <button type="button" className={idDocumentKind === "passport" ? "is-selected" : ""} onClick={() => setIdDocumentKind("passport")} disabled={status === "verified"}>
+          <button type="button" className={idDocumentKind === "passport" ? "is-selected" : ""} onClick={() => { setIdDocumentKind("passport"); setSelectedFiles({}); }} disabled={status === "verified" || busy}>
             {es ? "Pasaporte" : "Passport"}
             <small>{es ? "Página de datos" : "Biographical page"}</small>
           </button>
         </div>
       </div>
 
-      <div className="identity-upload-grid">
-        <UploadCard
-          document={LICENSE_DOCUMENT}
-          saved={documentsByType.get(LICENSE_DOCUMENT.type) || documentsByType.get("driver_license_front")}
-          es={es}
-          busy={busyType === LICENSE_DOCUMENT.type}
-          disabled={!uploadEnabled || status === "verified"}
-          onUpload={upload}
-        />
-        {selectedIdentityDocuments.map((document) => (
-          <UploadCard
-            key={document.type}
-            document={document}
-            saved={documentsByType.get(document.type)}
-            es={es}
-            busy={busyType === document.type}
-            disabled={!uploadEnabled || status === "verified"}
-            onUpload={upload}
-          />
-        ))}
-      </div>
+      <form onSubmit={submitDocuments}>
+        <div className="identity-upload-grid">
+          {requiredDocuments.map((document) => (
+            <UploadCard
+              key={document.type}
+              document={document}
+              saved={savedFor(document)}
+              selectedFile={selectedFiles[document.type]}
+              es={es}
+              disabled={!uploadEnabled || status === "verified" || busy}
+              onSelect={selectFile}
+            />
+          ))}
+        </div>
 
-      <label className="identity-upload-consent">
-        <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
-        <span>{es
-          ? "Autorizo a FRANKEY RentalsCars a tratar estos documentos únicamente para verificar mi identidad y elegibilidad de alquiler. Puedo consultar el aviso de privacidad para conocer su conservación y mis derechos."
-          : "I authorize FRANKEY RentalsCars to process these documents only to verify my identity and rental eligibility. See the privacy notice for retention and your rights."}</span>
-      </label>
+        <label className="identity-upload-consent">
+          <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} disabled={busy} />
+          <span>{es
+            ? "Autorizo a FRANKEY RentalsCars a tratar estos documentos únicamente para verificar mi identidad y elegibilidad de alquiler. Puedo consultar el aviso de privacidad para conocer su conservación y mis derechos."
+            : "I authorize FRANKEY RentalsCars to process these documents only to verify my identity and rental eligibility. See the privacy notice for retention and your rights."}</span>
+        </label>
 
-      {error && <p className="auth-error" role="alert">{error}</p>}
-      {message && <p className="auth-success" role="status">{message}</p>}
-      {loading && <p className="identity-upload-footnote">{es ? "Consultando el estado de tus documentos…" : "Checking document status…"}</p>}
+        {error && <p className="auth-error" role="alert">{error}</p>}
+        {message && <p className="auth-success" role="status">{message}</p>}
+        {progress && <p className="identity-upload-footnote" role="status">{progress}</p>}
+        {loading && <p className="identity-upload-footnote">{es ? "Consultando el estado de tus documentos…" : "Checking document status…"}</p>}
+        <div className="identity-submit-row">
+          <span>{es ? `${selectedCount} archivo(s) nuevo(s) seleccionado(s)` : `${selectedCount} new file(s) selected`}</span>
+          <button className="button button--primary" type="submit" disabled={!canSubmit}>
+            {busy ? (es ? "Enviando…" : "Submitting…") : (es ? "Enviar documentos" : "Submit documents")}
+          </button>
+        </div>
+      </form>
+
       {documentsComplete && status !== "verified" && (
         <p className="identity-setup-message" role="status">
-          {es ? "Recibimos la licencia y la identificación completa. El administrador revisará los archivos y te avisará cuando haya una decisión." : "We received your license and complete ID. An administrator will review the files and notify you when a decision is made."}
+          {es ? "Recibimos todos los documentos requeridos. El administrador revisará los archivos y te avisará cuando haya una decisión." : "We received all required documents. An administrator will review them and notify you when a decision is made."}
         </p>
       )}
       {status === "verified" && <p className="identity-verified-message" role="status">{es ? "Tu identidad fue aprobada. Ya puedes continuar con tu reserva." : "Your identity has been approved. You can continue with your booking."}</p>}
