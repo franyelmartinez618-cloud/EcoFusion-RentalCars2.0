@@ -2085,12 +2085,14 @@ def notify_admins(s, kind, title, message, link=""):
 
 
 def email_delivery_provider() -> str:
+    # Prefer Resend when it is explicitly configured; Brevo remains a fallback
+    # for the already verified Frankey sender, while Sender is text-only here.
+    if RESEND_API_KEY and RESEND_FROM_EMAIL:
+        return "resend"
     if BREVO_API_KEY and BREVO_FROM_EMAIL:
         return "brevo"
     if SENDER_API_TOKEN and SENDER_FROM_EMAIL:
         return "sender"
-    if RESEND_API_KEY and RESEND_FROM_EMAIL:
-        return "resend"
     return ""
 
 
@@ -2108,9 +2110,12 @@ def send_transactional_email(to_email: str, subject: str, html: str, text_body: 
             )
         return False
 
-    if attachments and provider != "brevo":
+    if attachments and provider not in {"brevo", "resend"}:
         if required:
-            raise HTTPException(503, {"code": "EMAIL_ATTACHMENT_PROVIDER_UNSUPPORTED", "message": "Configura Brevo para enviar el contrato PDF."})
+            raise HTTPException(503, {
+                "code": "EMAIL_ATTACHMENT_PROVIDER_UNSUPPORTED",
+                "message": "El proveedor de correo configurado no admite adjuntar el expediente PDF. Configura Brevo o Resend.",
+            })
         return False
     try:
         if provider == "brevo":
@@ -2163,6 +2168,15 @@ def send_transactional_email(to_email: str, subject: str, html: str, text_body: 
                     "subject": subject[:180],
                     "html": html,
                     "text": text_body[:10000],
+                    **({
+                        "attachments": [
+                            {
+                                "filename": str(item.get("filename") or item.get("name") or "document.pdf")[:180],
+                                "content": item.get("content", ""),
+                            }
+                            for item in attachments[:2]
+                        ]
+                    } if attachments else {}),
                 },
                 timeout=12.0,
             )
@@ -4968,7 +4982,7 @@ def build_rental_privacy_notice_payload(s: DBSession, reservation: Reservation, 
     return {
         "version": version, "title": "Privacy Notice Receipt" if en else "Constancia de recepción del aviso de privacidad",
         "locale": "en" if en else "es", "company": company,
-        "legalIdentityComplete": bool(company["legalEntityName"] and company["businessAddress"] and company["businessPhone"]),
+        "legalIdentityComplete": bool(company["legalEntityName"] and company["businessAddress"]),
         "renter": {"name": renter_name, "email": customer.email or user.email},
         "reservationId": reservation.public_id, "intro": intro, "sections": sections,
         "acknowledgement": acknowledgement, "contact": contact,
@@ -5004,7 +5018,10 @@ def build_rental_agreement_payload(s: DBSession, reservation: Reservation, custo
     business_phone = str(company_settings.get("businessPhone") or "").strip()[:40]
     business_email = str(company_settings.get("businessEmail") or "").strip()[:254]
     business_license_number = str(company_settings.get("businessLicenseNumber") or "").strip()[:100]
-    legal_setup_complete = bool(legal_entity_name and business_address and business_phone)
+    # Vehicle Code § 24010(c) requires the rental provider's name and
+    # California business address in the rental agreement; a phone is useful
+    # contact information but is not listed as a statutory prerequisite.
+    legal_setup_complete = bool(legal_entity_name and business_address)
     additional_policy = str(company_settings.get("defaultRentalPolicy") or "").strip()
     pickup_location = s.get(Location, reservation.pickup_location_id) if reservation.pickup_location_id else None
     return_location = s.get(Location, reservation.return_location_id) if reservation.return_location_id else None
@@ -5043,15 +5060,15 @@ def build_rental_agreement_payload(s: DBSession, reservation: Reservation, custo
         "sections": [
             {
                 "title": "1. Partes, vehículo y período",
-                "body": f"{legal_entity_name or company_name}, que opera bajo el nombre comercial {company_name}, y {renter_name} registran esta solicitud para el vehículo {vehicle.name}. Domicilio comercial: {business_address or 'pendiente de completar'}. Contacto: {business_phone or 'pendiente de completar'}; {business_email}. El período, los puntos de recogida y devolución y el importe son los que aparecen en el resumen individual de esta reserva. Los horarios se interpretan en la zona horaria local de California.",
+                "body": f"{legal_entity_name or company_name}, que opera bajo el nombre comercial {company_name}, y {renter_name} registran esta reserva para el vehículo {vehicle.name}. Domicilio comercial del arrendador: {business_address or 'pendiente de completar'}. Contacto: {' · '.join(value for value in [business_phone, business_email] if value) or 'según los datos de contacto publicados por el arrendador'}. El período, los puntos de recogida y devolución y el importe son los que aparecen en el resumen individual. Los horarios se interpretan en la zona horaria local de California. Para alquileres sujetos a Vehicle Code § 24010, el contrato identifica al arrendador y el domicilio comercial donde el vehículo se alquila o entrega.",
             },
             {
                 "title": "2. Requisitos del conductor y conductores autorizados",
                 "body": "El arrendatario declara que cuenta con una licencia de conducir vigente y que cumple el requisito mínimo de edad de FRANKEY (20 años). Solo podrán conducir el arrendatario y las personas que sean conductores autorizados conforme a la ley de California o que estén expresamente identificadas y autorizadas en el contrato individual. La definición de conductor autorizado se rige por California Civil Code § 1939.01(e). Si se aplica una tarifa por conductor adicional, FRANKEY debe respetar § 1939.19 y sus excepciones, incluidas las aplicables al cónyuge, ciertos familiares y conductores empleados o compañeros de trabajo que cumplan los requisitos legales.",
             },
             {
-                "title": "3. Uso responsable y cuidado del vehículo",
-                "body": "El arrendatario se compromete a usar el vehículo de forma lícita y prudente, respetar las normas de tránsito, no conducir bajo los efectos de alcohol o drogas, no participar en carreras o pruebas de velocidad, no subarrendar ni entregar el vehículo a conductores no autorizados y no utilizarlo para remolcar o empujar otros vehículos u objetos sin autorización escrita. Debe proteger las llaves y el vehículo y comunicar sin demora cualquier accidente, daño, robo, inmovilización o citación relacionada con el alquiler.",
+                "title": "3. Seguridad del vehículo y equipo obligatorio",
+                "body": "El arrendador debe entregar un vehículo mecánicamente seguro y con el equipo exigido para circular por carretera. Conforme a California Vehicle Code § 24010(a) y (c), el contrato o registro de alquiler debe indicar cualquier equipo obligatorio que el arrendatario haya rechazado. A la fecha de esta firma no se registra ningún equipo obligatorio rechazado. Si el arrendatario rechaza un elemento obligatorio al recoger el vehículo, ese elemento deberá identificarse expresamente en el acta de entrega asociada a esta reserva antes de completar la entrega; no se considerará rechazado un elemento que no esté identificado. El arrendatario se compromete a usar el vehículo de forma lícita y prudente, respetar las normas de tránsito, no conducir bajo los efectos de alcohol o drogas, no participar en carreras o pruebas de velocidad, no subarrendar ni entregar el vehículo a conductores no autorizados y no remolcar ni empujar otros vehículos u objetos sin autorización escrita. Debe proteger las llaves y comunicar sin demora cualquier accidente, daño, robo, inmovilización o citación relacionada con el alquiler.",
             },
             {
                 "title": "4. Accidentes, robo, daños y responsabilidad",
@@ -5085,6 +5102,7 @@ def build_rental_agreement_payload(s: DBSession, reservation: Reservation, custo
         "additionalPolicy": additional_policy,
         "legalReferences": [
             "California Civil Code §§ 1939.01, 1939.03, 1939.05, 1939.09, 1939.13 and 1939.19",
+            "California Vehicle Code § 24010(a) and (c) (required equipment, vehicle safety and rental contract disclosures)",
             "California Civil Code §§ 1633.7 and 1633.9 (Uniform Electronic Transactions Act)",
             "California Insurance Code § 1758.86(c), if rental insurance is offered",
             "California Consumer Privacy Act / CPRA, including §§ 1798.100 and 1798.140, where applicable",
@@ -5157,7 +5175,7 @@ def sign_rental_privacy_notice(reservation_id: str, payload: RentalPrivacyNotice
     if not row or row.status == "SIGNED" or not row.version.startswith(f"{RENTAL_PRIVACY_NOTICE_VERSION}-"):
         raise HTTPException(409, "Abre y revisa la constancia de privacidad vigente antes de firmarla.")
     if not (row.notice_json or {}).get("legalIdentityComplete"):
-        raise HTTPException(409, "El administrador debe completar la razón social, el domicilio comercial y el teléfono del responsable antes de firmar la constancia de privacidad.")
+        raise HTTPException(409, "El administrador debe identificar al arrendador con su nombre legal y domicilio comercial en California antes de firmar la constancia de privacidad.")
     if not payload.signature_intent:
         raise HTTPException(400, "Debes confirmar que recibiste y revisaste el aviso.")
     if not payload.signature_paths or any(len(path) > 4096 or not re.fullmatch(r"[MmLlHhVvCcSsQqTtAaZz0-9,.\s+-]+", path) for path in payload.signature_paths):
@@ -5204,10 +5222,15 @@ def send_signed_rental_agreement_email(s: DBSession, reservation: Reservation, c
         delivery.status, delivery.last_error = "NO_RECIPIENT", "El perfil no tiene un correo electrónico."
         s.commit()
         return {"sent": False, "status": delivery.status}
-    if not BREVO_API_KEY or not BREVO_FROM_EMAIL:
-        delivery.status, delivery.last_error = "NOT_CONFIGURED", "Brevo no está configurado como proveedor transaccional en el backend."
+    provider = email_delivery_provider()
+    if not provider:
+        delivery.status, delivery.last_error = "NOT_CONFIGURED", "No hay proveedor transaccional configurado. Añade una API key y un remitente autorizado en Render."
         s.commit()
         return {"sent": False, "status": delivery.status, "recipient": recipient}
+    if provider == "sender":
+        delivery.status, delivery.last_error = "ATTACHMENT_UNSUPPORTED", "El proveedor Sender está configurado para mensajes sin adjuntos. Usa Resend o Brevo para entregar el PDF."
+        s.commit()
+        return {"sent": False, "status": delivery.status, "recipient": recipient, "provider": provider}
     privacy_notice, agreement_payload = privacy_ack.notice_json or {}, agreement.agreement_json or {}
     pdf_bytes = render_signed_rental_packet_pdf(agreement_payload, privacy_notice, privacy_ack, agreement)
     if len(pdf_bytes) > 4 * 1024 * 1024:
@@ -5215,7 +5238,11 @@ def send_signed_rental_agreement_email(s: DBSession, reservation: Reservation, c
         s.commit()
         return {"sent": False, "status": delivery.status, "recipient": recipient}
     safe_id = re.sub(r"[^A-Za-z0-9_-]", "-", reservation.public_id)[:64] or "reservation"
-    attachment = {"name": f"Frankey-Rental-Agreement-{safe_id}.pdf", "content": base64.b64encode(pdf_bytes).decode("ascii")}
+    attachment = {
+        "name": f"Frankey-Rental-Agreement-{safe_id}.pdf",
+        "filename": f"Frankey-Rental-Agreement-{safe_id}.pdf",
+        "content": base64.b64encode(pdf_bytes).decode("ascii"),
+    }
     safe_name = html_lib.escape(str(customer.first_name or user.name or "Cliente")[:100])
     safe_vehicle = html_lib.escape(str((agreement_payload.get("reservation") or {}).get("vehicle") or "vehículo")[:160])
     safe_reference = html_lib.escape(str(reservation.public_id)[:64])
@@ -5233,9 +5260,9 @@ def send_signed_rental_agreement_email(s: DBSession, reservation: Reservation, c
     if sent:
         delivery.status, delivery.sent_at, delivery.last_error = "SENT", now(), ""
     else:
-        delivery.status, delivery.last_error = "FAILED", "Brevo no confirmó la aceptación del mensaje. Revisa el remitente verificado y los registros transaccionales."
+        delivery.status, delivery.last_error = "FAILED", f"{provider.capitalize()} no confirmó la aceptación del mensaje. Revisa la API key, el dominio/remitente autorizado y los registros del proveedor."
     s.commit()
-    return {"sent": bool(sent), "status": delivery.status, "recipient": recipient, "attempts": delivery.attempts}
+    return {"sent": bool(sent), "status": delivery.status, "recipient": recipient, "attempts": delivery.attempts, "provider": provider}
 
 
 @app.get("/api/v1/account/reservations/{reservation_id}/agreement")
