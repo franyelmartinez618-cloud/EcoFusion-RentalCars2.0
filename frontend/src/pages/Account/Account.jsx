@@ -343,7 +343,7 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
                             </svg>
                             <label className="rental-agreement__intent">
                                 <input type="checkbox" checked={intent} onChange={(event) => setIntent(event.target.checked)} />
-                                <span>{es ? "Confirmo que leí este contrato, que la información de la reserva es correcta y que adopto la firma dibujada como mi firma electrónica para este acuerdo." : "I confirm that I have read this agreement, the reservation details are correct, and I adopt the drawn signature as my electronic signature for this agreement."}</span>
+                                <span>{es ? "Acepto realizar esta transacción y recibir el contrato por medios electrónicos, confirmo que he leído el texto y que la información de la reserva es correcta, y adopto la firma dibujada como mi firma electrónica para este acuerdo. Podré guardar o imprimir una copia." : "I agree to conduct this transaction and receive this agreement electronically, confirm that I have read it and that the reservation details are correct, and adopt the drawn signature as my electronic signature for this agreement. I can save or print a copy."}</span>
                             </label>
                             <button className="button button--primary rental-agreement__submit" type="submit" disabled={signing || !readAll || !intent || !signerName.trim() || !paths.some((path) => /L/.test(path))}>
                                 {signing ? (es ? "Guardando firma…" : "Saving signature…") : (es ? "Firmar contrato de alquiler" : "Sign rental agreement")}
