@@ -319,8 +319,8 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
             setAgreementData((current) => ({ ...current, status: "SIGNED", signerName: result.signerName, signedAt: result.signedAt, signaturePaths: paths }));
             const delivery = result.emailDelivery || {};
             setEmailFeedback(delivery.status === "SENT"
-                ? (es ? "Brevo aceptó el envío de tu contrato PDF al correo de tu cuenta." : "Brevo accepted the PDF agreement email for your account address.")
-                : (es ? "La firma quedó guardada. El correo del contrato está pendiente de configurar; puedes descargar el PDF desde aquí." : "Your signature was saved. Agreement email delivery still needs configuration; you can download the PDF here."));
+                ? (es ? `El proveedor ${delivery.provider || "de correo"} aceptó el envío del PDF al correo de tu cuenta.` : `${delivery.provider || "The email provider"} accepted the PDF agreement email for your account address.`)
+                : (es ? "La firma quedó guardada. El correo todavía está pendiente de configurar; puedes descargar el PDF desde aquí." : "Your signature was saved. Email delivery still needs configuration; you can download the PDF here."));
             onSigned?.(reservation.id);
         } catch (requestError) {
             setError(requestError.message || (es ? "No se pudo guardar la firma." : "The signature could not be saved."));
@@ -357,8 +357,8 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
             const result = await apiClient.sendSignedRentalAgreementEmail(reservation.id);
             const delivery = result.emailDelivery || {};
             setEmailFeedback(delivery.status === "SENT"
-                ? (es ? "Brevo aceptó el envío del contrato al correo registrado." : "Brevo accepted the agreement email for the registered address.")
-                : (es ? "El PDF está firmado, pero el envío sigue pendiente. Revisa la configuración de Brevo en el servidor." : "The PDF is signed, but email delivery is still pending. Check the server's Brevo configuration."));
+                ? (es ? `El proveedor ${delivery.provider || "de correo"} aceptó el envío del contrato al correo registrado.` : `${delivery.provider || "The email provider"} accepted the agreement email for the registered address.`)
+                : (es ? "El PDF está firmado, pero el envío sigue pendiente. Revisa la API key y el remitente verificado del proveedor configurado en el servidor." : "The PDF is signed, but email delivery is still pending. Check the configured provider's API key and verified sender on the server."));
         } catch (requestError) {
             setError(requestError.message || (es ? "No se pudo solicitar el envío." : "Could not request the email."));
         } finally {
