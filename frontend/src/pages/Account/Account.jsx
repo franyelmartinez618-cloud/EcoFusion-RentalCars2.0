@@ -168,6 +168,7 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
     const [intent, setIntent] = useState(false);
     const [paths, setPaths] = useState([]);
     const drawing = useRef(false);
+    const money = (value, currency = "USD") => new Intl.NumberFormat(es ? "es-CO" : "en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(Number(value || 0));
 
     const loadAgreement = async () => {
         if (agreementData) {
