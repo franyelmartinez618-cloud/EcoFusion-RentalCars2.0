@@ -97,7 +97,8 @@ def render_signed_rental_packet_pdf(
         Paragraph(_safe_paragraph(company.get("legalEntityName") or "Razón social pendiente de configuración"), styles["FrankeyBody"]),
         Paragraph(_safe_paragraph(company.get("tradeName") or agreement.get("companyName") or "Frankey RentalsCars"), styles["FrankeyBody"]),
         Paragraph(_safe_paragraph(company.get("businessAddress") or "Domicilio comercial pendiente de configurar"), styles["FrankeyBody"]),
-        Paragraph(_safe_paragraph("Teléfono: " + str(company.get("businessPhone") or "pendiente") + " · Correo: " + str(company.get("businessEmail") or "pendiente")), styles["FrankeyBody"]),
+        *([Paragraph(_safe_paragraph("Teléfono: " + str(company.get("businessPhone"))), styles["FrankeyBody"])] if company.get("businessPhone") else []),
+        *([Paragraph(_safe_paragraph("Correo: " + str(company.get("businessEmail"))), styles["FrankeyBody"])] if company.get("businessEmail") else []),
         *([Paragraph(_safe_paragraph("Licencia comercial: " + str(company.get("businessLicenseNumber"))), styles["FrankeyBody"])] if company.get("businessLicenseNumber") else []),
         Paragraph("RESUMEN DE LA RESERVA", styles["FrankeyH1"]),
     ])
