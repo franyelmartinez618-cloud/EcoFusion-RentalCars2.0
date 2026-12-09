@@ -156,6 +156,22 @@ function ContentManager({ t, app, flash, language }) {
     const [row, setRow] = useState({ ...app.content });
     const [locale, setLocale] = useState(language);
     const [group, setGroup] = useState("home");
+    const [legalSettings, setLegalSettings] = useState({ companyName: "FRANKEY RentalsCars" });
+    const [legalSettingsLoading, setLegalSettingsLoading] = useState(true);
+    const [legalSettingsError, setLegalSettingsError] = useState("");
+
+    useEffect(() => {
+        let active = true;
+        apiClient.adminSiteConfiguration()
+            .then((result) => {
+                if (active) setLegalSettings(result?.settings || {});
+            })
+            .catch((error) => {
+                if (active) setLegalSettingsError(error.message || (es ? "No se pudieron cargar los datos legales." : "Could not load legal business details."));
+            })
+            .finally(() => { if (active) setLegalSettingsLoading(false); });
+        return () => { active = false; };
+    }, [es]);
     const fieldGroups = {
         home: [
             ["heroEyebrow", es ? "Texto pequeño sobre el título" : "Small text above the headline", false],
@@ -170,7 +186,7 @@ function ContentManager({ t, app, flash, language }) {
             ["contactPrivacy", es ? "Aviso de privacidad" : "Privacy notice", true],
         ],
     };
-    const groups = [["home", es ? "Inicio" : "Home"], ["about", es ? "Nosotros" : "About us"], ["contact", es ? "Contacto" : "Contact"]];
+    const groups = [["home", es ? "Inicio" : "Home"], ["about", es ? "Nosotros" : "About us"], ["contact", es ? "Contacto" : "Contact"], ["legal", es ? "Contrato" : "Rental agreement"]];
     const media = group === "home"
         ? { urlKey: "heroImageUrl", typeKey: "heroMediaType", title: es ? "Imagen o vídeo principal" : "Homepage image or video", empty: es ? "Todavía no hay contenido visual vinculado. Cuando guardes una URL válida, aparecerá aquí y en la página pública." : "No visual content is linked yet. After you save a valid URL, it will appear here and on the public page." }
         : group === "about"
@@ -188,9 +204,9 @@ function ContentManager({ t, app, flash, language }) {
     const save = async () => {
         try {
             const next = { ...row };
-            await apiClient.adminUpdateSiteConfiguration({ content: next });
+            await apiClient.adminUpdateSiteConfiguration({ content: next, settings: legalSettings });
             app.setContent(next);
-            flash(es ? "Textos y contenido visual guardados." : "Website copy and media saved.");
+            flash(es ? "Contenido y datos del contrato guardados." : "Website and agreement details saved.");
         } catch (error) {
             flash(error.message || t.admin.saveFailed || "Save failed");
         }
@@ -217,6 +233,34 @@ function ContentManager({ t, app, flash, language }) {
         </div>
         {group === "about" ? (
             <p className="admin-about-template-note">{es ? "La sección Nosotros utiliza la presentación visual de FRANKEY. Aquí solo puedes cambiar su imagen o vídeo; los cuadros de texto se han retirado para simplificar el panel." : "The About section uses the FRANKEY branded layout. You can change its image or video here; the copy fields have been removed to keep the panel simple."}</p>
+        ) : group === "legal" ? (
+            <div className="admin-copy-fields admin-legal-settings">
+                {[
+                    ["companyName", es ? "Nombre comercial" : "Trade name", "text", 160],
+                    ["legalEntityName", es ? "Razón social / nombre legal del arrendador" : "Rental company's legal name", "text", 200],
+                    ["businessAddress", es ? "Domicilio comercial completo en California" : "Full California business address", "text", 500],
+                    ["businessPhone", es ? "Teléfono comercial" : "Business phone", "tel", 40],
+                    ["businessEmail", es ? "Correo comercial" : "Business email", "email", 254],
+                    ["businessLicenseNumber", es ? "Número de licencia comercial (si aplica)" : "Business license number (if applicable)", "text", 100],
+                    ["defaultRentalPolicy", es ? "Condiciones particulares: kilometraje, combustible, depósito, devolución y cargos" : "Rental-specific terms: mileage, fuel, deposit, return and fees", "textarea", 3000],
+                ].map(([key, label, type, maxLength]) => (
+                    <label key={key} className="admin-copy-field">
+                        <span>{label}</span>
+                        {type === "textarea"
+                            ? <textarea rows={5} maxLength={maxLength} value={legalSettings[key] || ""} onChange={(event) => setLegalSettings((current) => ({ ...current, [key]: event.target.value }))} />
+                            : <input type={type} maxLength={maxLength} value={legalSettings[key] || ""} onChange={(event) => setLegalSettings((current) => ({ ...current, [key]: event.target.value }))} />}
+                    </label>
+                ))}
+                <p className="admin-about-template-note">
+                    {legalSettingsLoading
+                        ? (es ? "Cargando datos legales…" : "Loading legal details…")
+                        : legalSettingsError
+                            ? legalSettingsError
+                            : (legalSettings.legalEntityName && legalSettings.businessAddress && legalSettings.businessPhone
+                                ? (es ? "Los datos mínimos de la empresa están completos. Revisa las condiciones y pide a un abogado de California que apruebe el contrato antes de usarlo con clientes." : "The minimum business details are complete. Review the terms and have California counsel approve the agreement before using it with customers.")
+                                : (es ? "La firma del contrato permanecerá bloqueada hasta completar la razón social, el domicilio comercial y el teléfono. No inventes estos datos." : "Agreement signing stays locked until the legal entity name, business address and business phone are completed. Do not invent these details."))}
+                </p>
+            </div>
         ) : <div className="admin-copy-fields">
             {fieldGroups[group].map(([key, label, multiline]) => (
                 <label key={key} className="admin-copy-field">
