@@ -40,8 +40,8 @@ function CRUDTable({ t, title, rows = [], type, onAdd, onEdit, onDelete, allowDe
         ? { verified: "Verificada", pending: "En revisión", review: "Revisión manual", failed: "No aprobada", not_started: "Sin iniciar" }
         : { verified: "Verified", pending: "In review", review: "Manual review", failed: "Not approved", not_started: "Not started" };
     const customerFieldLabels = es
-        ? { contactVerified: "Contacto verificado", phoneVerified: "Teléfono verificado", ageVerified: "Edad mínima cumplida" }
-        : { contactVerified: "Contact verified", phoneVerified: "Phone verified", ageVerified: "Minimum age met" };
+        ? { id: "ID", name: "Nombre", email: "Correo electrónico", phone: "Teléfono", status: "Estado", contactVerified: "Contacto verificado", phoneVerified: "Teléfono verificado", ageVerified: "Edad mínima cumplida", identityStatus: "Estado de identidad", createdAt: "Fecha de creación" }
+        : { id: "ID", name: "Name", email: "Email", phone: "Phone", status: "Status", contactVerified: "Contact verified", phoneVerified: "Phone verified", ageVerified: "Minimum age met", identityStatus: "Identity status", createdAt: "Created at" };
     const agreementLabels = es
         ? { SIGNED: "Contrato firmado", PENDING: "Pendiente de firma", NOT_STARTED: "Sin iniciar" }
         : { SIGNED: "Agreement signed", PENDING: "Awaiting signature", NOT_STARTED: "Not started" };
@@ -107,10 +107,10 @@ function CRUDTable({ t, title, rows = [], type, onAdd, onEdit, onDelete, allowDe
     return <section className="admin-panel">
         <div className="admin-panel__header"><div><span className="admin-kicker">{t.admin.crudKicker}</span><h2>{title}</h2></div>{onAdd && <button className="admin-button admin-button--primary" type="button" onClick={onAdd}>+ {t.common.addRecord}</button>}</div>
         <div className="admin-toolbar"><label className="admin-search">⌕<input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.admin.searchPlaceholder} /></label><span>{filtered.length} {t.common.records}</span></div>
-        <div className="admin-table-wrap"><div className="admin-table-scroll"><table><thead><tr>{fields.map((field) => <th key={field}>{type === "customers" ? (customerFieldLabels[field] || labelize(field)) : labelize(field)}</th>)}{(allowEdit || allowDelete) && <th>{t.admin.actions}</th>}</tr></thead><tbody>
+        <div className="admin-table-wrap"><div className={`admin-table-scroll admin-table-scroll--${type}`} role="region" tabIndex={0} aria-label={type === "customers" ? (es ? "Tabla de clientes. Desliza horizontalmente para ver todas las columnas." : "Customer table. Scroll horizontally to view all columns.") : title}><table><thead><tr>{fields.map((field) => <th key={field}>{type === "customers" ? (customerFieldLabels[field] || labelize(field)) : labelize(field)}</th>)}{(allowEdit || allowDelete) && <th>{t.admin.actions}</th>}</tr></thead><tbody>
             {filtered.length === 0 && <tr><td colSpan={fields.length + (allowEdit || allowDelete ? 1 : 0)} className="admin-table-empty">{type === "customers" ? (es ? "Todavía no hay cuentas de clientes registradas." : "No customer accounts have been registered yet.") : (es ? "No se encontraron registros." : "No records found.")}</td></tr>}
             {filtered.map((row) => <tr key={row.id}>{fields.map((field) => <td key={field}>{field === "rating" ? `${row[field]}/5` : field === "identityStatus" ? (identityStatusLabels[String(row[field] || "not_started")] || identityStatusLabels.not_started) : field === "agreementStatus" ? (agreementLabels[String(row[field] || "NOT_STARTED").toUpperCase()] || String(row[field] || "—")) : type === "customers" && ["contactVerified","phoneVerified","ageVerified"].includes(field) ? yesNo(row[field]) : type === "customers" && field === "status" ? ({ACTIVE: es ? "Activa" : "Active", PENDING_REGISTRATION: es ? "Registro pendiente" : "Registration pending", INACTIVE: es ? "Inactiva" : "Inactive", DELETED: es ? "Eliminada" : "Deleted"}[String(row[field] || "").toUpperCase()] || String(row[field] || "—")) : type === "customers" && field === "role" ? (row[field] === "admin" ? (es ? "Administración" : "Administrator") : (es ? "Cliente" : "Customer")) : ["price","total","amount"].includes(field) ? `${row[field]}` : String(row[field] ?? "—")}</td>)}{(allowEdit || allowDelete) && <td><div className="admin-row-actions">{allowEdit && <button type="button" onClick={() => onEdit(row)}>{t.common.edit}</button>}{allowDelete && <button type="button" onClick={() => onDelete(row.id)}>{t.common.delete}</button>}</div></td>}</tr>)}
-        </tbody></table></div></div>
+        </tbody></table></div>{type === "customers" && <p className="admin-table-scroll-hint">{es ? "Desliza la barra inferior hacia los lados para consultar Email, Teléfono, verificación y fecha de creación." : "Use the horizontal scrollbar below to view email, phone, verification and creation date."}</p>}</div>
     </section>;
 }
 function Editor({ t, type, row, onCancel, onSave, vehicles = [], language }) {
@@ -459,6 +459,9 @@ function Admin() {
     });
     const [editor, setEditor] = useState(null);
     const [toast, setToast] = useState("");
+    const [customerCleanupPreview, setCustomerCleanupPreview] = useState(null);
+    const [customerCleanupBusy, setCustomerCleanupBusy] = useState(false);
+    const [customerCleanupError, setCustomerCleanupError] = useState("");
     const [currentTime] = useState(() => Date.now());
     const seedStarted = useRef(false);
     const flash = (message) => {
@@ -562,6 +565,45 @@ function Admin() {
             if (importedCount) flash(language === "es" ? "Catálogo sincronizado con la base de datos." : "Vehicle catalogue synchronized with the database.");
         }
         return { successful, errors };
+    };
+
+    const loadCustomerCleanupPreview = async () => {
+        setCustomerCleanupBusy(true);
+        setCustomerCleanupError("");
+        try {
+            const result = await apiClient.adminCustomerCleanupPreview();
+            setCustomerCleanupPreview(Array.isArray(result) ? result : []);
+        } catch (error) {
+            setCustomerCleanupError(error.message || (language === "es" ? "No se pudo consultar la limpieza." : "Could not load the cleanup preview."));
+        } finally {
+            setCustomerCleanupBusy(false);
+        }
+    };
+
+    const executeCustomerCleanup = async () => {
+        const eligible = (customerCleanupPreview || []).filter((item) => ["delete", "anonymize"].includes(item.status));
+        if (!eligible.length) return;
+        const ids = eligible.map((item) => item.customerId).join(", ");
+        const confirmation = language === "es"
+            ? `Se procesarán las cuentas ${ids}. Las cuentas con historial de reservas se anonimizarán y conservarán pagos y contratos. ¿Deseas continuar?`
+            : `Accounts ${ids} will be processed. Accounts with rental history will be anonymized while payments and agreements are retained. Continue?`;
+        if (!window.confirm(confirmation)) return;
+        setCustomerCleanupBusy(true);
+        setCustomerCleanupError("");
+        try {
+            const result = await apiClient.adminCleanupCustomerRecords();
+            setCustomerCleanupPreview(result?.results || []);
+            const deleted = (result?.results || []).filter((item) => item.result === "deleted").length;
+            const anonymized = (result?.results || []).filter((item) => item.result === "anonymized").length;
+            flash(language === "es"
+                ? `Limpieza terminada: ${deleted} eliminada(s), ${anonymized} anonimizada(s). Las cuentas protegidas se conservaron.`
+                : `Cleanup complete: ${deleted} deleted, ${anonymized} anonymized. Protected accounts were kept.`);
+            await refreshRemote();
+        } catch (error) {
+            setCustomerCleanupError(error.message || (language === "es" ? "No se pudo completar la limpieza." : "The cleanup could not be completed."));
+        } finally {
+            setCustomerCleanupBusy(false);
+        }
     };
 
     useEffect(() => {
@@ -689,7 +731,38 @@ function Admin() {
                     <CRUDTable t={t} title={titles.vehicles} rows={collections.vehicles} type="vehicles" onAdd={() => openEditor("vehicles")} onEdit={(row) => openEditor("vehicles", row)} onDelete={(id) => remove("vehicles", id)} allowEdit allowDelete language={language} />
                 </section>}
                 {active === "reservations" && <CRUDTable t={t} title={titles.reservations} rows={collections.reservations} type="reservations" onEdit={(row) => openEditor("reservations", row)} allowEdit allowDelete={false} />}
-                {active === "customers" && <section className="admin-panel"><div className="admin-panel__header"><div><span className="admin-kicker">{language === "es" ? "CUENTAS DE CLIENTES" : "CUSTOMER ACCOUNTS"}</span><h2>{titles.customers}</h2><p>{language === "es" ? "Consulta las cuentas registradas, sus datos de contacto y el estado de verificación. Los documentos de identidad no se almacenan en este listado." : "Review registered accounts, contact details and verification status. Identity documents are not stored in this list."}</p></div></div><CRUDTable t={t} title={titles.customers} rows={collections.customers} type="customers" allowEdit={false} allowDelete={false} language={language} /></section>}
+                {active === "customers" && <section className="admin-panel admin-customers-module">
+                    <div className="admin-panel__header"><div><span className="admin-kicker">{language === "es" ? "CUENTAS DE CLIENTES" : "CUSTOMER ACCOUNTS"}</span><h2>{titles.customers}</h2><p>{language === "es" ? "Consulta las cuentas de clientes. Las cuentas administrativas se excluyen de este listado y los documentos se revisan en Verificación de identidad." : "Review customer accounts. Administrator accounts are excluded from this list; identity files are reviewed in Identity verification."}</p></div></div>
+                    <section className="admin-customer-cleanup">
+                        <div className="admin-customer-cleanup__intro">
+                            <div><strong>{language === "es" ? "Limpieza de cuentas solicitadas" : "Requested account cleanup"}</strong><p>{language === "es" ? "Revisa los IDs 71409, 30001 y 1 junto con el correo guardado, el rol y el historial antes de tomar acción. Una cuenta de administrador nunca se elimina." : "Review IDs 71409, 30001 and 1, matching emails, role and rental history before taking action. Administrator accounts are never deleted."}</p></div>
+                            <button type="button" className="admin-button" onClick={loadCustomerCleanupPreview} disabled={customerCleanupBusy}>{customerCleanupBusy ? (language === "es" ? "Consultando…" : "Checking…") : (language === "es" ? "Revisar cuentas" : "Review accounts")}</button>
+                        </div>
+                        {customerCleanupError && <p className="admin-security-error" role="alert">{customerCleanupError}</p>}
+                        {customerCleanupPreview && <div className="admin-customer-cleanup__results">
+                            {customerCleanupPreview.map((item) => <article className="admin-customer-cleanup__row" key={item.customerId}>
+                                <div><strong>ID {item.customerId}</strong><span>{item.email || item.expectedEmail}</span><small>{item.reason}</small></div>
+                                <div className="admin-customer-cleanup__counts">
+                                    <span>{language === "es" ? "Documentos" : "Documents"}: {item.documents ?? 0}</span>
+                                    <span>{language === "es" ? "Reservas" : "Reservations"}: {item.reservations ?? 0}</span>
+                                    <span>{language === "es" ? "Pagos" : "Payments"}: {item.payments ?? 0}</span>
+                                </div>
+                                <span className={`admin-cleanup-status admin-cleanup-status--${item.status || item.result || "unknown"}`}>{({
+                                    delete: language === "es" ? "Lista para eliminar" : "Ready to delete",
+                                    anonymize: language === "es" ? "Conservar historial · anonimizar" : "Keep history · anonymize",
+                                    protected_admin: language === "es" ? "Administración protegida" : "Admin protected",
+                                    email_mismatch: language === "es" ? "Correo no coincide" : "Email mismatch",
+                                    not_found: language === "es" ? "No encontrada" : "Not found",
+                                })[item.status] || item.result || item.status}</span>
+                            </article>)}
+                            <button type="button" className="admin-button admin-button--danger" onClick={executeCustomerCleanup} disabled={customerCleanupBusy || !customerCleanupPreview.some((item) => ["delete", "anonymize"].includes(item.status))}>
+                                {customerCleanupBusy ? (language === "es" ? "Procesando…" : "Processing…") : (language === "es" ? "Ejecutar limpieza segura" : "Run safe cleanup")}
+                            </button>
+                            <p className="admin-about-template-note">{language === "es" ? "Las cuentas sin reservas se eliminan con sus documentos. Las cuentas con historial pierden el acceso y los documentos privados, pero se conservan sus reservas, pagos y contratos para mantener la integridad de los registros." : "Accounts without reservations are deleted with their identity files. Accounts with rental history lose access and private identity files, while reservations, payments and agreements remain for record integrity."}</p>
+                        </div>}
+                    </section>
+                    <CRUDTable t={t} title={titles.customers} rows={collections.customers} type="customers" allowEdit={false} allowDelete={false} language={language} />
+                </section>}
                 {active === "identity" && <IdentityReviewManager rows={remote.identityReviews} language={language} onChanged={async () => { await refreshRemote(); flash(language === "es" ? "Verificación actualizada." : "Verification updated."); }} />}
                 {active === "payments" && <PaymentsManager t={t} rows={collections.payments} reservations={collections.reservations} language={language} />}
                 {active === "notifications" && <NotificationInbox language={language} />}
