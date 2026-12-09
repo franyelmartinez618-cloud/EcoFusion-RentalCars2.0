@@ -7114,6 +7114,7 @@ def admin_customer_cleanup(request: Request, s: DBSession = Depends(db)):
     session, admin_user = require_auth(request, s, "admin")
     require_csrf(request, session)
     results = []
+    firebase_identity_actions = []
     for customer_id, expected_email in CUSTOMER_CLEANUP_TARGETS.items():
         item = _customer_cleanup_target_status(s, customer_id, expected_email)
         status = item["status"]
@@ -7132,6 +7133,9 @@ def admin_customer_cleanup(request: Request, s: DBSession = Depends(db)):
             continue
         customer, user = row
         original_uid = user.firebase_uid
+        if original_uid and firebase_auth is None:
+            results.append({**item, "result": "skipped", "reason": "Firebase Admin no está disponible; no se modificó la identidad para evitar dejar una cuenta antigua activa."})
+            continue
         try:
             with s.begin_nested():
                 removed_documents = s.query(IdentityDocument).filter_by(user_id=user.id).delete(synchronize_session=False)
@@ -7181,6 +7185,8 @@ def admin_customer_cleanup(request: Request, s: DBSession = Depends(db)):
                         "contractsRetained": True,
                     })
                     result = "anonymized"
+                if original_uid:
+                    firebase_identity_actions.append((original_uid, "delete" if status == "delete" else "disable", len(results)))
                 s.flush()
             results.append({
                 **item,
@@ -7195,6 +7201,18 @@ def admin_customer_cleanup(request: Request, s: DBSession = Depends(db)):
                 "reason": "La base de datos detectó otro registro relacionado. No se eliminó esta cuenta.",
             })
     s.commit()
+    for original_uid, action, result_index in firebase_identity_actions:
+        try:
+            if action == "delete":
+                firebase_auth.delete_user(original_uid)
+                results[result_index]["firebaseIdentity"] = "deleted"
+            else:
+                firebase_auth.update_user(original_uid, disabled=True)
+                results[result_index]["firebaseIdentity"] = "disabled"
+        except Exception as exc:
+            logger.warning("Firebase identity cleanup failed (%s)", type(exc).__name__)
+            results[result_index]["firebaseIdentity"] = "manual_review_required"
+            results[result_index]["reason"] = (results[result_index].get("reason", "") + " No se pudo revocar Firebase automáticamente; el administrador debe revisar esa identidad en Firebase Authentication.").strip()
     return {"ok": True, "results": results}
 
 
