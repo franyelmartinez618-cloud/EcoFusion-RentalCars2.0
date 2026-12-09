@@ -187,6 +187,8 @@ export const apiClient = {
   adminUpdateReservation: (id, status, reason = "") => api(`/admin/reservations/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status, reason }) }),
   adminPayments: () => api("/admin/payments"),
   adminCustomers: () => api("/admin/customers"),
+  adminCustomerCleanupPreview: () => api("/admin/customers/cleanup-preview"),
+  adminCleanupCustomerRecords: () => api("/admin/customers/cleanup", { method: "POST", body: JSON.stringify({}) }),
   adminInvoices: () => api("/admin/invoices"),
   adminCreateVehicle: (payload) => api("/admin/vehicles", { method: "POST", body: JSON.stringify(payload) }),
   adminUpdateVehicle: (id, payload) => api(`/admin/vehicles/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(payload) }),
