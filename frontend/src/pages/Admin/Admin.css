@@ -709,3 +709,13 @@ html[data-theme="dark"] .admin-vehicle-delete{border-color:#8a3b48!important;bac
   .admin-identity-actions{display:grid;grid-template-columns:minmax(0,1fr)}
   .admin-identity-actions button{width:100%;white-space:normal}
 }
+
+/* Identity submission action: visible, touch-friendly and full width on small screens. */
+.identity-submit-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:12px 18px 18px;padding:14px;border:1px solid var(--color-border);border-radius:12px;background:var(--color-surface)}
+.identity-submit-row>span{color:var(--color-text-secondary);font-size:12px;font-weight:750}
+.identity-submit-row .button{min-height:44px;padding:0 20px}
+.identity-upload-card__filename{overflow-wrap:anywhere}
+@media(max-width:650px){
+  .identity-submit-row{align-items:stretch;flex-direction:column;margin-inline:12px;padding:12px}
+  .identity-submit-row .button{width:100%;min-height:48px}
+}
