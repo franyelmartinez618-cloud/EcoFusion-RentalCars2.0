@@ -111,7 +111,7 @@ function Booking() {
         setError("");
         setIdentityRequired(false);
         setReservation(null);
-        if (!vehicle || !Number.isFinite(Number(vehicle.id))) {
+        if (!vehicle || !Number.isSafeInteger(Number(vehicle.id)) || Number(vehicle.id) <= 0) {
             setError(language === "es" ? "No encontramos el vehículo seleccionado. Vuelve a elegirlo en la flota." : "We couldn't find the selected vehicle. Choose it again from the fleet.");
             return;
         }
@@ -121,6 +121,18 @@ function Booking() {
         }
         if (`${returnDate}T${returnTime}` <= `${pickupDate}T${pickupTime}`) {
             setError(language === "es" ? "La devolución debe ser posterior a la recogida." : "Return must be after pickup.");
+            return;
+        }
+        if (!quoteInput || quoteLoading || !quote) {
+            setError(quoteError || (language === "es"
+                ? "Estamos calculando el precio en el servidor. Espera a que aparezca el desglose antes de enviar la solicitud."
+                : "The server is calculating the price. Wait for the breakdown before submitting the request."));
+            return;
+        }
+        if (!quote.available) {
+            setError(language === "es"
+                ? "El vehículo no está disponible para esas fechas. Cambia las fechas o selecciona otro vehículo."
+                : "This vehicle is not available for those dates. Change the dates or choose another vehicle.");
             return;
         }
         if (!user) {
@@ -207,7 +219,9 @@ function Booking() {
                             <span className="booking-flow__success">✓ {language === "es" ? "Reserva creada" : "Reservation created"}</span>
                             <h2>{language === "es" ? "Tu solicitud está en revisión" : "Your request is under review"}</h2>
                             <p>{language === "es" ? "Referencia" : "Reference"}: <strong>{reservation.id}</strong></p>
-                            <p>{language === "es" ? "El equipo revisará tus datos y la documentación. Al aprobar la solicitud, encontrarás el enlace de pago de demostración en tu cuenta. El prototipo no realiza cobros reales." : "Our team will review your details and documents. After approval, your demo checkout link will be available in your account. This prototype does not process real charges."}</p>
+                            <p>{language === "es"
+                                ? "La solicitud quedó registrada como pendiente. Todavía no tienes que firmar ni pagar: el equipo debe aprobar la reserva. Después, en Mi cuenta → Mis reservas, aparecerá «Revisar aviso y contrato» para leer y dibujar tus firmas. El enlace de prueba de pago aparecerá únicamente después de firmar."
+                                : "Your request is now pending. You do not sign or pay yet: the team must approve the reservation. Then, in My Account → My reservations, you will see “Review notice and agreement” to read and draw your signatures. The demo payment link appears only after signing."}</p>
                             <div className="booking-flow__quote-breakdown">
                                 <div><span>{language === "es" ? "Días de alquiler" : "Rental days"}</span><strong>{reservation.days || quote?.days || 1}</strong></div>
                                 <div><span>{language === "es" ? "Tarifa diaria aplicada" : "Applied daily rate"}</span><strong>{money(reservation.dailyRate ?? quote?.dailyRate, reservation.currency)}</strong></div>
@@ -218,7 +232,7 @@ function Booking() {
                                 <div className="booking-flow__quote-total"><span>{language === "es" ? "Total estimado" : "Estimated total"}</span><strong>{money(reservation.total, reservation.currency)}</strong></div>
                             </div>
                             {error && <p className="booking-flow__notice">{error}</p>}
-                            <Link className="button button--primary" to="/account">{language === "es" ? "Ver mi cuenta" : "View my account"}</Link>
+                            <Link className="button button--primary" to="/account?tab=reservations">{language === "es" ? "Ver mis reservas y próximos pasos" : "View my reservations and next steps"}</Link>
                         </section>
                     ) : (
                         <div className="booking-flow__grid">
@@ -258,8 +272,8 @@ function Booking() {
                                 {identityRequired && <div className="booking-flow__notice" role="alert"><strong>{language === "es" ? "Verificación de identidad pendiente" : "Identity verification required"}</strong><p>{language === "es" ? "Antes de solicitar un vehículo debes verificar tu documento de identidad y tu licencia vigente mediante nuestro proveedor seguro. La política de alquiler exige tener al menos 20 años." : "Before requesting a vehicle, verify your identity document and valid driver's license through our secure provider. Rental policy requires a minimum age of 20."}</p><Link to="/account?tab=identity" className="button button--primary">{language === "es" ? "Verificar mis documentos" : "Verify my documents"} →</Link></div>}
                                 {!activeLocations.length && <p className="booking-flow__notice">{language === "es" ? "No hay puntos de recogida activos disponibles. Contacta al equipo para recibir ayuda." : "No active pickup locations are available. Contact the team for assistance."}</p>}
                                 {error && <p className="booking-flow__error" role="alert">{error}</p>}
-                                <button className="booking-flow__submit" type="submit" disabled={busy || !activeLocations.length}>{busy ? (language === "es" ? "Comprobando disponibilidad…" : "Checking availability…") : (language === "es" ? "Consultar disponibilidad y reservar" : "Check availability and reserve")} <span>→</span></button>
-                                <small className="booking-flow__fineprint">{language === "es" ? "La solicitud requiere una cuenta activa y documentos verificados. El pago se habilita únicamente después de la aprobación del equipo." : "A rental request requires an active account and verified documents. Payment is enabled only after team approval."}</small>
+                                <button className="booking-flow__submit" type="submit" disabled={busy || !activeLocations.length || !quoteInput || quoteLoading || !quote || !quote.available || !Number.isSafeInteger(Number(vehicle?.id))}>{busy ? (language === "es" ? "Comprobando disponibilidad…" : "Checking availability…") : (language === "es" ? "Consultar disponibilidad y reservar" : "Check availability and reserve")} <span>→</span></button>
+                                <small className="booking-flow__fineprint">{language === "es" ? "Primero se envía una solicitud sin cobro. Después de aprobar la identidad y la reserva, revisarás y firmarás los documentos; el pago se habilita al final." : "First, you submit a request with no charge. After identity and reservation approval, you review and sign the documents; payment is enabled last."}</small>
                             </form>
 
                             <aside className="booking-flow__vehicle">
@@ -284,7 +298,7 @@ function Booking() {
                                             <p className={quote.available ? "booking-flow__quote-availability" : "booking-flow__quote-unavailable"}>{quote.available ? (language === "es" ? "✓ Vehículo disponible para estas fechas" : "✓ Vehicle available for these dates") : (language === "es" ? "Este vehículo tiene un cruce de fechas o mantenimiento" : "Vehicle has a date conflict or maintenance")}</p>
                                         </>}
                                         {!quote && !quoteLoading && !quoteError && <p>{language === "es" ? "Selecciona fechas para calcular el total." : "Select dates to calculate the total."}</p>}
-                                        <small>{language === "es" ? "La cifra final se confirma y guarda en el servidor al crear la solicitud." : "The final amount is confirmed and saved by the server when the request is created."}</small>
+                                        <small>{language === "es" ? "El servidor vuelve a validar el importe al enviar la solicitud. Esta acción no realiza ningún cobro." : "The server validates the amount again when the request is submitted. This step does not charge you."}</small>
                                     </div>
                                 )}
                                 <Link to="/vehicles" className="booking-flow__change">{language === "es" ? "Cambiar vehículo" : "Change vehicle"} →</Link>
