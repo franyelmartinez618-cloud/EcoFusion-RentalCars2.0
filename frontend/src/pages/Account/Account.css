@@ -178,3 +178,60 @@
   .account-reservation-row__total{grid-column:1!important;grid-row:auto!important;justify-items:start}
   .account-pay-now{grid-column:1!important;width:100%}
 }
+
+
+/* Identity-choice and rental agreement flow */
+.identity-document-choice{display:grid;gap:10px;margin:0 18px 14px;padding:15px;border:1px solid var(--color-border);border-radius:14px;background:var(--color-surface);min-width:0}
+.identity-document-choice>strong{font-size:13px;color:var(--color-text)}
+.identity-document-choice>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.identity-document-choice button{display:grid;gap:4px;min-width:0;padding:12px;border:1px solid var(--color-border);border-radius:11px;background:var(--color-card);color:var(--color-text);text-align:left;font:inherit;font-size:12px;font-weight:800;line-height:1.4;overflow-wrap:anywhere}
+.identity-document-choice button small{color:var(--color-text-secondary);font-size:10px;font-weight:600}
+.identity-document-choice button.is-selected{border-color:var(--color-primary);box-shadow:0 0 0 2px color-mix(in srgb,var(--color-primary) 15%,transparent)}
+.account-reservation-row__actions{grid-column:1/-1;display:grid;gap:10px;min-width:0}
+.rental-agreement{width:100%;min-width:0}
+.rental-agreement__toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:44px;padding:11px 14px;border:1px solid var(--color-border);border-radius:11px;background:var(--color-surface);color:var(--color-text);font:inherit;font-size:12px;font-weight:850;text-align:left;overflow-wrap:anywhere}
+.rental-agreement__toggle:disabled{opacity:.55;cursor:not-allowed}
+.rental-agreement__body{display:grid;gap:14px;min-width:0;margin-top:10px;padding:16px;border:1px solid var(--color-border);border-radius:14px;background:var(--color-card)}
+.rental-agreement__heading{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+.rental-agreement__heading span{color:var(--color-primary);font-size:10px;font-weight:900;letter-spacing:.1em}
+.rental-agreement__heading strong{color:var(--color-text-secondary);font-size:10px;overflow-wrap:anywhere}
+.rental-agreement__summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.rental-agreement__summary>div{display:grid;gap:4px;min-width:0;padding:11px;border-radius:10px;background:var(--color-surface)}
+.rental-agreement__summary span,.rental-agreement__charges span{color:var(--color-text-secondary);font-size:10px;font-weight:700}
+.rental-agreement__summary strong{color:var(--color-text);font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+.rental-agreement__charges{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border:1px solid color-mix(in srgb,var(--color-primary) 38%,var(--color-border));border-radius:11px}
+.rental-agreement__charges strong{font-size:18px;color:var(--color-primary);white-space:nowrap}
+.rental-agreement__sections{display:grid;gap:14px;max-height:460px;overflow:auto;padding:14px;border:1px solid var(--color-border);border-radius:12px;background:var(--color-surface);overscroll-behavior:contain}
+.rental-agreement__sections section{display:grid;gap:5px}
+.rental-agreement__sections h4{font-size:12px;color:var(--color-text);line-height:1.4}
+.rental-agreement__sections p,.rental-agreement__disclosures p{font-size:11px;color:var(--color-text-secondary);line-height:1.65;overflow-wrap:anywhere}
+.rental-agreement__disclosures{display:grid;gap:6px;padding:12px;border-radius:10px;background:var(--color-surface)}
+.rental-agreement__disclosures strong{font-size:11px;color:var(--color-text)}
+.rental-agreement__sign-form{display:grid;gap:12px}
+.rental-agreement__name{display:grid;gap:6px;color:var(--color-text-secondary);font-size:11px;font-weight:800}
+.rental-agreement__name input{width:100%;min-width:0;min-height:44px;padding:10px 12px;border:1px solid var(--color-border);border-radius:10px;background:var(--color-input);color:var(--color-text);font:inherit}
+.rental-agreement__signature-header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.rental-agreement__signature-header strong{font-size:12px;color:var(--color-text)}
+.rental-agreement__signature-header button{padding:7px 10px;border:1px solid var(--color-border);border-radius:9px;background:var(--color-surface);color:var(--color-text);font:inherit;font-size:10px;font-weight:800}
+.rental-signature-pad,.rental-signature-preview{display:block;width:100%;height:auto;aspect-ratio:3/1;border:1px dashed var(--color-primary);border-radius:12px;background:#fff;touch-action:none;user-select:none}
+.rental-signature-pad line{stroke:#aab5b0;stroke-width:1.5;stroke-dasharray:6 5}
+.rental-signature-pad path,.rental-signature-preview path{fill:none;stroke:#182b25;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
+.rental-agreement__intent{display:flex;align-items:flex-start;gap:9px;color:var(--color-text-secondary);font-size:11px;line-height:1.55}
+.rental-agreement__intent input{flex:none;margin-top:2px;accent-color:var(--color-primary)}
+.rental-agreement__submit{width:100%;min-height:46px}
+.rental-agreement__footnote{font-size:10px;line-height:1.5;color:var(--color-text-secondary)}
+.rental-agreement__signed{display:grid;gap:7px;padding:13px;border:1px solid #aad8b9;border-radius:11px;background:#effaf3}
+.rental-agreement__signed strong{color:#167347;font-size:12px}
+.rental-agreement__signed span{color:#426b54;font-size:10px;overflow-wrap:anywhere}
+.account-agreement-status{font-size:11px;font-weight:850;color:var(--color-primary)}
+@media(max-width:650px){
+  .identity-document-choice{margin-inline:12px;padding:12px}
+  .identity-document-choice>div{grid-template-columns:1fr}
+  .rental-agreement__body{padding:12px}
+  .rental-agreement__summary{grid-template-columns:minmax(0,1fr)}
+  .rental-agreement__sections{max-height:360px;padding:12px}
+  .rental-agreement__charges{align-items:flex-start;flex-direction:column}
+  .rental-agreement__signature-header{align-items:flex-start;flex-direction:column}
+  .rental-agreement__signature-header button{width:100%}
+  .rental-signature-pad{aspect-ratio:2/1}
+}
