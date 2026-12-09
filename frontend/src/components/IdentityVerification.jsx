@@ -39,7 +39,7 @@ const ID_CARD_DOCUMENTS = [
 const PASSPORT_DOCUMENT = {
   type: "passport",
   es: "Pasaporte · página de datos",
-  en: "Passport · página de datos",
+  en: "Passport · biographical page",
   descriptionEs: "Sube la página que contiene tu fotografía y datos personales.",
   descriptionEn: "Upload the page containing your photo and personal details.",
 };
