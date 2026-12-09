@@ -237,10 +237,10 @@ function ContentManager({ t, app, flash, language }) {
             <div className="admin-copy-fields admin-legal-settings">
                 {[
                     ["companyName", es ? "Nombre comercial" : "Trade name", "text", 160],
-                    ["legalEntityName", es ? "Razón social / nombre legal del arrendador" : "Rental company's legal name", "text", 200],
-                    ["businessAddress", es ? "Domicilio comercial completo en California" : "Full California business address", "text", 500],
-                    ["businessPhone", es ? "Teléfono comercial" : "Business phone", "tel", 40],
-                    ["businessEmail", es ? "Correo comercial" : "Business email", "email", 254],
+                    ["legalEntityName", es ? "Nombre legal del arrendador (obligatorio)" : "Rental operator's legal name (required)", "text", 200],
+                    ["businessAddress", es ? "Domicilio del negocio en California (obligatorio)" : "California business address (required)", "text", 500],
+                    ["businessPhone", es ? "Teléfono comercial (recomendado)" : "Business phone (recommended)", "tel", 40],
+                    ["businessEmail", es ? "Correo comercial (recomendado)" : "Business email (recommended)", "email", 254],
                     ["businessLicenseNumber", es ? "Número de licencia comercial (si aplica)" : "Business license number (if applicable)", "text", 100],
                     ["defaultRentalPolicy", es ? "Condiciones particulares: kilometraje, combustible, depósito, devolución y cargos" : "Rental-specific terms: mileage, fuel, deposit, return and fees", "textarea", 3000],
                 ].map(([key, label, type, maxLength]) => (
@@ -256,9 +256,9 @@ function ContentManager({ t, app, flash, language }) {
                         ? (es ? "Cargando datos legales…" : "Loading legal details…")
                         : legalSettingsError
                             ? legalSettingsError
-                            : (legalSettings.legalEntityName && legalSettings.businessAddress && legalSettings.businessPhone
-                                ? (es ? "Los datos mínimos de la empresa están completos. Revisa las condiciones y pide a un abogado de California que apruebe el contrato antes de usarlo con clientes." : "The minimum business details are complete. Review the terms and have California counsel approve the agreement before using it with customers.")
-                                : (es ? "La firma del contrato permanecerá bloqueada hasta completar la razón social, el domicilio comercial y el teléfono. No inventes estos datos." : "Agreement signing stays locked until the legal entity name, business address and business phone are completed. Do not invent these details."))}
+                            : (legalSettings.legalEntityName && legalSettings.businessAddress
+                                ? (es ? "Identificación mínima lista: nombre legal del arrendador y domicilio comercial de California. El teléfono y correo son recomendados. Completa las condiciones reales del alquiler. Esta plantilla se ha revisado con base en la legislación consultada, pero no sustituye una opinión jurídica de un abogado autorizado en California." : "The minimum legal identity is complete: rental operator's legal name and California business address. Phone and email are recommended. Complete the actual rental terms too. This template has been reviewed against consulted law, but is not a legal opinion from a California-licensed attorney.")
+                                : (es ? "La firma está bloqueada hasta completar el nombre legal del arrendador y el domicilio de su negocio en California. No inventes estos datos. El teléfono y correo son recomendados, no requisitos de este bloqueo." : "Signing stays blocked until the rental operator's legal name and California business address are completed. Do not invent them. Phone and email are recommended, not prerequisites for this check."))}
                 </p>
             </div>
         ) : <div className="admin-copy-fields">
