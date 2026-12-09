@@ -281,6 +281,7 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
                     <div className="rental-agreement__heading">
                         <span>{es ? "CONTRATO DE ALQUILER" : "RENTAL AGREEMENT"}</span>
                         <strong>{agreementData.version}</strong>
+                        <button type="button" className="rental-agreement__print" onClick={() => window.print()}>{es ? "Imprimir / guardar copia" : "Print / save a copy"}</button>
                     </div>
                     <div className="rental-agreement__summary">
                         <div><span>{es ? "Arrendatario" : "Renter"}</span><strong>{agreementData.agreement?.renter?.name}</strong></div>
