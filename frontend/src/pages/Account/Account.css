@@ -433,3 +433,85 @@ html[data-theme="dark"] .rental-agreement__footnote{
   .account-agreements-list{padding:12px}
   .account-agreement-item{padding:11px}
 }
+
+
+/* Signed privacy receipt and customer-ready rental packet */
+.rental-privacy__document{
+  display:grid;
+  gap:12px;
+  padding:15px;
+  border:1px solid var(--color-border);
+  border-radius:13px;
+  background:var(--color-surface);
+}
+.rental-privacy__document h3{
+  margin:0;
+  color:var(--color-text);
+  font-size:17px;
+  line-height:1.35;
+}
+.rental-privacy__document>p{
+  color:var(--color-text-secondary);
+  font-size:11px;
+  line-height:1.65;
+}
+.rental-privacy__document>a{
+  color:var(--color-primary);
+  font-size:11px;
+  font-weight:850;
+  text-decoration:underline;
+  text-underline-offset:3px;
+}
+.rental-privacy__important{
+  padding:11px 12px;
+  border:1px solid color-mix(in srgb,var(--color-primary) 32%,var(--color-border));
+  border-radius:10px;
+  background:color-mix(in srgb,var(--color-primary) 6%,var(--color-card));
+  color:var(--color-text)!important;
+  font-weight:750;
+}
+.rental-privacy__contact{
+  overflow-wrap:anywhere;
+}
+.rental-privacy__email-note{
+  margin:0;
+  color:var(--color-text-secondary);
+  font-size:11px;
+  line-height:1.6;
+}
+.rental-privacy__actions{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:10px;
+}
+.rental-privacy__actions .button,
+.rental-privacy__actions button{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  min-height:42px;
+  width:100%;
+  padding:9px 12px;
+  text-align:center;
+  white-space:normal;
+}
+html[data-theme="dark"] .rental-privacy__document{
+  background:#1b2a3e;
+  border-color:#465b75;
+}
+html[data-theme="dark"] .rental-privacy__document h3{
+  color:#f4f7fb;
+}
+html[data-theme="dark"] .rental-privacy__document>p{
+  color:#d3deea;
+}
+html[data-theme="dark"] .rental-privacy__important{
+  background:#233b4c;
+  border-color:#527b86;
+  color:#f1f6fa!important;
+}
+@media(max-width:650px){
+  .rental-privacy__document{padding:12px}
+  .rental-privacy__actions{grid-template-columns:minmax(0,1fr)}
+  .rental-privacy__actions>*{width:100%}
+}
