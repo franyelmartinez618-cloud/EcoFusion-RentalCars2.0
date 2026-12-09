@@ -383,6 +383,7 @@ function IdentityReviewManager({ rows = [], language, onChanged }) {
     const documentName = (value) => ({
         driver_license: es ? "Licencia · frente" : "Driver's license · front",
         driver_license_front: es ? "Licencia · frente" : "Driver's license · front",
+        driver_license_back: es ? "Licencia · reverso" : "Driver's license · back",
         government_id: es ? "Identificación oficial (archivo anterior)" : "Government ID (legacy upload)",
         government_id_front: es ? "Identificación · frente" : "Government ID · front",
         government_id_back: es ? "Identificación · reverso" : "Government ID · back",
@@ -416,7 +417,7 @@ function IdentityReviewManager({ rows = [], language, onChanged }) {
                 <div className="admin-identity-list">
                     {rows.map((user) => {
                         const types = new Set((user.documents || []).map((item) => item.documentType));
-                        const hasLicense = types.has("driver_license") || types.has("driver_license_front");
+                        const hasLicense = (types.has("driver_license") || types.has("driver_license_front")) && types.has("driver_license_back");
                         const complete = hasLicense && ((types.has("government_id_front") && types.has("government_id_back")) || types.has("passport"));
                         return <article className="admin-identity-card" key={user.userId}>
                             <div className="admin-identity-card__header">
