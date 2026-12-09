@@ -71,11 +71,12 @@ class ProductionMigrationTests(unittest.TestCase):
 
 
     def test_identity_document_rules_require_license_and_complete_id_or_passport(self):
-        self.assertTrue(identity_documents_are_complete({"driver_license", "government_id_front", "government_id_back"}))
-        self.assertTrue(identity_documents_are_complete({"driver_license_front", "passport"}))
-        self.assertFalse(identity_documents_are_complete({"driver_license", "government_id_front"}))
-        self.assertFalse(identity_documents_are_complete({"government_id_front", "government_id_back"}))
-        self.assertFalse(identity_documents_are_complete({"driver_license", "government_id"}))
+        self.assertTrue(identity_documents_are_complete({"driver_license_front", "driver_license_back", "government_id_front", "government_id_back"}))
+        self.assertTrue(identity_documents_are_complete({"driver_license_front", "driver_license_back", "passport"}))
+        self.assertFalse(identity_documents_are_complete({"driver_license_front", "government_id_front", "government_id_back"}))
+        self.assertFalse(identity_documents_are_complete({"driver_license_front", "driver_license_back", "government_id_front"}))
+        self.assertFalse(identity_documents_are_complete({"driver_license", "government_id_front", "government_id_back"}))
+        self.assertFalse(identity_documents_are_complete({"driver_license_front", "driver_license_back", "government_id"}))
 
     def test_california_search_normalizes_accents_and_case(self):
         self.assertEqual(normalize_california_search("San José"), "san jose")
