@@ -709,3 +709,113 @@ html[data-theme="dark"] .admin-vehicle-delete{border-color:#8a3b48!important;bac
   .admin-identity-actions{display:grid;grid-template-columns:minmax(0,1fr)}
   .admin-identity-actions button{width:100%;white-space:normal}
 }
+
+/* Identity submission action: visible, touch-friendly and full width on small screens. */
+.identity-submit-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:12px 18px 18px;padding:14px;border:1px solid var(--color-border);border-radius:12px;background:var(--color-surface)}
+.identity-submit-row>span{color:var(--color-text-secondary);font-size:12px;font-weight:750}
+.identity-submit-row .button{min-height:44px;padding:0 20px}
+.identity-upload-card__filename{overflow-wrap:anywhere}
+@media(max-width:650px){
+  .identity-submit-row{align-items:stretch;flex-direction:column;margin-inline:12px;padding:12px}
+  .identity-submit-row .button{width:100%;min-height:48px}
+}
+
+
+/* Clear, touch-first admin console layout. This final layer normalizes the older
+   desktop overrides without changing the desktop information architecture. */
+.admin-app{display:grid;grid-template-columns:270px minmax(0,1fr);min-height:100vh}
+.admin-sidebar{position:sticky;top:0;z-index:30;width:auto;height:100vh;min-height:0;overflow:hidden}
+.admin-sidebar nav{min-width:0;overflow-x:hidden;overflow-y:auto}
+.admin-main{min-width:0;margin:0!important}
+.admin-content{width:100%;max-width:1600px;margin:0 auto;min-width:0}
+.admin-topbar{min-width:0}
+.admin-topbar__actions{min-width:0;flex-wrap:wrap}
+.admin-topbar h1{overflow-wrap:anywhere}
+
+/* Customer records: deliberately wide, with a visible horizontal scrollbar. */
+.admin-table-wrap{min-width:0;max-width:100%;overflow:hidden}
+.admin-table-scroll{max-width:100%;overflow-x:auto;overflow-y:auto;max-height:560px;scrollbar-width:thin;scrollbar-color:var(--color-primary) var(--color-surface);overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+.admin-table-scroll::-webkit-scrollbar{display:block;width:9px;height:10px}
+.admin-table-scroll::-webkit-scrollbar-track{background:var(--color-surface);border-radius:999px}
+.admin-table-scroll::-webkit-scrollbar-thumb{background:var(--color-primary);border:2px solid var(--color-surface);border-radius:999px}
+.admin-table-scroll--customers table{min-width:1450px}
+.admin-table-scroll-hint{margin:0;padding:10px 16px;color:var(--color-text-secondary);font-size:11px;line-height:1.5;border-top:1px solid var(--color-border);background:var(--color-surface)}
+
+/* Cleanup preview is intentionally separate from the customer data grid. */
+.admin-customer-cleanup{display:grid;gap:12px;padding:16px 18px;margin:16px 0;border:1px solid var(--color-border);border-radius:14px;background:var(--color-surface)}
+.admin-customer-cleanup__intro{display:flex;align-items:center;justify-content:space-between;gap:14px;min-width:0}
+.admin-customer-cleanup__intro>div{min-width:0}
+.admin-customer-cleanup__intro strong{font-size:13px;color:var(--color-text)}
+.admin-customer-cleanup__intro p{margin-top:5px;color:var(--color-text-secondary);font-size:11px;line-height:1.55}
+.admin-customer-cleanup__results{display:grid;gap:9px;min-width:0}
+.admin-customer-cleanup__row{display:grid;grid-template-columns:minmax(160px,1fr) minmax(170px,auto) minmax(150px,auto);align-items:center;gap:12px;padding:11px;border:1px solid var(--color-border);border-radius:11px;background:var(--color-card)}
+.admin-customer-cleanup__row>div:first-child{display:grid;gap:4px;min-width:0}
+.admin-customer-cleanup__row strong{font-size:12px}
+.admin-customer-cleanup__row span,.admin-customer-cleanup__row small{font-size:10px;color:var(--color-text-secondary);overflow-wrap:anywhere}
+.admin-customer-cleanup__counts{display:grid;gap:3px}
+.admin-cleanup-status{justify-self:start;padding:6px 9px;border:1px solid var(--color-border);border-radius:999px;background:var(--color-surface);font-size:9px!important;font-weight:850;color:var(--color-text-secondary)!important}
+.admin-cleanup-status--delete,.admin-cleanup-status--deleted{border-color:#87cda5;color:#167347!important}
+.admin-cleanup-status--anonymize,.admin-cleanup-status--anonymized{border-color:#d8bc78;color:#8a641c!important}
+.admin-cleanup-status--protected_admin,.admin-cleanup-status--skipped{border-color:#d8a2a2;color:#a34141!important}
+.admin-cleanup-status--email_mismatch,.admin-cleanup-status--not_found{border-color:var(--color-border)}
+.admin-customer-cleanup__results>.admin-button--danger{justify-self:start}
+
+/* Small screens: compact horizontal module navigation, no squashed side-by-side cards. */
+@media(max-width:900px){
+  .admin-app{display:flex;flex-direction:column;min-height:100vh}
+  .admin-sidebar{position:sticky;top:0;z-index:40;width:100%;height:auto;min-height:0;max-height:none;padding:8px 10px 7px;border-right:0;border-bottom:1px solid rgba(255,255,255,.1);overflow:visible}
+  .admin-brand{display:flex;align-items:center;gap:9px;padding:4px 7px 9px}
+  .admin-brand__label{font-size:13px;letter-spacing:.1px}
+  .admin-sidebar nav{display:flex;align-items:center;gap:6px;width:100%;max-width:100%;padding:2px 1px 7px;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:#24915b #15221a}
+  .admin-sidebar nav button{flex:0 0 auto;display:flex;justify-content:center;gap:6px;min-width:max-content;min-height:38px;padding:0 11px;font-size:11px;white-space:nowrap;border-radius:9px}
+  .admin-sidebar nav button span{display:inline-block;width:auto;font-size:12px}
+  .admin-main{width:100%;min-width:0;margin:0!important}
+  .admin-topbar{position:relative;top:auto;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;min-height:0;padding:13px 15px;flex-wrap:wrap}
+  .admin-topbar h1{font-size:22px;line-height:1.2}
+  .admin-topbar__actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;justify-content:flex-start}
+  .admin-status{font-size:9px;padding:6px 8px}
+  .admin-user{display:none}
+  .admin-logout{padding:8px 10px;font-size:10px}
+  .admin-content{width:100%;max-width:none;padding:12px;min-width:0}
+  .admin-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .admin-stat{min-width:0;min-height:105px;padding:13px}
+  .admin-stat strong{font-size:24px}
+  .admin-panel{min-width:0;border-radius:14px}
+  .admin-panel__header{align-items:flex-start;flex-direction:column;gap:10px;padding:15px}
+  .admin-panel__header h2{font-size:19px}
+  .admin-panel__header p{font-size:12px;line-height:1.5}
+  .admin-toolbar{align-items:center;flex-direction:row;gap:10px;padding:12px}
+  .admin-search{width:min(100%,380px);min-width:0}
+  .admin-toolbar>span{white-space:nowrap}
+  .admin-customer-cleanup{padding:12px;margin:12px 0}
+  .admin-customer-cleanup__intro{align-items:flex-start;flex-direction:column}
+  .admin-customer-cleanup__intro>button{width:100%}
+  .admin-customer-cleanup__row{grid-template-columns:minmax(0,1fr);gap:8px}
+  .admin-customer-cleanup__counts{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .admin-cleanup-status{white-space:normal}
+}
+@media(max-width:560px){
+  .admin-sidebar{padding:7px 8px 6px}
+  .admin-brand{padding-bottom:7px}
+  .admin-brand__label{font-size:12px}
+  .admin-sidebar nav button{min-height:36px;padding:0 9px;font-size:10px}
+  .admin-topbar{padding:12px}
+  .admin-topbar h1{font-size:20px}
+  .admin-topbar__actions{width:100%}
+  .admin-control{min-height:34px;padding:0 8px;font-size:10px}
+  .admin-control__label{display:none}
+  .admin-refresh-control{min-width:34px}
+  .admin-logout{margin-left:auto}
+  .admin-content{padding:9px}
+  .admin-stat{min-height:94px;padding:11px}
+  .admin-stat strong{font-size:22px}
+  .admin-stat span,.admin-stat small{font-size:9px}
+  .admin-toolbar{align-items:stretch;flex-direction:column}
+  .admin-search{width:100%}
+  .admin-toolbar>span{align-self:flex-end}
+  .admin-table-scroll--customers table{min-width:1400px}
+  .admin-table-scroll-hint{font-size:10px;padding:9px 12px}
+  .admin-customer-cleanup__counts{grid-template-columns:1fr 1fr}
+  .admin-customer-cleanup__results>.admin-button--danger{width:100%;justify-self:stretch}
+  .admin-modal{width:calc(100vw - 20px);max-height:90dvh;overflow:auto}
+}

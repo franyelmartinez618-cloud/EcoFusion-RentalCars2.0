@@ -99,8 +99,8 @@ export default function AdminSecuritySettings({ language = "es", flash }) {
                     {!settings?.emailDeliveryConfigured && (
                         <p className="admin-security-provider-warning" role="status">
                             {es
-                                ? "El envío de códigos está bloqueado hasta configurar Sender en Render: SENDER_API_TOKEN y SENDER_FROM_EMAIL. El correo no se ha vinculado todavía."
-                                : "Verification emails are blocked until Sender is configured in Render: SENDER_API_TOKEN and SENDER_FROM_EMAIL. No recovery email has been linked yet."}
+                                ? "El envío de códigos de recuperación está bloqueado hasta configurar Sender o Resend en Render con una API key y un remitente verificado (SENDER_API_TOKEN + SENDER_FROM_EMAIL o RESEND_API_KEY + RESEND_FROM_EMAIL). La verificación del registro de clientes puede usar el enlace seguro de Firebase."
+                                : "Admin recovery emails are blocked until Sender or Resend is configured in Render with an API key and verified sender (SENDER_API_TOKEN + SENDER_FROM_EMAIL or RESEND_API_KEY + RESEND_FROM_EMAIL). Customer signup can use Firebase verification links."}
                         </p>
                     )}
                     {!sent ? (
@@ -159,6 +159,7 @@ export default function AdminSecuritySettings({ language = "es", flash }) {
                 <div className="admin-security-status-list">
                     <div><span>{es ? "Correo de recuperación" : "Recovery email"}</span>{status(Boolean(settings?.recoveryEmail))}</div>
                     <div><span>{es ? "Correo transaccional habilitado" : "Transactional email enabled"}</span>{status(Boolean(settings?.emailDeliveryConfigured))}</div>
+                    {settings?.emailDeliveryProvider && settings.emailDeliveryProvider !== "not_configured" && <div><span>{es ? "Proveedor de correo" : "Email provider"}</span><strong>{settings.emailDeliveryProvider === "resend" ? "Resend" : "Sender"}</strong></div>}
                     <div><span>{es ? "Sesión administrativa de 15 minutos" : "15-minute administrator session"}</span>{status(Boolean(settings?.sessionTtlSeconds && settings.sessionTtlSeconds <= 900))}</div>
                     <div><span>Square</span>{status(Boolean(settings?.squareConfigured))}</div>
                     <div><span>{es ? "Webhook de pagos" : "Payments webhook"}</span>{status(Boolean(settings?.squareWebhookConfigured))}</div>

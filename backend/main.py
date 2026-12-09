@@ -53,6 +53,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.mysql import BIGINT, MEDIUMBLOB
 from cryptography.fernet import Fernet, InvalidToken
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
@@ -134,14 +135,16 @@ TERMS_VERSION = os.getenv("TERMS_VERSION", "2026-09-16").strip() or "2026-09-16"
 MAX_BODY_BYTES = 1024 * 1024
 MAX_IDENTITY_DOCUMENT_BYTES = 10 * 1024 * 1024
 IDENTITY_DOCUMENT_ENCRYPTION_KEY = os.getenv("IDENTITY_DOCUMENT_ENCRYPTION_KEY", "").strip()
-IDENTITY_DOCUMENT_UPLOAD_TYPES = {"driver_license", "driver_license_front", "government_id", "government_id_front", "government_id_back", "passport"}
+IDENTITY_DOCUMENT_UPLOAD_TYPES = {"driver_license", "driver_license_front", "driver_license_back", "government_id", "government_id_front", "government_id_back", "passport"}
 
 
 def identity_documents_are_complete(document_types: set[str]) -> bool:
-    """Require license plus both ID-card sides or a passport data page."""
-    has_license = bool({"driver_license", "driver_license_front"} & document_types)
+    """Require both license sides plus an ID card (both sides) or passport data page."""
+    has_license_front = bool({"driver_license", "driver_license_front"} & document_types)
+    has_license_back = "driver_license_back" in document_types
     has_id_card = {"government_id_front", "government_id_back"}.issubset(document_types)
-    return has_license and (has_id_card or "passport" in document_types)
+    has_passport = "passport" in document_types
+    return has_license_front and has_license_back and (has_id_card or has_passport)
 IDENTITY_DOCUMENT_BLOB = LargeBinary().with_variant(MEDIUMBLOB(), "mysql")
 
 ADMIN_SESSION_TTL = max(900, min(SESSION_TTL, int(os.getenv("ADMIN_SESSION_TTL_SECONDS", "900"))))
@@ -150,6 +153,9 @@ MAX_ADMIN_ACCOUNTS = 5
 SENDER_API_TOKEN = os.getenv("SENDER_API_TOKEN", "").strip()
 SENDER_FROM_EMAIL = os.getenv("SENDER_FROM_EMAIL", "").strip()
 SENDER_FROM_NAME = os.getenv("SENDER_FROM_NAME", "Frankey RentalsCars").strip() or "Frankey RentalsCars"
+RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()
+RESEND_FROM_EMAIL = os.getenv("RESEND_FROM_EMAIL", "").strip()
+RESEND_FROM_NAME = os.getenv("RESEND_FROM_NAME", "Frankey RentalsCars").strip() or "Frankey RentalsCars"
 ADMIN_NOTIFICATION_EMAILS = [
     item.strip().lower()
     for item in os.getenv("ADMIN_NOTIFICATION_EMAILS", "").split(",")
@@ -2037,46 +2043,74 @@ def notify_admins(s, kind, title, message, link=""):
 
 
 
+def email_delivery_provider() -> str:
+    if SENDER_API_TOKEN and SENDER_FROM_EMAIL:
+        return "sender"
+    if RESEND_API_KEY and RESEND_FROM_EMAIL:
+        return "resend"
+    return ""
+
+
 def send_transactional_email(to_email: str, subject: str, html: str, text_body: str = "", *, required: bool = False) -> bool:
-    """Send one transactional email through Sender. Marketing lists are never used."""
-    if not SENDER_API_TOKEN or not SENDER_FROM_EMAIL:
+    """Send one transactional email through Sender or Resend, never a marketing list."""
+    provider = email_delivery_provider()
+    if not provider:
         if required:
             raise HTTPException(
                 503,
                 {
                     "code": "EMAIL_PROVIDER_NOT_CONFIGURED",
-                    "message": "La verificación por correo todavía no está habilitada. Usa SMS o contacta con soporte.",
+                    "message": "El correo transaccional necesita una API key y un remitente verificado en Sender o Resend.",
                 },
             )
         return False
 
     try:
-        result = httpx.post(
-            "https://api.sender.net/v2/message/send",
-            headers={
-                "Accept": "application/json",
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {SENDER_API_TOKEN}",
-            },
-            json={
-                "from": {"email": SENDER_FROM_EMAIL, "name": SENDER_FROM_NAME},
-                "to": {"email": to_email},
-                "subject": subject[:180],
-                "html": html,
-                "text": text_body[:10000],
-            },
-            timeout=12.0,
-        )
+        if provider == "sender":
+            result = httpx.post(
+                "https://api.sender.net/v2/message/send",
+                headers={
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {SENDER_API_TOKEN}",
+                },
+                json={
+                    "from": {"email": SENDER_FROM_EMAIL, "name": SENDER_FROM_NAME},
+                    "to": {"email": to_email},
+                    "subject": subject[:180],
+                    "html": html,
+                    "text": text_body[:10000],
+                },
+                timeout=12.0,
+            )
+        else:
+            result = httpx.post(
+                "https://api.resend.com/emails",
+                headers={
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {RESEND_API_KEY}",
+                    "User-Agent": "Frankey-RentalsCars/1.0",
+                },
+                json={
+                    "from": f"{RESEND_FROM_NAME} <{RESEND_FROM_EMAIL}>",
+                    "to": [to_email],
+                    "subject": subject[:180],
+                    "html": html,
+                    "text": text_body[:10000],
+                },
+                timeout=12.0,
+            )
         result.raise_for_status()
         return True
     except Exception as exc:
-        logger.warning("Transactional email delivery failed (%s)", type(exc).__name__)
+        logger.warning("Transactional email delivery via %s failed (%s)", provider, type(exc).__name__)
         if required:
             raise HTTPException(
                 502,
                 {
                     "code": "EMAIL_DELIVERY_FAILED",
-                    "message": "No pudimos enviar el código. Revisa el correo o inténtalo de nuevo.",
+                    "message": "El proveedor de correo rechazó el mensaje. Comprueba la API key, el remitente verificado y los registros del proveedor.",
                 },
             ) from exc
         return False
@@ -3063,7 +3097,7 @@ def exchange_firebase(
 
 @app.get("/api/v1/auth/registration/options")
 def registration_options():
-    return {"emailCodeEnabled": bool(SENDER_API_TOKEN and SENDER_FROM_EMAIL), "emailCodeLength": 6, "emailCodeExpirySeconds": 600}
+    return {"emailCodeEnabled": bool(email_delivery_provider()), "emailLinkVerificationAvailable": True, "emailCodeLength": 6, "emailCodeExpirySeconds": 600}
 
 
 @app.post("/api/v1/auth/registration/email-code")
@@ -3084,12 +3118,12 @@ def send_registration_email_code(
     provider = decoded.get("firebase", {}).get("sign_in_provider") or "unknown"
     if not uid or not email or provider not in {"password", "google.com"}:
         raise HTTPException(422, "Esta cuenta no tiene un correo compatible con la verificación.")
-    if not SENDER_API_TOKEN or not SENDER_FROM_EMAIL:
+    if not email_delivery_provider():
         raise HTTPException(
             503,
             {
                 "code": "EMAIL_PROVIDER_NOT_CONFIGURED",
-                "message": "La verificación por correo aún no está habilitada. Usa SMS por ahora.",
+                "message": "La verificación por código no está habilitada. El cliente puede usar el enlace de verificación de Firebase.",
             },
         )
 
@@ -3264,20 +3298,21 @@ def complete_customer_registration(
     else:
         if not email:
             raise HTTPException(403, "No pudimos identificar el correo de esta cuenta.")
-        email_challenge = (
-            s.query(RegistrationEmailCode)
-            .filter_by(firebase_uid=uid, email=email)
-            .with_for_update()
-            .first()
-        )
-        if not email_challenge or not email_challenge.verified_at or email_challenge.expires_at <= now():
-            raise HTTPException(
-                403,
-                {
-                    "code": "EMAIL_CODE_NOT_VERIFIED",
-                    "message": "Introduce el código de seis dígitos enviado a tu correo antes de continuar.",
-                },
+        if not email_verified:
+            email_challenge = (
+                s.query(RegistrationEmailCode)
+                .filter_by(firebase_uid=uid, email=email)
+                .with_for_update()
+                .first()
             )
+            if not email_challenge or not email_challenge.verified_at or email_challenge.expires_at <= now():
+                raise HTTPException(
+                    403,
+                    {
+                        "code": "EMAIL_CODE_NOT_VERIFIED",
+                        "message": "Verifica el correo con el enlace de Firebase o con el código enviado antes de continuar.",
+                    },
+                )
         phone = submitted_phone[:40]
 
     if payload.privacy_version != PRIVACY_VERSION or payload.terms_version != TERMS_VERSION:
@@ -4228,7 +4263,8 @@ def admin_security(
 
     return {
         "recoveryEmail": recovery_binding.email if recovery_binding else "",
-        "emailDeliveryConfigured": bool(SENDER_API_TOKEN and SENDER_FROM_EMAIL),
+        "emailDeliveryConfigured": bool(email_delivery_provider()),
+        "emailDeliveryProvider": email_delivery_provider() or "not_configured",
         "sessionTtlSeconds": ADMIN_SESSION_TTL,
         "csrf": True,
         "parameterizedSql": True,
@@ -6079,7 +6115,9 @@ def identity_status(request: Request, s: DBSession = Depends(db)):
     uploaded_types = {row.document_type for row in rows if row.encrypted_content}
     missing_documents = []
     if not ({"driver_license", "driver_license_front"} & uploaded_types):
-        missing_documents.append("driver_license")
+        missing_documents.append("driver_license_front")
+    if "driver_license_back" not in uploaded_types:
+        missing_documents.append("driver_license_back")
     has_card = {"government_id_front", "government_id_back"}.issubset(uploaded_types)
     has_passport = "passport" in uploaded_types
     if not has_card and not has_passport:
@@ -6205,7 +6243,7 @@ def admin_review_identity(user_id: int, payload: IdentityDocumentReviewPayload, 
     documents = s.query(IdentityDocument).filter_by(user_id=user.id).with_for_update().all()
     uploaded_types = {row.document_type for row in documents if row.encrypted_content}
     if payload.status == "verified" and not identity_documents_are_complete(uploaded_types):
-        raise HTTPException(409, "Para aprobar, el cliente debe cargar el frente de su licencia y una identificación completa (frente y reverso) o la página de datos del pasaporte.")
+        raise HTTPException(409, "Para aprobar, el cliente debe cargar el frente y el reverso de su licencia, más una identificación completa (frente y reverso) o la página de datos del pasaporte.")
     reason = payload.reason.strip()[:500]
     if payload.status == "failed" and len(reason) < 5:
         raise HTTPException(422, "Indica el motivo del rechazo para que el cliente pueda corregir sus documentos.")
@@ -6976,6 +7014,8 @@ def admin_customers(
             User,
             User.id == Customer.user_id,
         )
+        .filter(User.role == "client")
+        .filter(Customer.status != "DELETED")
         .order_by(
             Customer.id.desc()
         )
@@ -7001,6 +7041,181 @@ def admin_customers(
         }
         for c, u in rows
     ]
+
+
+# Cleanup scope is restricted to the three Customer IDs and exact emails the owner named.
+CUSTOMER_CLEANUP_TARGETS = {
+    71409: "05franyelmar@gmail.com",
+    30001: "franyelmartinez44@gmail.com",
+    1: "franyelmartinez618@gmail.com",
+}
+
+
+def _customer_cleanup_target_status(s: DBSession, customer_id: int, expected_email: str) -> dict:
+    row = (
+        s.query(Customer, User)
+        .join(User, User.id == Customer.user_id)
+        .filter(Customer.id == customer_id)
+        .first()
+    )
+    if not row:
+        return {
+            "customerId": customer_id, "expectedEmail": expected_email,
+            "status": "not_found", "reason": "No existe una cuenta de cliente con ese ID.",
+            "documents": 0, "reservations": 0, "payments": 0,
+        }
+    customer, user = row
+    customer_email = (customer.email or "").strip().lower()
+    user_email = (user.email or "").strip().lower()
+    document_count = s.query(IdentityDocument.id).filter_by(user_id=user.id).count()
+    reservation_count = s.query(Reservation.id).filter_by(customer_id=customer.id).count()
+    payment_count = (
+        s.query(Payment.id)
+        .join(Reservation, Reservation.id == Payment.reservation_id)
+        .filter(Reservation.customer_id == customer.id)
+        .count()
+    )
+    has_admin_credential = bool(s.query(AdminCredential.id).filter_by(user_id=user.id).first())
+    has_admin_recovery = bool(s.query(AdminRecoveryEmail.user_id).filter_by(user_id=user.id).first())
+    if user.role != "client" or has_admin_credential or has_admin_recovery:
+        status = "protected_admin"
+        reason = "Este registro está vinculado a una cuenta o método de recuperación administrativa y está protegido."
+    elif customer_email != expected_email or user_email != expected_email:
+        status = "email_mismatch"
+        reason = "El ID existe, pero los correos guardados no coinciden exactamente con el correo autorizado."
+    elif reservation_count:
+        status = "anonymize"
+        reason = "Tiene historial de reservas. Se retirarán documentos y acceso; se conservarán reservas, pagos y contratos."
+    else:
+        status = "delete"
+        reason = "No tiene reservas asociadas. Se puede eliminar la cuenta y sus documentos privados."
+    return {
+        "customerId": customer.id,
+        "userId": user.id,
+        "email": expected_email,
+        "role": user.role,
+        "status": status,
+        "reason": reason,
+        "documents": document_count,
+        "reservations": reservation_count,
+        "payments": payment_count,
+    }
+
+
+@app.get("/api/v1/admin/customers/cleanup-preview")
+def admin_customer_cleanup_preview(request: Request, s: DBSession = Depends(db)):
+    require_auth(request, s, "admin")
+    return [
+        _customer_cleanup_target_status(s, customer_id, expected_email)
+        for customer_id, expected_email in CUSTOMER_CLEANUP_TARGETS.items()
+    ]
+
+
+@app.post("/api/v1/admin/customers/cleanup")
+def admin_customer_cleanup(request: Request, s: DBSession = Depends(db)):
+    session, admin_user = require_auth(request, s, "admin")
+    require_csrf(request, session)
+    results = []
+    firebase_identity_actions = []
+    for customer_id, expected_email in CUSTOMER_CLEANUP_TARGETS.items():
+        item = _customer_cleanup_target_status(s, customer_id, expected_email)
+        status = item["status"]
+        if status not in {"delete", "anonymize"}:
+            results.append({**item, "result": "skipped"})
+            continue
+        row = (
+            s.query(Customer, User)
+            .join(User, User.id == Customer.user_id)
+            .filter(Customer.id == customer_id)
+            .with_for_update()
+            .first()
+        )
+        if not row:
+            results.append({**item, "result": "skipped"})
+            continue
+        customer, user = row
+        original_uid = user.firebase_uid
+        if original_uid and firebase_auth is None:
+            results.append({**item, "result": "skipped", "reason": "Firebase Admin no está disponible; no se modificó la identidad para evitar dejar una cuenta antigua activa."})
+            continue
+        try:
+            with s.begin_nested():
+                removed_documents = s.query(IdentityDocument).filter_by(user_id=user.id).delete(synchronize_session=False)
+                s.query(UserSession).filter_by(user_id=user.id).delete(synchronize_session=False)
+                s.query(UserIdentity).filter_by(user_id=user.id).delete(synchronize_session=False)
+                s.query(UserPushSubscription).filter_by(user_id=user.id).delete(synchronize_session=False)
+                s.query(UserNotification).filter_by(user_id=user.id).delete(synchronize_session=False)
+                if original_uid:
+                    s.query(RegistrationEmailCode).filter_by(firebase_uid=original_uid).delete(synchronize_session=False)
+
+                if status == "delete":
+                    audit(s, request, admin_user.id, "customer_account_deleted", "customers", customer.id, {
+                        "removedIdentityDocuments": int(removed_documents or 0),
+                        "reservations": 0,
+                        "payments": 0,
+                    })
+                    s.delete(user)
+                    result = "deleted"
+                else:
+                    # Preserve financial and contractual foreign keys; remove account access and PII.
+                    user.firebase_uid = f"deleted-{user.id}-{uuid.uuid4().hex[:16]}"
+                    user.name = "Cuenta eliminada"
+                    user.email = f"deleted+{user.id}@invalid.local"
+                    user.phone = ""
+                    user.phone_verified = False
+                    user.contact_verified = False
+                    user.contact_verification_method = ""
+                    user.active = False
+                    user.identity_status = "not_started"
+                    user.identity_provider = ""
+                    user.identity_inquiry_id = None
+                    customer.first_name = "Cuenta eliminada"
+                    customer.last_name = ""
+                    customer.email = ""
+                    customer.phone = ""
+                    customer.date_of_birth = None
+                    customer.status = "DELETED"
+                    consent = s.query(UserConsent).filter_by(user_id=user.id).first()
+                    if consent:
+                        consent.marketing_opt_in = False
+                        consent.ip = ""
+                        consent.user_agent = ""
+                    audit(s, request, admin_user.id, "customer_account_anonymized", "customers", customer.id, {
+                        "removedIdentityDocuments": int(removed_documents or 0),
+                        "reservationsRetained": int(item["reservations"]),
+                        "paymentsRetained": int(item["payments"]),
+                        "contractsRetained": True,
+                    })
+                    result = "anonymized"
+                s.flush()
+            if original_uid:
+                firebase_identity_actions.append((original_uid, "delete" if status == "delete" else "disable", len(results)))
+            results.append({
+                **item,
+                "result": result,
+                "documentsRemoved": int(item["documents"]),
+                "financialHistoryRetained": status == "anonymize",
+            })
+        except IntegrityError:
+            results.append({
+                **item,
+                "result": "skipped",
+                "reason": "La base de datos detectó otro registro relacionado. No se eliminó esta cuenta.",
+            })
+    s.commit()
+    for original_uid, action, result_index in firebase_identity_actions:
+        try:
+            if action == "delete":
+                firebase_auth.delete_user(original_uid)
+                results[result_index]["firebaseIdentity"] = "deleted"
+            else:
+                firebase_auth.update_user(original_uid, disabled=True)
+                results[result_index]["firebaseIdentity"] = "disabled"
+        except Exception as exc:
+            logger.warning("Firebase identity cleanup failed (%s)", type(exc).__name__)
+            results[result_index]["firebaseIdentity"] = "manual_review_required"
+            results[result_index]["reason"] = (results[result_index].get("reason", "") + " No se pudo revocar Firebase automáticamente; el administrador debe revisar esa identidad en Firebase Authentication.").strip()
+    return {"ok": True, "results": results}
 
 
 # ============================================================

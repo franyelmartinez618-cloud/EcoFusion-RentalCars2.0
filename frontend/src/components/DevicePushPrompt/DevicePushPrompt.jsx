@@ -39,10 +39,18 @@ export default function DevicePushPrompt({ language = "es", compact = false }) {
                 return;
             }
 
-            const registration = await navigator.serviceWorker.register("/push-sw.js");
-            let subscription = await registration.pushManager.getSubscription();
+            const registration = await navigator.serviceWorker.register("/push-sw.js", { scope: "/" });
+            await registration.update().catch(() => undefined);
+            const readyRegistration = await navigator.serviceWorker.ready;
+            const activeRegistration = readyRegistration.scope === registration.scope ? readyRegistration : registration;
+            if (!activeRegistration.active) {
+                throw new Error(es
+                    ? "El servicio de notificaciones aún se está activando. Recarga la página e inténtalo de nuevo."
+                    : "The notification service is still activating. Reload the page and try again.");
+            }
+            let subscription = await activeRegistration.pushManager.getSubscription();
             if (!subscription) {
-                subscription = await registration.pushManager.subscribe({
+                subscription = await activeRegistration.pushManager.subscribe({
                     userVisibleOnly: true,
                     applicationServerKey: decodeApplicationServerKey(config.publicKey),
                 });
@@ -85,7 +93,7 @@ export default function DevicePushPrompt({ language = "es", compact = false }) {
                 </button>
             </>}
             {state === "unconfigured" && <p>{es ? "Las notificaciones del sistema aún no están configuradas en el servidor. Los avisos seguirán guardándose dentro de tu cuenta." : "System notifications are not configured on the server yet. Alerts will still be saved in your account."}</p>}
-            {state === "denied" && <p>{es ? "Las notificaciones están bloqueadas en el navegador. Permítelas desde la configuración del sitio para recibir avisos." : "Notifications are blocked in this browser. Allow them in browser settings to receive alerts."}</p>}
+            {state === "denied" && <p>{es ? "En Chrome o Brave: pulsa el icono de controles a la izquierda de la dirección → Configuración del sitio → Notificaciones → Permitir. Después recarga la página. La web no puede cambiar un permiso denegado por el navegador." : "In Chrome or Brave: click the site controls icon left of the address → Site settings → Notifications → Allow. Then reload this page. A webpage cannot override a browser-denied permission."}</p>}
             {error && <p className="device-push-prompt__error" role="alert">{error}</p>}
             {state === "error" && <button type="button" onClick={() => activate(false)} disabled={busy}>{es ? "Reintentar" : "Retry"}</button>}
         </section>

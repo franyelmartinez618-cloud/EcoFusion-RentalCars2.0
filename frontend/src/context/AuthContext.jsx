@@ -4,6 +4,8 @@ import {
     createUserWithEmailAndPassword,
     deleteUser,
     onAuthStateChanged,
+    reload,
+    sendEmailVerification,
     sendPasswordResetEmail,
     signInWithEmailAndPassword,
     getRedirectResult,
@@ -864,25 +866,46 @@ export function AuthProvider({ children }) {
     const startEmailRegistrationVerification = useCallback(async () => {
         const current = auth?.currentUser || firebaseUser;
         if (!current) throw new Error("Inicia sesión de nuevo para verificar tu correo.");
+        if (current.emailVerified) return { mode: "firebase-link", alreadyVerified: true };
         const idToken = await current.getIdToken(true);
-        return req("/auth/registration/email-code", {
-            method: "POST",
-            body: JSON.stringify({ id_token: idToken }),
-        });
+        try {
+            const result = await req("/auth/registration/email-code", {
+                method: "POST",
+                body: JSON.stringify({ id_token: idToken }),
+            });
+            return { ...result, mode: "code" };
+        } catch (error) {
+            // Sender/Resend remains the preferred six-digit code channel.
+            // If it is not configured, Firebase sends its own verified action link.
+            if (!["EMAIL_PROVIDER_NOT_CONFIGURED", "EMAIL_DELIVERY_FAILED"].includes(error?.code)) throw error;
+            await sendEmailVerification(current, {
+                url: `${window.location.origin}/complete-account?emailVerified=1`,
+                handleCodeInApp: false,
+            });
+            return { mode: "firebase-link", alreadyVerified: false };
+        }
     }, [firebaseUser]);
 
-    const confirmEmailRegistrationVerification = useCallback(async (code) => {
+    const confirmEmailRegistrationVerification = useCallback(async (code, mode = "code") => {
         const current = auth?.currentUser || firebaseUser;
         if (!current) throw new Error("Inicia sesión de nuevo para verificar tu correo.");
-        const cleanCode = String(code || "").trim();
-        if (!/^[0-9]{6}$/.test(cleanCode)) {
-            throw new Error("Introduce el código de seis dígitos que enviamos a tu correo.");
+        if (mode === "firebase-link") {
+            await reload(current);
+            if (!current.emailVerified) {
+                throw new Error("Aún no vemos la verificación de Firebase. Abre el enlace del correo en este mismo navegador y vuelve a pulsar «Ya verifiqué mi correo».");
+            }
+            await current.getIdToken(true);
+        } else {
+            const cleanCode = String(code || "").trim();
+            if (!/^[0-9]{6}$/.test(cleanCode)) {
+                throw new Error("Introduce el código de seis dígitos que enviamos a tu correo.");
+            }
+            const idToken = await current.getIdToken(true);
+            await req("/auth/registration/email-code/verify", {
+                method: "POST",
+                body: JSON.stringify({ id_token: idToken, code: cleanCode }),
+            });
         }
-        const idToken = await current.getIdToken(true);
-        await req("/auth/registration/email-code/verify", {
-            method: "POST",
-            body: JSON.stringify({ id_token: idToken, code: cleanCode }),
-        });
 
         if (userRef.current?.registrationDraft) {
             const draft = {

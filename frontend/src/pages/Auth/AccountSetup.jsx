@@ -59,6 +59,7 @@ export default function AccountSetup() {
   const [verificationMethod, setVerificationMethod] = useState("phone");
   const [codeSent, setCodeSent] = useState(false);
   const [emailCodeAvailable, setEmailCodeAvailable] = useState(false);
+  const [emailVerificationMode, setEmailVerificationMode] = useState("code");
   const [privacy, setPrivacy] = useState(false);
   const [terms, setTerms] = useState(false);
   const [marketing, setMarketing] = useState(false);
@@ -71,10 +72,10 @@ export default function AccountSetup() {
   useEffect(() => {
     let active = true;
     apiClient.registrationOptions()
-      .then((options) => { if (active) setEmailCodeAvailable(Boolean(options?.emailCodeEnabled)); })
-      .catch(() => { if (active) setEmailCodeAvailable(false); });
+      .then((options) => { if (active) setEmailCodeAvailable(Boolean(options?.emailCodeEnabled) || Boolean(firebaseUser?.email)); })
+      .catch(() => { if (active) setEmailCodeAvailable(Boolean(firebaseUser?.email)); });
     return () => { active = false; };
-  }, []);
+  }, [firebaseUser?.email]);
   const saveProfile = async () => {
     setError("");
     if (name.trim().length < 2) {
@@ -123,10 +124,16 @@ export default function AccountSetup() {
     setError("");
     setMessage("");
     try {
-      await startEmailRegistrationVerification();
+      const result = await startEmailRegistrationVerification();
+      const mode = result?.mode === "firebase-link" ? "firebase-link" : "code";
+      setEmailVerificationMode(mode);
       setCodeSent(true);
       setVerificationCode("");
-      setMessage(language === "es" ? "Te enviamos un código de 6 dígitos. Revisa tu bandeja de entrada y la carpeta de spam." : "We sent a 6-digit code. Check your inbox and spam folder.");
+      setMessage(mode === "firebase-link"
+        ? (result?.alreadyVerified
+          ? (language === "es" ? "Firebase ya indica que tu correo está verificado. Confírmalo para continuar." : "Firebase already shows your email as verified. Confirm it to continue.")
+          : (language === "es" ? "Te enviamos un enlace seguro de verificación de Firebase. Ábrelo en este mismo navegador y luego regresa aquí." : "We sent a secure Firebase verification link. Open it in this same browser, then return here."))
+        : (language === "es" ? "Te enviamos un código de 6 dígitos. Revisa tu bandeja de entrada y la carpeta de spam." : "We sent a 6-digit code. Check your inbox and spam folder."));
     } catch (err) {
       setError(err.message || (language === "es" ? "No pudimos enviar el enlace de verificación." : "We could not send the email verification link."));
     } finally {
@@ -140,7 +147,7 @@ export default function AccountSetup() {
     setMessage("");
     try {
       if (verificationMethod === "email") {
-        await confirmEmailRegistrationVerification(verificationCode);
+        await confirmEmailRegistrationVerification(verificationCode, emailVerificationMode);
       } else {
         if (!/^[0-9]{6}$/.test(verificationCode.trim())) {
           setError(t.homeUi.phoneCodeInvalid);
@@ -357,8 +364,23 @@ export default function AccountSetup() {
                       <div className="registration-actions">
                         <button type="button" className="button-secondary" onClick={() => setStep(1)} disabled={busy}>{t.homeUi.backRegistration}</button>
                         <button type="button" onClick={startEmail} disabled={busy || !isDraftRegistration || !emailCodeAvailable || !(user?.email || firebaseUser?.email)}>
-                          {busy ? (language === "es" ? "Enviando código…" : "Sending code…") : (language === "es" ? "Enviar código de verificación" : "Send verification code")}
+                          {busy
+                            ? (language === "es" ? "Enviando…" : "Sending…")
+                            : (language === "es" ? "Enviar enlace o código de verificación" : "Send verification link or code")}
                         </button>
+                      </div>
+                    ) : emailVerificationMode === "firebase-link" ? (
+                      <div className="simple-form">
+                        <p className="registration-hint">
+                          {language === "es"
+                            ? "Abre el mensaje de Firebase, pulsa el enlace «Verificar correo» en este mismo navegador y vuelve a esta pantalla. No cierres tu sesión."
+                            : "Open the Firebase email, click its “Verify email” link in this same browser, then return to this screen. Keep your session open."}
+                        </p>
+                        <div className="registration-actions">
+                          <button type="button" className="button-secondary" onClick={() => { setCodeSent(false); setVerificationCode(""); setError(""); setMessage(""); }} disabled={busy}>{language === "es" ? "Cambiar método" : "Change method"}</button>
+                          <button type="button" className="button-secondary" onClick={startEmail} disabled={busy}>{language === "es" ? "Reenviar enlace" : "Resend link"}</button>
+                          <button type="button" onClick={verifyContact} disabled={busy}>{busy ? t.homeUi.verifyingPhone : (language === "es" ? "Ya verifiqué mi correo" : "I verified my email")}</button>
+                        </div>
                       </div>
                     ) : (
                       <form className="simple-form" onSubmit={(event) => { event.preventDefault(); verifyContact(); }}>
