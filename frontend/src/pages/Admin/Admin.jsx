@@ -21,7 +21,7 @@ const moduleDefs = [
 
 const collectionFields = {
     vehicles: ["id", "name", "slug", "category", "pricePerDay", "seats", "transmission", "fuel", "color", "year", "luggage", "description", "features", "gallery", "location", "status", "imageUrl", "offerEnabled", "offerTitle", "offerDiscountPercent"],
-    reservations: ["id", "customer", "vehicle", "pickupAt", "returnAt", "identityStatus", "status", "total", "currency"],
+    reservations: ["id", "customer", "vehicle", "pickupAt", "returnAt", "identityStatus", "agreementStatus", "status", "total", "currency"],
     customers: ["id", "name", "email", "phone", "status", "contactVerified", "phoneVerified", "ageVerified", "identityStatus", "createdAt"],
     payments: ["id", "reservation", "customer", "amount", "status", "method", "date", "squareStatus"],
     reviews: ["id", "name", "email", "vehicle", "rating", "status", "quote", "createdAt"],
@@ -42,6 +42,9 @@ function CRUDTable({ t, title, rows = [], type, onAdd, onEdit, onDelete, allowDe
     const customerFieldLabels = es
         ? { contactVerified: "Contacto verificado", phoneVerified: "Teléfono verificado", ageVerified: "Edad mínima cumplida" }
         : { contactVerified: "Contact verified", phoneVerified: "Phone verified", ageVerified: "Minimum age met" };
+    const agreementLabels = es
+        ? { SIGNED: "Contrato firmado", PENDING: "Pendiente de firma", NOT_STARTED: "Sin iniciar" }
+        : { SIGNED: "Agreement signed", PENDING: "Awaiting signature", NOT_STARTED: "Not started" };
     const yesNo = (value) => value ? (es ? "Sí" : "Yes") : (es ? "No" : "No");
     const filtered = rows.filter((row) => !query.trim() || Object.values(row).some((value) => String(value).toLowerCase().includes(query.toLowerCase())));
 
@@ -106,7 +109,7 @@ function CRUDTable({ t, title, rows = [], type, onAdd, onEdit, onDelete, allowDe
         <div className="admin-toolbar"><label className="admin-search">⌕<input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.admin.searchPlaceholder} /></label><span>{filtered.length} {t.common.records}</span></div>
         <div className="admin-table-wrap"><div className="admin-table-scroll"><table><thead><tr>{fields.map((field) => <th key={field}>{type === "customers" ? (customerFieldLabels[field] || labelize(field)) : labelize(field)}</th>)}{(allowEdit || allowDelete) && <th>{t.admin.actions}</th>}</tr></thead><tbody>
             {filtered.length === 0 && <tr><td colSpan={fields.length + (allowEdit || allowDelete ? 1 : 0)} className="admin-table-empty">{type === "customers" ? (es ? "Todavía no hay cuentas de clientes registradas." : "No customer accounts have been registered yet.") : (es ? "No se encontraron registros." : "No records found.")}</td></tr>}
-            {filtered.map((row) => <tr key={row.id}>{fields.map((field) => <td key={field}>{field === "rating" ? `${row[field]}/5` : field === "identityStatus" ? (identityStatusLabels[String(row[field] || "not_started")] || identityStatusLabels.not_started) : type === "customers" && ["contactVerified","phoneVerified","ageVerified"].includes(field) ? yesNo(row[field]) : type === "customers" && field === "status" ? ({ACTIVE: es ? "Activa" : "Active", PENDING_REGISTRATION: es ? "Registro pendiente" : "Registration pending", INACTIVE: es ? "Inactiva" : "Inactive", DELETED: es ? "Eliminada" : "Deleted"}[String(row[field] || "").toUpperCase()] || String(row[field] || "—")) : type === "customers" && field === "role" ? (row[field] === "admin" ? (es ? "Administración" : "Administrator") : (es ? "Cliente" : "Customer")) : ["price","total","amount"].includes(field) ? `${row[field]}` : String(row[field] ?? "—")}</td>)}{(allowEdit || allowDelete) && <td><div className="admin-row-actions">{allowEdit && <button type="button" onClick={() => onEdit(row)}>{t.common.edit}</button>}{allowDelete && <button type="button" onClick={() => onDelete(row.id)}>{t.common.delete}</button>}</div></td>}</tr>)}
+            {filtered.map((row) => <tr key={row.id}>{fields.map((field) => <td key={field}>{field === "rating" ? `${row[field]}/5` : field === "identityStatus" ? (identityStatusLabels[String(row[field] || "not_started")] || identityStatusLabels.not_started) : field === "agreementStatus" ? (agreementLabels[String(row[field] || "NOT_STARTED").toUpperCase()] || String(row[field] || "—")) : type === "customers && ["contactVerified","phoneVerified","ageVerified"].includes(field) ? yesNo(row[field]) : type === "customers" && field === "status" ? ({ACTIVE: es ? "Activa" : "Active", PENDING_REGISTRATION: es ? "Registro pendiente" : "Registration pending", INACTIVE: es ? "Inactiva" : "Inactive", DELETED: es ? "Eliminada" : "Deleted"}[String(row[field] || "").toUpperCase()] || String(row[field] || "—")) : type === "customers" && field === "role" ? (row[field] === "admin" ? (es ? "Administración" : "Administrator") : (es ? "Cliente" : "Customer")) : ["price","total","amount"].includes(field) ? `${row[field]}` : String(row[field] ?? "—")}</td>)}{(allowEdit || allowDelete) && <td><div className="admin-row-actions">{allowEdit && <button type="button" onClick={() => onEdit(row)}>{t.common.edit}</button>}{allowDelete && <button type="button" onClick={() => onDelete(row.id)}>{t.common.delete}</button>}</div></td>}</tr>)}
         </tbody></table></div></div>
     </section>;
 }
