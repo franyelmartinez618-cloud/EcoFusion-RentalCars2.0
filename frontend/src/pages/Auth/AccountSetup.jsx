@@ -379,7 +379,7 @@ export default function AccountSetup() {
                         <div className="registration-actions">
                           <button type="button" className="button-secondary" onClick={() => { setCodeSent(false); setVerificationCode(""); setError(""); setMessage(""); }} disabled={busy}>{language === "es" ? "Cambiar método" : "Change method"}</button>
                           <button type="button" className="button-secondary" onClick={startEmail} disabled={busy}>{language === "es" ? "Reenviar enlace" : "Resend link"}</button>
-                          <button type="button" onClick={verifyContact} disabled={busy}>{busy ? t.homeUi.verifyingPhone : (language === "es" ? "Ya verifiqué mi correo" : "I verified my email")}</button>
+                          <button type="button" onClick={verifyContact} disabled={busy}>{busy ? t.homeUi.verifyingPhone : (language === "es" ? "Ya confirmé mi correo" : "I have confirmed my email")}</button>
                         </div>
                       </div>
                     ) : (
