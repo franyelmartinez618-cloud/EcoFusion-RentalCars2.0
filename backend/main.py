@@ -4967,6 +4967,7 @@ def build_rental_privacy_notice_payload(s: DBSession, reservation: Reservation, 
     return {
         "version": version, "title": "Privacy Notice Receipt" if en else "Constancia de recepción del aviso de privacidad",
         "locale": "en" if en else "es", "company": company,
+        "legalIdentityComplete": bool(company["legalEntityName"] and company["businessAddress"] and company["businessPhone"]),
         "renter": {"name": renter_name, "email": customer.email or user.email},
         "reservationId": reservation.public_id, "intro": intro, "sections": sections,
         "acknowledgement": acknowledgement, "contact": contact,
@@ -5154,6 +5155,8 @@ def sign_rental_privacy_notice(reservation_id: str, payload: RentalPrivacyNotice
     ).with_for_update().first()
     if not row or row.status == "SIGNED" or not row.version.startswith(f"{RENTAL_PRIVACY_NOTICE_VERSION}-"):
         raise HTTPException(409, "Abre y revisa la constancia de privacidad vigente antes de firmarla.")
+    if not (row.notice_json or {}).get("legalIdentityComplete"):
+        raise HTTPException(409, "El administrador debe completar la razón social, el domicilio comercial y el teléfono del responsable antes de firmar la constancia de privacidad.")
     if not payload.signature_intent:
         raise HTTPException(400, "Debes confirmar que recibiste y revisaste el aviso.")
     if not payload.signature_paths or any(len(path) > 4096 or not re.fullmatch(r"[MmLlHhVvCcSsQqTtAaZz0-9,.\s+-]+", path) for path in payload.signature_paths):
