@@ -276,6 +276,7 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
         setError("");
         try {
             await apiClient.signRentalPrivacyNotice(reservation.id, {
+                version: privacyData.version,
                 notice_hash: privacyData.noticeHash,
                 signer_name: signerName,
                 signature_intent: true,
