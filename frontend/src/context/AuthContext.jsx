@@ -877,7 +877,7 @@ export function AuthProvider({ children }) {
         } catch (error) {
             // Sender/Resend remains the preferred six-digit code channel.
             // If it is not configured, Firebase sends its own verified action link.
-            if (error?.code !== "EMAIL_PROVIDER_NOT_CONFIGURED") throw error;
+            if (!["EMAIL_PROVIDER_NOT_CONFIGURED", "EMAIL_DELIVERY_FAILED"].includes(error?.code)) throw error;
             await sendEmailVerification(current, {
                 url: `${window.location.origin}/complete-account?emailVerified=1`,
                 handleCodeInApp: false,
