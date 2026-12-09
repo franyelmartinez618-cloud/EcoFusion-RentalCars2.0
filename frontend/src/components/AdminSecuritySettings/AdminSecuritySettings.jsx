@@ -149,7 +149,7 @@ export default function AdminSecuritySettings({ language = "es", flash }) {
                                 </button>
                             </div>
                         </form>
-                    )}
+                    ))}
                     {error && <p className="admin-security-error" role="alert">{error}</p>}
                 </div>
             </section>
