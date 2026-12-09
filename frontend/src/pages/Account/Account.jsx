@@ -301,7 +301,7 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
                         <span>{es ? "Total de esta reserva" : "Reservation total"}</span>
                         <strong>{money(agreementData.agreement?.charges?.total, agreementData.agreement?.charges?.currency || "USD")}</strong>
                     </div>
-                    <div className="rental-agreement__sections">
+                    <div className="rental-agreement__sections" ref={sectionsRef} onScroll={markAgreementRead}>
                         {(agreementData.agreement?.sections || []).map((section, index) => (
                             <section key={section.title || index}>
                                 <h4>{section.title}</h4>
