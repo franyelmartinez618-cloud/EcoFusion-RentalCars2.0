@@ -7185,9 +7185,9 @@ def admin_customer_cleanup(request: Request, s: DBSession = Depends(db)):
                         "contractsRetained": True,
                     })
                     result = "anonymized"
-                if original_uid:
-                    firebase_identity_actions.append((original_uid, "delete" if status == "delete" else "disable", len(results)))
                 s.flush()
+            if original_uid:
+                firebase_identity_actions.append((original_uid, "delete" if status == "delete" else "disable", len(results)))
             results.append({
                 **item,
                 "result": result,
