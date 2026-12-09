@@ -131,8 +131,8 @@ export default function AccountSetup() {
       setVerificationCode("");
       setMessage(mode === "firebase-link"
         ? (result?.alreadyVerified
-          ? (language === "es" ? "Firebase ya indica que tu correo está verificado. Confírmalo para continuar." : "Firebase already shows your email as verified. Confirm it to continue.")
-          : (language === "es" ? "Te enviamos un enlace seguro de verificación de Firebase. Ábrelo en este mismo navegador y luego regresa aquí." : "We sent a secure Firebase verification link. Open it in this same browser, then return here."))
+          ? (language === "es" ? "Tu correo ya está verificado. Pulsa confirmar para continuar." : "Your email is already verified. Confirm to continue.")
+          : (language === "es" ? "Te enviamos un mensaje de verificación. Abre el enlace del correo y vuelve a esta pantalla sin cerrar tu sesión." : "We sent a verification message. Open the email link and return to this screen without signing out."))
         : (language === "es" ? "Te enviamos un código de 6 dígitos. Revisa tu bandeja de entrada y la carpeta de spam." : "We sent a 6-digit code. Check your inbox and spam folder."));
     } catch (err) {
       setError(err.message || (language === "es" ? "No pudimos enviar el enlace de verificación." : "We could not send the email verification link."));
@@ -373,8 +373,8 @@ export default function AccountSetup() {
                       <div className="simple-form">
                         <p className="registration-hint">
                           {language === "es"
-                            ? "Abre el mensaje de Firebase, pulsa el enlace «Verificar correo» en este mismo navegador y vuelve a esta pantalla. No cierres tu sesión."
-                            : "Open the Firebase email, click its “Verify email” link in this same browser, then return to this screen. Keep your session open."}
+                            ? "Abre el mensaje que recibiste, pulsa el enlace «Verificar correo» en este mismo navegador y vuelve a esta pantalla. No cierres tu sesión."
+                            : "Open the message you received, click its “Verify email” link in this same browser, then return to this screen. Keep your session open."}
                         </p>
                         <div className="registration-actions">
                           <button type="button" className="button-secondary" onClick={() => { setCodeSent(false); setVerificationCode(""); setError(""); setMessage(""); }} disabled={busy}>{language === "es" ? "Cambiar método" : "Change method"}</button>
