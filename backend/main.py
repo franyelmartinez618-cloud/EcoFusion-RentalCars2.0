@@ -5024,8 +5024,12 @@ def build_rental_agreement_payload(s: DBSession, reservation: Reservation, custo
     # Vehicle Code § 24010(c) requires the rental provider's name and
     # California business address in the rental agreement; a phone is useful
     # contact information but is not listed as a statutory prerequisite.
-    legal_setup_complete = bool(legal_entity_name and business_address)
     additional_policy = str(company_settings.get("defaultRentalPolicy") or "").strip()
+    # Do not permit signature over a blank policy. The business must state the
+    # actual mileage, fuel, deposit, return, damage/cleaning, toll, cancellation
+    # and mandatory-fee terms (or expressly say "not applicable" where true).
+    rental_terms_complete = len(additional_policy) >= 80
+    legal_setup_complete = bool(legal_entity_name and business_address and rental_terms_complete)
     pickup_location = s.get(Location, reservation.pickup_location_id) if reservation.pickup_location_id else None
     return_location = s.get(Location, reservation.return_location_id) if reservation.return_location_id else None
     days = max(1, (reservation.return_at.date() - reservation.pickup_at.date()).days)
@@ -5042,6 +5046,7 @@ def build_rental_agreement_payload(s: DBSession, reservation: Reservation, custo
             "businessLicenseNumber": business_license_number,
         },
         "legalSetupComplete": legal_setup_complete,
+        "rentalTermsComplete": rental_terms_complete,
         "reservation": {
             "id": reservation.public_id,
             "status": reservation.status,
@@ -5332,7 +5337,7 @@ def sign_rental_agreement(reservation_id: str, payload: RentalAgreementSignPaylo
     if row.status == "SIGNED":
         raise HTTPException(409, "Este contrato ya está firmado.")
     if not (row.agreement_json or {}).get("legalSetupComplete"):
-        raise HTTPException(409, "El administrador debe completar la razón social, el domicilio y el teléfono comercial antes de habilitar la firma.")
+        raise HTTPException(409, "El administrador debe completar el nombre legal del arrendador, el domicilio comercial en California y las condiciones reales del alquiler antes de habilitar la firma. El teléfono y correo son contactos recomendados, no requisitos legales de esta validación.")
     if not payload.signature_intent:
         raise HTTPException(400, "Debes confirmar expresamente que deseas firmar electrónicamente.")
     if not payload.signature_paths or any(
