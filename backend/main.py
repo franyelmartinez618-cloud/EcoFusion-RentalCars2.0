@@ -5318,7 +5318,7 @@ def sign_rental_agreement(reservation_id: str, payload: RentalAgreementSignPaylo
     clock = now()
     row.status = "SIGNED"
     row.signer_name = payload.signer_name.strip()[:160]
-    row.signature_method = "typed_name_and_explicit_intent"
+    row.signature_method = "drawn_signature_and_explicit_intent"
     row.signature_intent = True
     row.signature_paths = payload.signature_paths
     row.signature_hash = hashlib.sha256(_agreement_canonical_json(payload.signature_paths).encode("utf-8")).hexdigest()
