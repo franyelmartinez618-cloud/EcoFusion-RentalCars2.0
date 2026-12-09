@@ -53,6 +53,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.mysql import BIGINT, MEDIUMBLOB
 from cryptography.fernet import Fernet, InvalidToken
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
@@ -6980,6 +6981,7 @@ def admin_customers(
             User,
             User.id == Customer.user_id,
         )
+        .filter(User.role == "client")
         .order_by(
             Customer.id.desc()
         )
@@ -7005,6 +7007,161 @@ def admin_customers(
         }
         for c, u in rows
     ]
+
+
+# Cleanup scope is restricted to the three Customer IDs and exact emails the owner named.
+CUSTOMER_CLEANUP_TARGETS = {
+    71409: "05franyelmar@gmail.com",
+    30001: "franyelmartinez44@gmail.com",
+    1: "franyelmartinez618@gmail.com",
+}
+
+
+def _customer_cleanup_target_status(s: DBSession, customer_id: int, expected_email: str) -> dict:
+    row = (
+        s.query(Customer, User)
+        .join(User, User.id == Customer.user_id)
+        .filter(Customer.id == customer_id)
+        .first()
+    )
+    if not row:
+        return {
+            "customerId": customer_id, "expectedEmail": expected_email,
+            "status": "not_found", "reason": "No existe una cuenta de cliente con ese ID.",
+            "documents": 0, "reservations": 0, "payments": 0,
+        }
+    customer, user = row
+    customer_email = (customer.email or "").strip().lower()
+    user_email = (user.email or "").strip().lower()
+    document_count = s.query(IdentityDocument.id).filter_by(user_id=user.id).count()
+    reservation_count = s.query(Reservation.id).filter_by(customer_id=customer.id).count()
+    payment_count = (
+        s.query(Payment.id)
+        .join(Reservation, Reservation.id == Payment.reservation_id)
+        .filter(Reservation.customer_id == customer.id)
+        .count()
+    )
+    if user.role != "client" or s.query(AdminCredential.id).filter_by(user_id=user.id).first():
+        status = "protected_admin"
+        reason = "Este registro está vinculado a una cuenta administrativa y está protegido."
+    elif customer_email != expected_email or user_email != expected_email:
+        status = "email_mismatch"
+        reason = "El ID existe, pero los correos guardados no coinciden exactamente con el correo autorizado."
+    elif reservation_count:
+        status = "anonymize"
+        reason = "Tiene historial de reservas. Se retirarán documentos y acceso; se conservarán reservas, pagos y contratos."
+    else:
+        status = "delete"
+        reason = "No tiene reservas asociadas. Se puede eliminar la cuenta y sus documentos privados."
+    return {
+        "customerId": customer.id,
+        "userId": user.id,
+        "email": expected_email,
+        "role": user.role,
+        "status": status,
+        "reason": reason,
+        "documents": document_count,
+        "reservations": reservation_count,
+        "payments": payment_count,
+    }
+
+
+@app.get("/api/v1/admin/customers/cleanup-preview")
+def admin_customer_cleanup_preview(request: Request, s: DBSession = Depends(db)):
+    require_auth(request, s, "admin")
+    return [
+        _customer_cleanup_target_status(s, customer_id, expected_email)
+        for customer_id, expected_email in CUSTOMER_CLEANUP_TARGETS.items()
+    ]
+
+
+@app.post("/api/v1/admin/customers/cleanup")
+def admin_customer_cleanup(request: Request, s: DBSession = Depends(db)):
+    session, admin_user = require_auth(request, s, "admin")
+    require_csrf(request, session)
+    results = []
+    for customer_id, expected_email in CUSTOMER_CLEANUP_TARGETS.items():
+        item = _customer_cleanup_target_status(s, customer_id, expected_email)
+        status = item["status"]
+        if status not in {"delete", "anonymize"}:
+            results.append({**item, "result": "skipped"})
+            continue
+        row = (
+            s.query(Customer, User)
+            .join(User, User.id == Customer.user_id)
+            .filter(Customer.id == customer_id)
+            .with_for_update()
+            .first()
+        )
+        if not row:
+            results.append({**item, "result": "skipped"})
+            continue
+        customer, user = row
+        original_uid = user.firebase_uid
+        try:
+            with s.begin_nested():
+                removed_documents = s.query(IdentityDocument).filter_by(user_id=user.id).delete(synchronize_session=False)
+                s.query(UserSession).filter_by(user_id=user.id).delete(synchronize_session=False)
+                s.query(UserIdentity).filter_by(user_id=user.id).delete(synchronize_session=False)
+                s.query(UserPushSubscription).filter_by(user_id=user.id).delete(synchronize_session=False)
+                s.query(UserNotification).filter_by(user_id=user.id).delete(synchronize_session=False)
+                if original_uid:
+                    s.query(RegistrationEmailCode).filter_by(firebase_uid=original_uid).delete(synchronize_session=False)
+
+                if status == "delete":
+                    audit(s, request, admin_user.id, "customer_account_deleted", "customers", customer.id, {
+                        "removedIdentityDocuments": int(removed_documents or 0),
+                        "reservations": 0,
+                        "payments": 0,
+                    })
+                    s.delete(user)
+                    result = "deleted"
+                else:
+                    # Preserve financial and contractual foreign keys; remove account access and PII.
+                    user.firebase_uid = f"deleted-{user.id}-{uuid.uuid4().hex[:16]}"
+                    user.name = "Cuenta eliminada"
+                    user.email = ""
+                    user.phone = ""
+                    user.phone_verified = False
+                    user.contact_verified = False
+                    user.contact_verification_method = ""
+                    user.active = False
+                    user.identity_status = "not_started"
+                    user.identity_provider = ""
+                    user.identity_inquiry_id = None
+                    customer.first_name = "Cuenta eliminada"
+                    customer.last_name = ""
+                    customer.email = ""
+                    customer.phone = ""
+                    customer.date_of_birth = None
+                    customer.status = "DELETED"
+                    consent = s.query(UserConsent).filter_by(user_id=user.id).first()
+                    if consent:
+                        consent.marketing_opt_in = False
+                        consent.ip = ""
+                        consent.user_agent = ""
+                    audit(s, request, admin_user.id, "customer_account_anonymized", "customers", customer.id, {
+                        "removedIdentityDocuments": int(removed_documents or 0),
+                        "reservationsRetained": int(item["reservations"]),
+                        "paymentsRetained": int(item["payments"]),
+                        "contractsRetained": True,
+                    })
+                    result = "anonymized"
+                s.flush()
+            results.append({
+                **item,
+                "result": result,
+                "documentsRemoved": int(item["documents"]),
+                "financialHistoryRetained": status == "anonymize",
+            })
+        except IntegrityError:
+            results.append({
+                **item,
+                "result": "skipped",
+                "reason": "La base de datos detectó otro registro relacionado. No se eliminó esta cuenta.",
+            })
+    s.commit()
+    return {"ok": True, "results": results}
 
 
 # ============================================================
