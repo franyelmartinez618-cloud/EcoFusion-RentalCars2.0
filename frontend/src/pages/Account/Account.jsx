@@ -437,7 +437,7 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
                         <p className="rental-agreement__footnote">{es ? "Esta firma registra únicamente la recepción del aviso; no autoriza publicidad, no elimina derechos legales y no sustituye otros consentimientos exigidos por ley." : "This signature records receipt only; it does not authorize marketing, remove legal rights or replace any consent required by law."}</p>
                     </form>
                     ) : (
-                        <p className="identity-setup-message identity-setup-message--warning">{es ? "Puedes leer el aviso, pero la constancia no se podrá firmar hasta que el administrador complete la razón social, el domicilio comercial de California y el teléfono del responsable." : "You can read the notice, but its receipt cannot be signed until the administrator completes the operator's legal name, California business address and business phone."}</p>
+                        <p className="identity-setup-message identity-setup-message--warning">{es ? "Puedes leer el aviso, pero la constancia no se podrá firmar hasta que el administrador complete el nombre legal del arrendador y su domicilio comercial en California." : "You can read the notice, but its receipt cannot be signed until the administrator completes the rental operator's legal name and California business address."}</p>
                     )}
                 </div>
             )}
@@ -523,7 +523,7 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
                             <p className="rental-agreement__footnote">{es ? "Se guardan la versión del contrato, el hash del texto, la constancia de privacidad, ambas firmas, la cuenta autenticada y la fecha y hora de aceptación." : "The agreement version, document hash, privacy acknowledgement, both signatures, authenticated account and acceptance timestamp are recorded."}</p>
                         </form>
                     ) : (
-                        <p className="identity-setup-message identity-setup-message--warning">{es ? "La firma del contrato permanece bloqueada hasta completar la razón social, el domicilio comercial de California y el teléfono en Panel administrativo → Contenido del sitio → Contrato." : "The lease signature remains locked until the California legal entity name, business address and business phone are completed in Admin → Website content → Rental agreement."}</p>
+                        <p className="identity-setup-message identity-setup-message--warning">{es ? "La firma del contrato permanece bloqueada hasta completar el nombre legal del arrendador y el domicilio de su negocio en California en Panel administrativo → Contenido del sitio → Contrato. El teléfono y correo son datos de contacto recomendados, no un requisito de esta validación legal." : "The lease signature remains locked until the rental operator's legal name and California business address are completed in Admin → Website content → Rental agreement. Phone and email are recommended contact details, not prerequisites for this legal check."}</p>
                     )}
                 </div>
             )}
