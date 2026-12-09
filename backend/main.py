@@ -4228,6 +4228,7 @@ def admin_security(
 
     return {
         "recoveryEmail": recovery_binding.email if recovery_binding else "",
+        "emailDeliveryConfigured": bool(SENDER_API_TOKEN and SENDER_FROM_EMAIL),
         "sessionTtlSeconds": ADMIN_SESSION_TTL,
         "csrf": True,
         "parameterizedSql": True,
@@ -4796,6 +4797,7 @@ def my_reservations(
             "status": r.status,
             "total": float(r.total),
             "currency": r.currency,
+            "identityStatus": u.identity_status,
             "agreementStatus": agreements[r.id].status if r.id in agreements else "NOT_STARTED",
             "agreementSignedAt": agreements[r.id].signed_at.isoformat() if r.id in agreements and agreements[r.id].signed_at else None,
         }
