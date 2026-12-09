@@ -233,6 +233,7 @@ function getInitialData() {
 export function AppDataProvider({ children, adminMode = false }) {
     const [data, setData] = useState(getInitialData);
     const [serverData, setServerData] = useState({ vehicles: [], locations: [], reservations: [], payments: [], customers: [], invoices: [], reviews: [] });
+    const [serverVehiclesLoaded, setServerVehiclesLoaded] = useState(false);
     const { user: authUser, loading: authLoading } = useAuth();
 
     const refreshServerData = async () => {
@@ -246,6 +247,9 @@ export function AppDataProvider({ children, adminMode = false }) {
             ? await Promise.allSettled([apiClient.myReservations(), apiClient.myPayments()])
             : [];
 
+        if (publicResults[0].status === "fulfilled" && Array.isArray(publicResults[0].value)) {
+            setServerVehiclesLoaded(true);
+        }
         setServerData({
             vehicles: publicResults[0].status === "fulfilled" && Array.isArray(publicResults[0].value)
                 ? publicResults[0].value.map(normalizeRemoteVehicle)
@@ -307,7 +311,7 @@ export function AppDataProvider({ children, adminMode = false }) {
 
     const value = useMemo(() => ({
         data,
-        vehicles: adminMode ? data.vehicles : (serverData.vehicles.length ? serverData.vehicles : (data.vehicles.length ? data.vehicles : seedVehicles.map(normalizeVehicle))),
+        vehicles: adminMode ? data.vehicles : (serverVehiclesLoaded ? serverData.vehicles : (data.vehicles.length ? data.vehicles : seedVehicles.map(normalizeVehicle))),
         reviews: adminMode ? data.reviews : serverData.reviews,
         content: data.content,
         locations: adminMode ? data.locations : (serverData.locations.length ? serverData.locations : data.locations),
@@ -336,7 +340,7 @@ export function AppDataProvider({ children, adminMode = false }) {
         resetData: () => setData(getInitialData()),
         invoices: serverData.invoices,
         refreshServerData,
-    }), [data, serverData]);
+    }), [data, serverData, serverVehiclesLoaded]);
 
     return <AppDataContext.Provider value={value}>{children}</AppDataContext.Provider>;
 }
