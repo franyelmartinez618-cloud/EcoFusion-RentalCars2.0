@@ -183,6 +183,40 @@ def render_signed_rental_packet_pdf(
         ),
     ])
 
+    story.extend([
+        PageBreak(),
+        Paragraph("ANEXO DE ENTREGA DEL VEHÍCULO · EQUIPO OBLIGATORIO", styles["FrankeyTitle"]),
+        Paragraph("COMPLETAR EN LA ENTREGA FÍSICA, ANTES DE ENTREGAR LAS LLAVES", styles["FrankeySub"]),
+        Paragraph(
+            "California Vehicle Code § 24010 exige que el vehículo sea mecánicamente seguro y que el equipo necesario para circular se proporcione u ofrezca. Este anexo debe completarse en el momento de la entrega, junto con el arrendatario. La firma electrónica anterior del contrato no sustituye este registro de entrega.",
+            styles["FrankeyBody"],
+        ),
+        Paragraph("Reserva: " + _safe_paragraph(reservation.get("id") or "—") + " · Vehículo: " + _safe_paragraph(reservation.get("vehicle") or "—"), styles["FrankeyBody"]),
+        Paragraph("Fecha y hora real de entrega: ___________________________________________________________", styles["FrankeyBody"]),
+        Paragraph("Lugar de entrega: ______________________________________________________________________", styles["FrankeyBody"]),
+        Paragraph("Empleado que entrega el vehículo: _______________________________________________________", styles["FrankeyBody"]),
+        Paragraph("1. Equipo obligatorio proporcionado u ofrecido al arrendatario (describir cada elemento):", styles["FrankeyH2"]),
+        Paragraph("____________________________________________________________________________________", styles["FrankeyBody"]),
+        Paragraph("____________________________________________________________________________________", styles["FrankeyBody"]),
+        Paragraph("____________________________________________________________________________________", styles["FrankeyBody"]),
+        Paragraph("2. Equipo obligatorio que el arrendatario rechazó (identificar cada elemento; escribir NINGUNO si no hubo rechazo):", styles["FrankeyH2"]),
+        Paragraph("____________________________________________________________________________________", styles["FrankeyBody"]),
+        Paragraph("____________________________________________________________________________________", styles["FrankeyBody"]),
+        Paragraph("____________________________________________________________________________________", styles["FrankeyBody"]),
+        Paragraph(
+            "El empleado confirma que ofreció o proporcionó el equipo descrito y el arrendatario confirma que revisó esta declaración. No se debe marcar o firmar este anexo por anticipado ni completar hechos que no ocurrieron.",
+            styles["FrankeySmall"],
+        ),
+        Spacer(1, 14),
+        Paragraph("Firma del arrendatario en la entrega: __________________________________  Fecha/hora: __________________", styles["FrankeyBody"]),
+        Paragraph("Firma del empleado: _________________________________________________  Fecha/hora: __________________", styles["FrankeyBody"]),
+        Spacer(1, 10),
+        Paragraph(
+            "Este anexo debe completarse, entregarse al arrendatario y conservarse junto con el contrato. Si no hubo equipo obligatorio rechazado, escriba expresamente NINGUNO. No deje el apartado ambiguo o en blanco.",
+            styles["FrankeySmall"],
+        ),
+    ])
+
     def footer(canvas, document):
         canvas.saveState()
         canvas.setStrokeColor(colors.HexColor("#DDE5DF"))
