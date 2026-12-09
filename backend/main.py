@@ -5174,7 +5174,7 @@ def sign_rental_privacy_notice(reservation_id: str, payload: RentalPrivacyNotice
     return {"ok": True, "status": row.status, "version": row.version, "noticeHash": row.notice_hash, "signedAt": row.signed_at.isoformat(), "signerName": row.signer_name}
 
 
-def send_signed_rental_agreement_email(s: DBSession, reservation: Reservation, customer: Customer, user: User, agreement: RentalAgreement) -> dict:
+def send_signed_rental_agreement_email(s: DBSession, reservation: Reservation, customer: Customer, user: User, agreement: RentalAgreement, *, force: bool = False) -> dict:
     privacy_ack = s.query(RentalPrivacyAcknowledgement).filter(
         RentalPrivacyAcknowledgement.reservation_id == reservation.id,
         RentalPrivacyAcknowledgement.user_id == user.id,
@@ -5183,7 +5183,7 @@ def send_signed_rental_agreement_email(s: DBSession, reservation: Reservation, c
     if not privacy_ack or agreement.status != "SIGNED":
         return {"sent": False, "status": "NOT_READY"}
     delivery = s.query(RentalAgreementDelivery).filter_by(agreement_id=agreement.id).with_for_update().first()
-    if delivery and delivery.status == "SENT" and delivery.sent_at:
+    if delivery and delivery.status == "SENT" and delivery.sent_at and not force:
         return {"sent": True, "status": "SENT", "recipient": delivery.recipient}
     if delivery is None:
         delivery = RentalAgreementDelivery(agreement_id=agreement.id, user_id=user.id)
@@ -5368,7 +5368,7 @@ def resend_signed_rental_agreement_email(reservation_id: str, request: Request, 
     agreement = s.query(RentalAgreement).filter_by(reservation_id=reservation.id, user_id=user.id, status="SIGNED").first()
     if not agreement:
         raise HTTPException(409, "Primero debe estar firmado el contrato de alquiler.")
-    delivery = send_signed_rental_agreement_email(s, reservation, customer, user, agreement)
+    delivery = send_signed_rental_agreement_email(s, reservation, customer, user, agreement, force=True)
     return {"ok": True, "emailDelivery": delivery}
 
 
