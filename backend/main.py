@@ -2182,6 +2182,36 @@ def send_transactional_email(to_email: str, subject: str, html: str, text_body: 
             )
         result.raise_for_status()
         return True
+    except httpx.HTTPStatusError as exc:
+        response = exc.response
+        provider_code = ""
+        provider_message = ""
+        try:
+            response_data = response.json()
+            if isinstance(response_data, dict):
+                provider_code = str(response_data.get("code") or "")[:80]
+                provider_message = str(response_data.get("message") or "")[:240]
+        except Exception:
+            response_data = {}
+        provider_message = re.sub(r"[\r\n\t]+", " ", provider_message).strip()
+        logger.warning(
+            "Transactional email via %s was rejected (HTTP %s, provider_code=%s, provider_message=%s)",
+            provider, response.status_code, provider_code or "none", provider_message or "none",
+        )
+        if required:
+            if response.status_code == 401:
+                message = "Brevo no aceptó la API key (HTTP 401). Revisa que la clave copiada sea la API key v3 activa y que tenga permiso para correos transaccionales."
+            elif response.status_code == 403:
+                message = "Brevo bloqueó el envío (HTTP 403). Revisa el permiso de correos transaccionales y el estado de la cuenta."
+            elif response.status_code == 400:
+                message = "Brevo rechazó los datos del mensaje (HTTP 400). Revisa el remitente activo y la dirección de destino."
+            else:
+                message = f"Brevo rechazó el mensaje (HTTP {response.status_code}). Revisa el remitente y la configuración de correo."
+            raise HTTPException(
+                502,
+                {"code": "EMAIL_DELIVERY_REJECTED", "message": message, "providerCode": provider_code},
+            ) from exc
+        return False
     except Exception as exc:
         logger.warning("Transactional email delivery via %s failed (%s)", provider, type(exc).__name__)
         if required:
@@ -2189,7 +2219,7 @@ def send_transactional_email(to_email: str, subject: str, html: str, text_body: 
                 502,
                 {
                     "code": "EMAIL_DELIVERY_FAILED",
-                    "message": "El proveedor de correo rechazó el mensaje. Comprueba la API key, el remitente verificado y los registros del proveedor.",
+                    "message": "No se pudo conectar con el proveedor de correo. Revisa la conexión del servicio e inténtalo de nuevo.",
                 },
             ) from exc
         return False
@@ -5943,11 +5973,13 @@ def account_payment_options(
 ):
     require_auth(request, s, "client")
     square_ready = bool(SQUARE_TOKEN and SQUARE_LOCATION_ID and SQUARE_WEBHOOK_KEY and SQUARE_WEBHOOK_URL)
+    demo_ready = PAYMENT_MODE == "demo"
     return {
-        "mode": "square",
-        "provider": "square",
+        "mode": PAYMENT_MODE,
+        "provider": "demo" if demo_ready else "square",
         "squareConfigured": square_ready,
-        "onlinePaymentAvailable": PAYMENT_MODE == "square" and square_ready,
+        "onlinePaymentAvailable": demo_ready or (PAYMENT_MODE == "square" and square_ready),
+        "realChargesEnabled": PAYMENT_MODE == "square" and square_ready,
     }
 
 
