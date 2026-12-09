@@ -22,7 +22,8 @@ function Contact() {
         call: "Llamar",
         whatsapp: "WhatsApp",
         form: "Envíanos una consulta",
-        privacy: "No compartas contraseñas, códigos de acceso ni datos completos de tarjetas por teléfono o WhatsApp.",
+        privacy: "Para ejercer derechos de privacidad o solicitar acceso, corrección o eliminación de datos, escribe SOLICITUD DE PRIVACIDAD en el mensaje e indica el correo de tu cuenta. No adjuntes licencias, identificaciones, contraseñas ni códigos.",
+        contactPrivacy: "Las solicitudes de privacidad se atienden mediante este formulario. Incluye SOLICITUD DE PRIVACIDAD y un correo de respuesta; no adjuntes documentos oficiales.",
     } : {
         eyebrow: "HELP AND CONTACT",
         title: "We are here to help",
@@ -32,7 +33,8 @@ function Contact() {
         call: "Call",
         whatsapp: "WhatsApp",
         form: "Send us a question",
-        privacy: "Do not share passwords, sign-in codes or full card details by phone or WhatsApp.",
+        privacy: "For privacy rights or requests to access, correct or delete information, include PRIVACY REQUEST in your message and identify the email on your account. Do not attach licenses, ID documents, passwords or sign-in codes.",
+        contactPrivacy: "Privacy requests are handled through this form. Include PRIVACY REQUEST and a reply email; do not attach government identity documents.",
     };
     const savedCopy = content.copy?.[language] || {};
     const channels = [
@@ -91,10 +93,11 @@ function Contact() {
                         }
                     }}>
                         <h2>{copy.form}</h2>
+                        <p className="contact-inquiry-form__privacy-note">{copy.contactPrivacy}</p>
                         <label>{es ? "Nombre" : "Name"}<input required minLength={2} maxLength={160} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
-                        <label>{es ? "Correo electrónico" : "Email"}<input type="email" maxLength={254} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label>
+                        <label>{es ? "Correo electrónico (obligatorio para responder)" : "Email (required for a reply)"}<input type="email" maxLength={254} required value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label>
                         <label>{es ? "Teléfono (opcional)" : "Phone (optional)"}<input type="tel" maxLength={40} value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} /></label>
-                        <label>{es ? "Mensaje" : "Message"}<textarea required minLength={10} maxLength={2000} value={form.message} onChange={(event) => setForm({ ...form, message: event.target.value })} /></label>
+                        <label>{es ? "Mensaje" : "Message"}<textarea required minLength={10} maxLength={2000} placeholder={es ? "Para solicitudes de privacidad, escribe SOLICITUD DE PRIVACIDAD al inicio." : "For privacy requests, start your message with PRIVACY REQUEST."} value={form.message} onChange={(event) => setForm({ ...form, message: event.target.value })} /></label>
                         <label className="contact-inquiry-form__website" aria-hidden="true">Website<input tabIndex={-1} autoComplete="off" value={form.website} onChange={(event) => setForm({ ...form, website: event.target.value })} /></label>
                         <button type="submit" disabled={sending}>{sending ? (es ? "Enviando…" : "Sending…") : (es ? "Enviar consulta" : "Send inquiry")}</button>
                         {formState !== "idle" && <p role="status">{formState === "sent" ? (es ? "Recibimos tu consulta. Te contactaremos pronto." : "Your inquiry was received. We will be in touch soon.") : formState === "limited" ? (es ? "Espera un momento antes de volver a intentarlo." : "Please wait before trying again.") : (es ? "No pudimos enviar la consulta. Inténtalo de nuevo." : "We could not send the inquiry. Please try again.")}</p>}
