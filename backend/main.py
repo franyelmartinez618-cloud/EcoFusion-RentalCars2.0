@@ -134,7 +134,14 @@ TERMS_VERSION = os.getenv("TERMS_VERSION", "2026-09-16").strip() or "2026-09-16"
 MAX_BODY_BYTES = 1024 * 1024
 MAX_IDENTITY_DOCUMENT_BYTES = 10 * 1024 * 1024
 IDENTITY_DOCUMENT_ENCRYPTION_KEY = os.getenv("IDENTITY_DOCUMENT_ENCRYPTION_KEY", "").strip()
-IDENTITY_DOCUMENT_TYPES = {"driver_license", "government_id"}
+IDENTITY_DOCUMENT_UPLOAD_TYPES = {"driver_license", "driver_license_front", "government_id", "government_id_front", "government_id_back", "passport"}
+
+
+def identity_documents_are_complete(document_types: set[str]) -> bool:
+    """Require license plus both ID-card sides or a passport data page."""
+    has_license = bool({"driver_license", "driver_license_front"} & document_types)
+    has_id_card = {"government_id_front", "government_id_back"}.issubset(document_types)
+    return has_license and (has_id_card or "passport" in document_types)
 IDENTITY_DOCUMENT_BLOB = LargeBinary().with_variant(MEDIUMBLOB(), "mysql")
 
 ADMIN_SESSION_TTL = max(900, min(SESSION_TTL, int(os.getenv("ADMIN_SESSION_TTL_SECONDS", "900"))))
@@ -1035,6 +1042,27 @@ class IdentityDocument(Base):
     reviewed_by: Mapped[Optional[int]] = mapped_column(DB_BIGINT, nullable=True)
     reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+
+class RentalAgreement(Base):
+    __tablename__ = "rental_agreements"
+    __table_args__ = (UniqueConstraint("reservation_id", name="uq_rental_agreements_reservation"),)
+
+    id: Mapped[int] = mapped_column(DB_BIGINT, primary_key=True, autoincrement=True)
+    reservation_id: Mapped[int] = mapped_column(DB_BIGINT, ForeignKey("reservations.id", ondelete="RESTRICT"), index=True)
+    user_id: Mapped[int] = mapped_column(DB_BIGINT, ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    version: Mapped[str] = mapped_column(String(48))
+    agreement_hash: Mapped[str] = mapped_column(String(64))
+    agreement_json: Mapped[dict] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(20), default="PENDING", index=True)
+    signer_name: Mapped[str] = mapped_column(String(160), default="")
+    signature_method: Mapped[str] = mapped_column(String(40), default="")
+    signature_intent: Mapped[bool] = mapped_column(Boolean, default=False)
+    signed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    signer_ip: Mapped[str] = mapped_column(String(64), default="")
+    signer_user_agent: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
 
@@ -2390,6 +2418,12 @@ class RegistrationEmailCodeVerify(RegistrationEmailCodeRequest):
 class IdentityDocumentReviewPayload(BaseModel):
     status: Literal["verified", "failed"]
     reason: str = Field(default="", max_length=500)
+
+
+class RentalAgreementSignPayload(BaseModel):
+    agreement_hash: str = Field(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")
+    signer_name: str = Field(min_length=2, max_length=160)
+    signature_intent: bool
 
 
 class AdminPushSubscriptionPayload(BaseModel):
@@ -5813,6 +5847,13 @@ def identity_status(request: Request, s: DBSession = Depends(db)):
     _, user = require_auth(request, s, "client")
     rows = s.query(IdentityDocument).filter_by(user_id=user.id).order_by(IdentityDocument.document_type.asc()).all()
     uploaded_types = {row.document_type for row in rows if row.encrypted_content}
+    missing_documents = []
+    if not ({"driver_license", "driver_license_front"} & uploaded_types):
+        missing_documents.append("driver_license")
+    has_card = {"government_id_front", "government_id_back"}.issubset(uploaded_types)
+    has_passport = "passport" in uploaded_types
+    if not has_card and not has_passport:
+        missing_documents.extend(["government_id_front", "government_id_back"])
     documents = [{
         "id": row.id, "documentType": row.document_type, "fileName": row.file_name,
         "contentType": row.content_type, "fileSize": row.file_size, "status": row.status,
@@ -5822,8 +5863,8 @@ def identity_status(request: Request, s: DBSession = Depends(db)):
     return {
         "status": user.identity_status, "provider": "frankey_manual_review",
         "uploadEnabled": bool(IDENTITY_DOCUMENT_ENCRYPTION_KEY), "documents": documents,
-        "documentsComplete": IDENTITY_DOCUMENT_TYPES.issubset(uploaded_types),
-        "missingDocuments": sorted(IDENTITY_DOCUMENT_TYPES - uploaded_types),
+        "documentsComplete": identity_documents_are_complete(uploaded_types),
+        "missingDocuments": missing_documents,
         "reviewReason": latest_reason,
     }
 
@@ -5837,7 +5878,7 @@ async def upload_identity_document(
     require_csrf(request, sess)
     if not consent:
         raise HTTPException(400, "Debes aceptar el uso de estos documentos para verificar tu identidad.")
-    if document_type not in IDENTITY_DOCUMENT_TYPES:
+    if document_type not in IDENTITY_DOCUMENT_UPLOAD_TYPES:
         raise HTTPException(422, "Selecciona un tipo de documento válido.")
     if user.identity_status == "verified":
         raise HTTPException(409, "Tu identidad ya está verificada.")
@@ -5933,8 +5974,8 @@ def admin_review_identity(user_id: int, payload: IdentityDocumentReviewPayload, 
         raise HTTPException(404, "No encontramos al cliente.")
     documents = s.query(IdentityDocument).filter_by(user_id=user.id).with_for_update().all()
     uploaded_types = {row.document_type for row in documents if row.encrypted_content}
-    if payload.status == "verified" and not IDENTITY_DOCUMENT_TYPES.issubset(uploaded_types):
-        raise HTTPException(409, "Para aprobar, el cliente debe cargar su licencia y un documento de identidad.")
+    if payload.status == "verified" and not identity_documents_are_complete(uploaded_types):
+        raise HTTPException(409, "Para aprobar, el cliente debe cargar el frente de su licencia y una identificación completa (frente y reverso) o la página de datos del pasaporte.")
     reason = payload.reason.strip()[:500]
     if payload.status == "failed" and len(reason) < 5:
         raise HTTPException(422, "Indica el motivo del rechazo para que el cliente pueda corregir sus documentos.")
