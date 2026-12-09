@@ -153,6 +153,9 @@ MAX_ADMIN_ACCOUNTS = 5
 SENDER_API_TOKEN = os.getenv("SENDER_API_TOKEN", "").strip()
 SENDER_FROM_EMAIL = os.getenv("SENDER_FROM_EMAIL", "").strip()
 SENDER_FROM_NAME = os.getenv("SENDER_FROM_NAME", "Frankey RentalsCars").strip() or "Frankey RentalsCars"
+BREVO_API_KEY = os.getenv("BREVO_API_KEY", "").strip()
+BREVO_FROM_EMAIL = os.getenv("BREVO_FROM_EMAIL", "").strip()
+BREVO_FROM_NAME = os.getenv("BREVO_FROM_NAME", "Frankey RentalsCars").strip() or "Frankey RentalsCars"
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()
 RESEND_FROM_EMAIL = os.getenv("RESEND_FROM_EMAIL", "").strip()
 RESEND_FROM_NAME = os.getenv("RESEND_FROM_NAME", "Frankey RentalsCars").strip() or "Frankey RentalsCars"
@@ -2044,6 +2047,8 @@ def notify_admins(s, kind, title, message, link=""):
 
 
 def email_delivery_provider() -> str:
+    if BREVO_API_KEY and BREVO_FROM_EMAIL:
+        return "brevo"
     if SENDER_API_TOKEN and SENDER_FROM_EMAIL:
         return "sender"
     if RESEND_API_KEY and RESEND_FROM_EMAIL:
@@ -2060,13 +2065,30 @@ def send_transactional_email(to_email: str, subject: str, html: str, text_body: 
                 503,
                 {
                     "code": "EMAIL_PROVIDER_NOT_CONFIGURED",
-                    "message": "El correo transaccional necesita una API key y un remitente verificado en Sender o Resend.",
+                    "message": "El correo transaccional todavía no está conectado. Completa la conexión de correo y verifica la dirección remitente para habilitar los códigos.",
                 },
             )
         return False
 
     try:
-        if provider == "sender":
+        if provider == "brevo":
+            result = httpx.post(
+                "https://api.brevo.com/v3/smtp/email",
+                headers={
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "api-key": BREVO_API_KEY,
+                },
+                json={
+                    "sender": {"name": BREVO_FROM_NAME, "email": BREVO_FROM_EMAIL},
+                    "to": [{"email": to_email}],
+                    "subject": subject[:180],
+                    "htmlContent": html,
+                    "textContent": text_body[:10000],
+                },
+                timeout=12.0,
+            )
+        elif provider == "sender":
             result = httpx.post(
                 "https://api.sender.net/v2/message/send",
                 headers={
