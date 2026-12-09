@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiClient } from "../services/api";
 import { useApp } from "../context/AppContext";
+import { Link } from "../utils/router";
 
 const LICENSE_DOCUMENTS = [
   {
@@ -296,8 +297,8 @@ export default function IdentityVerification() {
         <label className="identity-upload-consent">
           <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} disabled={busy} />
           <span>{es
-            ? "Autorizo a FRANKEY RentalsCars a tratar estos documentos únicamente para verificar mi identidad y elegibilidad de alquiler. Puedo consultar el aviso de privacidad para conocer su conservación y mis derechos."
-            : "I authorize FRANKEY RentalsCars to process these documents only to verify my identity and rental eligibility. See the privacy notice for retention and your rights."}</span>
+            ? <>Autorizo a FRANKEY RentalsCars a tratar estos documentos únicamente para verificar mi identidad y elegibilidad de alquiler. Antes de continuar, consulta la <Link to="/privacy">Política de privacidad</Link> y las <Link to="/terms">Condiciones del servicio</Link>, donde explicamos el uso, la conservación y tus derechos.</>
+            : <>I authorize FRANKEY RentalsCars to process these documents only to verify my identity and rental eligibility. Before continuing, review the <Link to="/privacy">Privacy policy</Link> and <Link to="/terms">Terms and conditions</Link>, which explain data use, retention and your rights.</>}</span>
         </label>
 
         {error && <p className="auth-error" role="alert">{error}</p>}
@@ -305,9 +306,12 @@ export default function IdentityVerification() {
         {progress && <p className="identity-upload-footnote" role="status">{progress}</p>}
         {loading && <p className="identity-upload-footnote">{es ? "Consultando el estado de tus documentos…" : "Checking document status…"}</p>}
         <div className="identity-submit-row">
-          <span>{es ? `${selectedCount} archivo(s) nuevo(s) seleccionado(s)` : `${selectedCount} new file(s) selected`}</span>
-          <button className="button button--primary" type="submit" disabled={!canSubmit}>
-            {busy ? (es ? "Enviando…" : "Submitting…") : (es ? "Enviar documentos" : "Submit documents")}
+          <div className="identity-submit-row__count" aria-live="polite">
+            <strong>{selectedCount}</strong>
+            <span>{es ? "archivo(s) nuevo(s) seleccionado(s)" : "new file(s) selected"}</span>
+          </div>
+          <button className="button button--primary identity-submit-row__button" type="submit" disabled={!canSubmit}>
+            {busy ? (es ? "Enviando documentos…" : "Submitting documents…") : (es ? "Enviar documentos" : "Submit documents")}
           </button>
         </div>
       </form>
