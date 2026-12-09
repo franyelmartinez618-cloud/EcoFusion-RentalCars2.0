@@ -333,9 +333,14 @@ function IdentityReviewManager({ rows = [], language, onChanged }) {
         failed: es ? "Rechazada" : "Rejected",
         not_started: es ? "Sin iniciar" : "Not started",
     }[String(value || "not_started").toLowerCase()] || value);
-    const documentName = (value) => value === "driver_license"
-        ? (es ? "Licencia de conducir" : "Driver's license")
-        : (es ? "Documento oficial" : "Government ID");
+    const documentName = (value) => ({
+        driver_license: es ? "Licencia · frente" : "Driver's license · front",
+        driver_license_front: es ? "Licencia · frente" : "Driver's license · front",
+        government_id: es ? "Identificación oficial (archivo anterior)" : "Government ID (legacy upload)",
+        government_id_front: es ? "Identificación · frente" : "Government ID · front",
+        government_id_back: es ? "Identificación · reverso" : "Government ID · back",
+        passport: es ? "Pasaporte · página de datos" : "Passport · biographical page",
+    }[value] || (es ? "Documento oficial" : "Government ID"));
     const review = async (user, status) => {
         const reason = String(reasons[user.userId] || "").trim();
         if (status === "failed" && reason.length < 5) {
@@ -356,7 +361,7 @@ function IdentityReviewManager({ rows = [], language, onChanged }) {
     return <section className="admin-identity-reviews">
         <div className="admin-panel">
             <div className="admin-panel__header">
-                <div><span className="admin-kicker">{es ? "DOCUMENTOS PRIVADOS" : "PRIVATE DOCUMENTS"}</span><h2>{es ? "Revisión de identidad de clientes" : "Customer identity review"}</h2><p>{es ? "Abre la licencia y el documento oficial, revisa ambos y decide si apruebas o solicitas correcciones. Los archivos se almacenan cifrados." : "Open the driver's license and official ID, review both, then approve or request corrections. Files are stored encrypted."}</p></div>
+                <div><span className="admin-kicker">{es ? "DOCUMENTOS PRIVADOS" : "PRIVATE DOCUMENTS"}</span><h2>{es ? "Revisión de identidad de clientes" : "Customer identity review"}</h2><p>{es ? "Revisa la licencia y la identificación completa. La cédula o ID estatal requiere frente y reverso; el pasaporte requiere su página de datos. Los archivos se almacenan cifrados." : "Review the complete license and ID. An ID card requires front and back; a passport requires its biographical page. Files are stored encrypted."}</p></div>
                 <span className="admin-payment-count">{rows.length} {es ? "clientes" : "customers"}</span>
             </div>
             {error && <p className="admin-module-warning" role="alert">{error}</p>}
@@ -364,7 +369,8 @@ function IdentityReviewManager({ rows = [], language, onChanged }) {
                 <div className="admin-identity-list">
                     {rows.map((user) => {
                         const types = new Set((user.documents || []).map((item) => item.documentType));
-                        const complete = types.has("driver_license") && types.has("government_id");
+                        const hasLicense = types.has("driver_license") || types.has("driver_license_front");
+                        const complete = hasLicense && ((types.has("government_id_front") && types.has("government_id_back")) || types.has("passport"));
                         return <article className="admin-identity-card" key={user.userId}>
                             <div className="admin-identity-card__header">
                                 <div><strong>{user.name || (es ? "Cliente" : "Customer")}</strong><span>{user.email || "—"} · {user.phone || (es ? "Sin teléfono" : "No phone")}</span></div>
@@ -382,7 +388,7 @@ function IdentityReviewManager({ rows = [], language, onChanged }) {
                             <div className="admin-identity-actions">
                                 <button type="button" className="admin-button admin-button--primary" disabled={busy === String(user.userId) || !complete} onClick={() => review(user, "verified")}>{busy === String(user.userId) ? (es ? "Guardando…" : "Saving…") : (es ? "Aprobar identidad" : "Approve identity")}</button>
                                 <button type="button" className="admin-button admin-button--danger" disabled={busy === String(user.userId) || !complete || String(reasons[user.userId] || "").trim().length < 5} onClick={() => review(user, "failed")}>{es ? "Rechazar y solicitar corrección" : "Reject and request changes"}</button>
-                                {!complete && <small>{es ? "Falta cargar uno de los dos documentos." : "One of the two required documents is missing."}</small>}
+                                {!complete && <small>{es ? "Falta la licencia o una cara de la identificación. Sube el frente y reverso de la cédula/ID, o la página de datos del pasaporte." : "The license or part of the ID is missing. Upload both ID-card sides or the passport biographical page."}</small>}
                             </div>
                         </article>;
                     })}
