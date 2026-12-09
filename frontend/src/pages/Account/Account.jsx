@@ -166,8 +166,10 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
     const [error, setError] = useState("");
     const [signerName, setSignerName] = useState("");
     const [intent, setIntent] = useState(false);
+    const [readAll, setReadAll] = useState(false);
     const [paths, setPaths] = useState([]);
     const drawing = useRef(false);
+    const sectionsRef = useRef(null);
     const money = (value, currency = "USD") => new Intl.NumberFormat(es ? "es-CO" : "en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(Number(value || 0));
 
     const loadAgreement = async () => {
@@ -188,6 +190,17 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
         } finally {
             setLoading(false);
         }
+    };
+
+    useEffect(() => {
+        if (!opened || !agreementData || agreementData.status === "SIGNED") return;
+        const element = sectionsRef.current;
+        setReadAll(!element || element.scrollHeight <= element.clientHeight + 4);
+    }, [opened, agreementData]);
+
+    const markAgreementRead = (event) => {
+        const element = event.currentTarget;
+        setReadAll(element.scrollHeight - element.scrollTop - element.clientHeight <= 24);
     };
 
     const pointFromEvent = (event) => {
@@ -332,10 +345,10 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
                                 <input type="checkbox" checked={intent} onChange={(event) => setIntent(event.target.checked)} />
                                 <span>{es ? "Confirmo que leí este contrato, que la información de la reserva es correcta y que adopto la firma dibujada como mi firma electrónica para este acuerdo." : "I confirm that I have read this agreement, the reservation details are correct, and I adopt the drawn signature as my electronic signature for this agreement."}</span>
                             </label>
-                            <button className="button button--primary rental-agreement__submit" type="submit" disabled={signing || !intent || !signerName.trim() || !paths.some((path) => /L/.test(path))}>
+                            <button className="button button--primary rental-agreement__submit" type="submit" disabled={signing || !readAll || !intent || !signerName.trim() || !paths.some((path) => /L/.test(path))}>
                                 {signing ? (es ? "Guardando firma…" : "Saving signature…") : (es ? "Firmar contrato de alquiler" : "Sign rental agreement")}
                             </button>
-                            <p className="rental-agreement__footnote">{es ? "Se guardan la versión del contrato, el hash del texto, la firma trazada, la cuenta autenticada y la fecha y hora de aceptación." : "The agreement version, text hash, drawn signature, authenticated account and acceptance timestamp are saved."}</p>
+                            <p className="rental-agreement__footnote">{!readAll ? (es ? "Desplázate hasta el final del contrato para habilitar la firma." : "Scroll to the end of the agreement to enable signing.") : (es ? "Se guardan la versión del contrato, el hash del texto, la firma trazada, la cuenta autenticada y la fecha y hora de aceptación." : "The agreement version, text hash, drawn signature, authenticated account and acceptance timestamp are saved.")}</p>
                         </form>
                     )}
                 </div>
