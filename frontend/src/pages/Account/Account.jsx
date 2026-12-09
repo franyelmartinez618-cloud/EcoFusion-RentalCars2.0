@@ -10,7 +10,7 @@ import DevicePushPrompt from "../../components/DevicePushPrompt/DevicePushPrompt
 import NotificationInbox from "../../components/NotificationInbox/NotificationInbox";
 import { apiClient } from "../../services/api";
 
-const ACCOUNT_TAB_KEYS = ["overview", "reservations", "payments", "reviews", "profile", "identity", "notifications"];
+const ACCOUNT_TAB_KEYS = ["overview", "reservations", "agreements", "payments", "reviews", "profile", "identity", "notifications"];
 
 function statusClass(status = "") { return `account-status account-status--${status.toLowerCase().replace(/[^a-z]+/g, "-")}`; }
 
@@ -58,7 +58,7 @@ function Account() {
         window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
     };
     const profile = user || account.currentUser || { name: "Customer", email: "", phone: "" };
-    const tabs = [["overview", t.accountPage.overview], ["reservations", t.accountPage.reservations], ["payments", t.accountPage.payments], ["reviews", t.accountPage.reviews], ["profile", t.accountPage.profile], ["identity", t.identity.title], ["notifications", t.accountPage.notifications]];
+    const tabs = [["overview", t.accountPage.overview], ["reservations", t.accountPage.reservations], ["agreements", language === "es" ? "Contratos y firma digital" : "Agreements & digital signature"], ["payments", t.accountPage.payments], ["reviews", t.accountPage.reviews], ["profile", t.accountPage.profile], ["identity", t.identity.title], ["notifications", t.accountPage.notifications]];
     const myReservations = useMemo(() => serverLoading ? cachedReservations.filter((r) => r.customer === profile.name) : serverReservations, [serverLoading, cachedReservations, serverReservations, profile.name]);
     const myPayments = useMemo(() => serverLoading ? cachedPayments.filter((p) => p.customer === profile.name) : serverPayments, [serverLoading, cachedPayments, serverPayments, profile.name]);
     const next = myReservations.find((r) => ["CONFIRMED", "ACTIVE", "PAYMENT_PENDING"].includes(r.status));
@@ -71,6 +71,7 @@ function Account() {
                 <main className="account-main">
                     {active === "overview" && <Overview t={t} language={language} user={profile} next={next} payments={myPayments} reservations={myReservations} serverLoading={serverLoading} />}
                     {active === "reservations" && <Reservations t={t} reservations={myReservations} payments={myPayments} vehicles={vehicles} language={language} paymentAvailable={paymentAvailable} />}
+                    {active === "agreements" && <Agreements reservations={myReservations} language={language} />}
                     {active === "payments" && <Payments t={t} payments={myPayments} language={language} />}
                     {active === "reviews" && <CustomerReviews reservations={myReservations} language={language} />}
                     {active === "profile" && <Profile t={t} user={profile} firebaseUser={firebaseUser} linkGoogle={linkGoogle} refreshSession={refreshSession} />}
@@ -318,7 +319,7 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
                         <form className="rental-agreement__sign-form" onSubmit={sign}>
                             <label className="rental-agreement__read">
                                 <input type="checkbox" checked={readAll} onChange={(event) => setReadAll(event.target.checked)} />
-                                <span>{es ? "Declaro que he leído el contrato completo y los avisos antes de firmar." : "I confirm that I have read the complete agreement and disclosures before signing."}</span>
+                                <span>{es ? "Declaro que he leído el contrato completo y los avisos antes de firmar." : "I confirm that I have read the complete agreement and disclosures before signing."} <Link to="/terms">{es ? "Condiciones" : "Terms"}</Link> · <Link to="/privacy">{es ? "Política de privacidad" : "Privacy policy"}</Link></span>
                             </label>
                             <label className="rental-agreement__name">
                                 {es ? "Nombre completo del arrendatario" : "Renter's full name"}
@@ -344,7 +345,7 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
                             </svg>
                             <label className="rental-agreement__intent">
                                 <input type="checkbox" checked={intent} onChange={(event) => setIntent(event.target.checked)} />
-                                <span>{es ? "Acepto realizar esta transacción y recibir el contrato por medios electrónicos, confirmo que he leído el texto y que la información de la reserva es correcta, y adopto la firma dibujada como mi firma electrónica para este acuerdo. Podré guardar o imprimir una copia." : "I agree to conduct this transaction and receive this agreement electronically, confirm that I have read it and that the reservation details are correct, and adopt the drawn signature as my electronic signature for this agreement. I can save or print a copy."}</span>
+                                <span>{es ? "Acepto realizar esta transacción y recibir el contrato por medios electrónicos, confirmo que la información de la reserva es correcta y adopto la firma dibujada como mi firma electrónica para este acuerdo. Podré guardar o imprimir una copia." : "I agree to conduct this transaction and receive this agreement electronically, confirm the reservation details and adopt the drawn signature as my electronic signature for this agreement. I can save or print a copy."}</span>
                             </label>
                             <button className="button button--primary rental-agreement__submit" type="submit" disabled={signing || !readAll || !intent || !signerName.trim() || !paths.some((path) => /L/.test(path))}>
                                 {signing ? (es ? "Guardando firma…" : "Saving signature…") : (es ? "Firmar contrato de alquiler" : "Sign rental agreement")}
@@ -412,6 +413,51 @@ function Reservations({ t, reservations, payments = [], language = "es", payment
             })}</div>}
     </section>;
 }
+function Agreements({ reservations, language = "es" }) {
+    const es = language === "es";
+    const confirmed = reservations.filter((reservation) => String(reservation.status || "").toUpperCase() === "CONFIRMED");
+    return (
+        <section className="account-panel account-agreements-panel">
+            <div className="account-panel__header">
+                <div>
+                    <span className="account-kicker">{es ? "CONTRATOS Y DOCUMENTOS" : "AGREEMENTS AND DOCUMENTS"}</span>
+                    <h2>{es ? "Firma digital de tu alquiler" : "Digital rental signature"}</h2>
+                    <p>{es
+                        ? "Aquí puedes abrir cada contrato confirmado, leer sus condiciones, dibujar tu firma con el dedo y guardar una copia."
+                        : "Open each confirmed agreement here, read its terms, sign with your finger and save a copy."}</p>
+                </div>
+            </div>
+            {confirmed.length === 0 ? (
+                <div className="account-agreements-empty">
+                    <strong>{es ? "Todavía no hay contratos disponibles para firmar" : "No agreements are ready to sign yet"}</strong>
+                    <p>{reservations.length === 0
+                        ? (es ? "Cuando tengas una reserva confirmada, su contrato aparecerá aquí automáticamente." : "When you have a confirmed reservation, its agreement will appear here automatically.")
+                        : (es ? "Tus reservas todavía no están confirmadas. El contrato aparecerá aquí cuando una reserva sea aprobada." : "Your reservations are not confirmed yet. The agreement will appear here once a reservation is approved.")}</p>
+                </div>
+            ) : (
+                <div className="account-agreements-list">
+                    {confirmed.map((reservation) => (
+                        <article className="account-agreement-item" key={reservation.id}>
+                            <div className="account-agreement-item__meta">
+                                <strong>{reservation.vehicle || (es ? "Vehículo reservado" : "Reserved vehicle")}</strong>
+                                <span>{reservation.id}</span>
+                                <small>{reservation.dates || ""}</small>
+                            </div>
+                            <RentalAgreementCard reservation={reservation} language={language} />
+                        </article>
+                    ))}
+                </div>
+            )}
+            <p className="account-agreements-legal">
+                {es ? "Antes de firmar, lee las " : "Before signing, read the "}
+                <Link to="/terms">{es ? "Condiciones del servicio" : "Terms and conditions"}</Link>
+                {es ? " y la " : " and the "}
+                <Link to="/privacy">{es ? "Política de privacidad" : "Privacy policy"}</Link>.
+            </p>
+        </section>
+    );
+}
+
 function Payments({ t, payments, language = "es" }) {
     const es = language === "es";
     return <section className="account-panel">
