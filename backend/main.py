@@ -2522,6 +2522,7 @@ class IdentityDocumentReviewPayload(BaseModel):
 
 
 class RentalPrivacyNoticeSignPayload(BaseModel):
+    version: str = Field(min_length=8, max_length=64)
     notice_hash: str = Field(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")
     signer_name: str = Field(min_length=2, max_length=160)
     signature_intent: bool
@@ -5148,8 +5149,10 @@ def sign_rental_privacy_notice(reservation_id: str, payload: RentalPrivacyNotice
         raise HTTPException(404, "No encontramos esta reserva.")
     if reservation.status != "CONFIRMED" or user.identity_status != "verified":
         raise HTTPException(409, "La reserva debe estar aprobada y la identidad verificada antes de firmar.")
-    row = s.query(RentalPrivacyAcknowledgement).filter_by(reservation_id=reservation.id, user_id=user.id).order_by(RentalPrivacyAcknowledgement.created_at.desc()).with_for_update().first()
-    if not row or row.status == "SIGNED":
+    row = s.query(RentalPrivacyAcknowledgement).filter_by(
+        reservation_id=reservation.id, user_id=user.id, version=payload.version
+    ).with_for_update().first()
+    if not row or row.status == "SIGNED" or not row.version.startswith(f"{RENTAL_PRIVACY_NOTICE_VERSION}-"):
         raise HTTPException(409, "Abre y revisa la constancia de privacidad vigente antes de firmarla.")
     if not payload.signature_intent:
         raise HTTPException(400, "Debes confirmar que recibiste y revisaste el aviso.")
