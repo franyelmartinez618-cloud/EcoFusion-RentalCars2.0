@@ -138,3 +138,43 @@
 .identity-review-reason{color:#b13c43!important}
 .identity-upload-footnote{margin:8px 18px 18px;color:var(--color-text-secondary);font-size:10px;line-height:1.55}
 @media(max-width:650px){.identity-upload-grid{grid-template-columns:1fr;margin-inline:14px}.identity-upload-consent,.identity-upload-footnote{margin-inline:14px}}
+
+
+/* Mobile/tablet account layout: override earlier desktop grid declarations. */
+@media(max-width:900px){
+  .account-layout{grid-template-columns:minmax(0,1fr)!important;gap:14px}
+  .account-sidebar{position:static;width:100%;min-width:0}
+  .account-main{width:100%;min-width:0}
+  .account-profile{display:grid;grid-template-columns:48px minmax(0,1fr);column-gap:12px;align-items:center}
+  .account-profile .account-avatar{grid-row:span 3;margin:0}
+  .account-profile strong,.account-profile span,.account-profile .account-link-button{min-width:0}
+  .account-profile span{font-size:12px}
+  .account-profile .account-link-button{justify-self:start;margin-top:5px}
+  .account-sidebar nav{grid-template-columns:repeat(3,minmax(0,1fr));}
+  .account-sidebar nav button{min-width:0;overflow-wrap:anywhere}
+}
+@media(max-width:560px){
+  .account-page .container{width:calc(100% - 28px);max-width:none}
+  .account-layout{grid-template-columns:minmax(0,1fr)!important;gap:12px}
+  .account-sidebar{padding:12px;border-radius:16px}
+  .account-sidebar nav{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  .account-sidebar nav button{min-height:44px;padding:8px 7px;font-size:11px;line-height:1.3;white-space:normal}
+  .account-main,.account-panel,.identity-panel{min-width:0;width:100%;max-width:100%}
+  .account-hero{align-items:stretch}
+  .account-hero h1{font-size:clamp(30px,9vw,38px)!important;letter-spacing:-1.2px!important}
+  .account-hero p{font-size:14px;overflow-wrap:anywhere}
+  .account-panel__header{padding:15px;min-width:0}
+  .account-panel__header>div{min-width:0;width:100%}
+  .account-panel__header h2{font-size:20px;overflow-wrap:anywhere}
+  .account-panel__header p{font-size:13px;overflow-wrap:anywhere}
+  .identity-upload-grid{grid-template-columns:minmax(0,1fr)!important;margin:14px 12px}
+  .identity-upload-card{min-width:0;padding:15px}
+  .identity-upload-card h3,.identity-upload-card p{overflow-wrap:anywhere}
+  .identity-upload-consent,.identity-upload-footnote{margin-inline:12px}
+  .identity-file-picker{width:100%;min-width:0}
+  .account-stat-grid{grid-template-columns:minmax(0,1fr)}
+  .account-list-row,.account-reservation-row{min-width:0}
+  .account-reservation-row{grid-template-columns:minmax(0,1fr)!important}
+  .account-reservation-row__total{grid-column:1!important;grid-row:auto!important;justify-items:start}
+  .account-pay-now{grid-column:1!important;width:100%}
+}
