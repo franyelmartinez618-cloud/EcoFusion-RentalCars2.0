@@ -3118,12 +3118,12 @@ def send_registration_email_code(
     provider = decoded.get("firebase", {}).get("sign_in_provider") or "unknown"
     if not uid or not email or provider not in {"password", "google.com"}:
         raise HTTPException(422, "Esta cuenta no tiene un correo compatible con la verificación.")
-    if not SENDER_API_TOKEN or not SENDER_FROM_EMAIL:
+    if not email_delivery_provider():
         raise HTTPException(
             503,
             {
                 "code": "EMAIL_PROVIDER_NOT_CONFIGURED",
-                "message": "La verificación por correo aún no está habilitada. Usa SMS por ahora.",
+                "message": "La verificación por código no está habilitada. El cliente puede usar el enlace de verificación de Firebase.",
             },
         )
 
@@ -7015,6 +7015,7 @@ def admin_customers(
             User.id == Customer.user_id,
         )
         .filter(User.role == "client")
+        .filter(Customer.status != "DELETED")
         .order_by(
             Customer.id.desc()
         )
