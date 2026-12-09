@@ -7075,9 +7075,11 @@ def _customer_cleanup_target_status(s: DBSession, customer_id: int, expected_ema
         .filter(Reservation.customer_id == customer.id)
         .count()
     )
-    if user.role != "client" or s.query(AdminCredential.id).filter_by(user_id=user.id).first():
+    has_admin_credential = bool(s.query(AdminCredential.id).filter_by(user_id=user.id).first())
+    has_admin_recovery = bool(s.query(AdminRecoveryEmail.user_id).filter_by(user_id=user.id).first())
+    if user.role != "client" or has_admin_credential or has_admin_recovery:
         status = "protected_admin"
-        reason = "Este registro está vinculado a una cuenta administrativa y está protegido."
+        reason = "Este registro está vinculado a una cuenta o método de recuperación administrativa y está protegido."
     elif customer_email != expected_email or user_email != expected_email:
         status = "email_mismatch"
         reason = "El ID existe, pero los correos guardados no coinciden exactamente con el correo autorizado."
