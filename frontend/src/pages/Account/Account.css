@@ -235,3 +235,17 @@
   .rental-agreement__signature-header button{width:100%}
   .rental-signature-pad{aspect-ratio:2/1}
 }
+
+.rental-agreement__print{min-height:34px;padding:7px 10px;border:1px solid var(--color-border);border-radius:9px;background:var(--color-surface);color:var(--color-text);font:inherit;font-size:10px;font-weight:800}
+@media print{
+  @page{margin:14mm}
+  body *{visibility:hidden!important}
+  .rental-agreement__body,.rental-agreement__body *{visibility:visible!important}
+  .rental-agreement__body{position:absolute!important;inset:0!important;width:100%!important;margin:0!important;padding:0!important;border:0!important;border-radius:0!important;background:#fff!important;color:#111!important;box-shadow:none!important}
+  .rental-agreement__sections{max-height:none!important;overflow:visible!important;background:#fff!important;color:#111!important;border:0!important;padding:0!important}
+  .rental-agreement__sections h4,.rental-agreement__sections p,.rental-agreement__disclosures p{color:#111!important}
+  .rental-agreement__print,.rental-agreement__sign-form,.rental-agreement__toggle{display:none!important}
+  .rental-agreement__summary>div,.rental-agreement__disclosures{background:#f4f4f4!important;break-inside:avoid}
+  .rental-agreement__charges{break-inside:avoid}
+  .rental-agreement__signed{break-inside:avoid;background:#f1fbf4!important}
+}
