@@ -548,7 +548,7 @@ function Admin() {
                     seats: Number(vehicle.seats),
                     price_per_day: Number(vehicle.price),
                     location: "",
-                    status: "HIDDEN",
+                    status: "ACTIVE",
                     image_url: imageUrl,
                     metadata_json: {
                         categoryLabel: vehicle.categoryLabel || "",
@@ -558,6 +558,7 @@ function Admin() {
                         description: "",
                         features: [],
                         gallery: [],
+                        catalog_seed_published: true,
                     },
                 });
             });
@@ -565,7 +566,59 @@ function Admin() {
             const importedCount = seedResults.filter((result) => result.status === "fulfilled").length;
             const refreshedVehicles = await apiClient.adminVehicles();
             setRemote((current) => ({ ...current, vehicles: refreshedVehicles || [] }));
-            if (importedCount) flash(language === "es" ? "Catálogo sincronizado con la base de datos." : "Vehicle catalogue synchronized with the database.");
+            if (importedCount) flash(language === "es" ? "Catálogo sincronizado y vehículos publicados." : "Catalogue synchronized and vehicles published.");
+        }
+
+        // Earlier builds imported the six public starter cars as HIDDEN. Publish only
+        // exact matches from that built-in catalogue, once; later manual hide actions
+        // are respected because the marker is then present.
+        if (results[0].status === "fulfilled" && Array.isArray(results[0].value) && results[0].value.length) {
+            const defaults = new Map(seedVehicles.map((vehicle) => [vehicle.slug, vehicle]));
+            const legacySeedRows = results[0].value.filter((row) => {
+                const starter = defaults.get(row.slug);
+                const metadata = row.metadata || row.metadata_json || {};
+                const rowPrice = Number(row.pricePerDay ?? row.price_per_day ?? row.price);
+                return starter
+                    && String(row.name || "") === starter.name
+                    && rowPrice === Number(starter.price)
+                    && String(row.status || "").toUpperCase() === "HIDDEN"
+                    && metadata.catalog_seed_published !== true;
+            });
+            if (legacySeedRows.length) {
+                const outcomes = await Promise.allSettled(legacySeedRows.map((row) => {
+                    const starter = defaults.get(row.slug);
+                    const metadata = row.metadata || row.metadata_json || {};
+                    const imageUrl = row.imageUrl || row.image_url || (starter.imageUrl || "");
+                    return apiClient.adminUpdateVehicle(Number(row.id), {
+                        name: row.name,
+                        slug: row.slug,
+                        category: row.category || starter.category || "",
+                        transmission: row.transmission || starter.transmission || "Automatic",
+                        fuel: row.fuel || "",
+                        seats: Number(row.seats ?? starter.seats ?? 5),
+                        price_per_day: Number(row.pricePerDay ?? row.price_per_day ?? starter.price),
+                        location: row.location || "",
+                        status: "ACTIVE",
+                        image_url: imageUrl,
+                        metadata_json: {
+                            ...metadata,
+                            categoryLabel: metadata.categoryLabel || starter.categoryLabel || "",
+                            color: metadata.color || starter.color || "",
+                            luggage: metadata.luggage ?? starter.luggage ?? null,
+                            efficiency: metadata.efficiency || starter.efficiency || "",
+                            catalog_seed_published: true,
+                        },
+                    });
+                }));
+                const promoted = outcomes.filter((item) => item.status === "fulfilled").length;
+                if (promoted) {
+                    const refreshedVehicles = await apiClient.adminVehicles();
+                    setRemote((current) => ({ ...current, vehicles: refreshedVehicles || [] }));
+                    flash(language === "es"
+                        ? String(promoted) + " vehículo(s) del catálogo público sincronizado(s) y publicado(s)."
+                        : String(promoted) + " public starter vehicle(s) synchronized.");
+                }
+            }
         }
         return { successful, errors };
     };
