@@ -163,30 +163,49 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
     const [opened, setOpened] = useState(false);
     const [loading, setLoading] = useState(false);
     const [signing, setSigning] = useState(false);
+    const [privacySigning, setPrivacySigning] = useState(false);
     const [agreementData, setAgreementData] = useState(null);
+    const [privacyData, setPrivacyData] = useState(null);
     const [error, setError] = useState("");
     const [signerName, setSignerName] = useState("");
     const [intent, setIntent] = useState(false);
     const [readAll, setReadAll] = useState(false);
     const [paths, setPaths] = useState([]);
+    const [privacyPaths, setPrivacyPaths] = useState([]);
+    const [privacyRead, setPrivacyRead] = useState(false);
+    const [privacyIntent, setPrivacyIntent] = useState(false);
+    const [emailSending, setEmailSending] = useState(false);
+    const [emailFeedback, setEmailFeedback] = useState("");
+    const [pdfDownloading, setPdfDownloading] = useState(false);
     const drawing = useRef(false);
+    const privacyDrawing = useRef(false);
     const money = (value, currency = "USD") => new Intl.NumberFormat(es ? "es-CO" : "en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(Number(value || 0));
 
     const loadAgreement = async () => {
-        if (agreementData) {
-            setOpened((value) => !value);
+        if (opened) {
+            setOpened(false);
+            return;
+        }
+        if (agreementData && privacyData?.status === "SIGNED") {
+            setOpened(true);
             return;
         }
         setLoading(true);
         setError("");
         try {
-            const result = await apiClient.rentalAgreement(reservation.id);
-            setAgreementData(result);
-            setSignerName(result.signerName || "");
-            setPaths(result.signaturePaths || []);
+            const notice = await apiClient.rentalPrivacyNotice(reservation.id, es ? "es" : "en");
+            setPrivacyData(notice);
+            setSignerName(notice.signerName || "");
+            setPrivacyPaths(notice.signaturePaths || []);
             setOpened(true);
+            if (notice.status === "SIGNED") {
+                const result = await apiClient.rentalAgreement(reservation.id);
+                setAgreementData(result);
+                setSignerName(result.signerName || notice.signerName || "");
+                setPaths(result.signaturePaths || []);
+            }
         } catch (requestError) {
-            setError(requestError.message || (es ? "No se pudo cargar el contrato." : "The agreement could not be loaded."));
+            setError(requestError.message || (es ? "No se pudo cargar el documento." : "The document could not be loaded."));
         } finally {
             setLoading(false);
         }
@@ -199,6 +218,25 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
         return [x.toFixed(1), y.toFixed(1)];
     };
 
+    const startPrivacyStroke = (event) => {
+        if (privacySigning) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+        privacyDrawing.current = true;
+        const [x, y] = pointFromEvent(event);
+        setPrivacyPaths((current) => [...current, "M" + x + " " + y]);
+    };
+    const continuePrivacyStroke = (event) => {
+        if (!privacyDrawing.current || privacySigning) return;
+        event.preventDefault();
+        const [x, y] = pointFromEvent(event);
+        setPrivacyPaths((current) => {
+            if (!current.length) return ["M" + x + " " + y];
+            const next = [...current];
+            next[next.length - 1] += " L" + x + " " + y;
+            return next;
+        });
+    };
     const startStroke = (event) => {
         if (agreementData?.status === "SIGNED" || signing) return;
         event.preventDefault();
@@ -207,26 +245,61 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
         const [x, y] = pointFromEvent(event);
         setPaths((current) => [...current, "M" + x + " " + y]);
     };
-
     const continueStroke = (event) => {
-        if (!drawing.current || agreementData?.status === "SIGNED") return;
+        if (!drawing.current || agreementData?.status === "SIGNED" || signing) return;
         event.preventDefault();
         const [x, y] = pointFromEvent(event);
         setPaths((current) => {
             if (!current.length) return ["M" + x + " " + y];
-            const nextPaths = [...current];
-            nextPaths[nextPaths.length - 1] += " L" + x + " " + y;
-            return nextPaths;
+            const next = [...current];
+            next[next.length - 1] += " L" + x + " " + y;
+            return next;
         });
     };
+    const stopStroke = () => {
+        drawing.current = false;
+        privacyDrawing.current = false;
+    };
 
-    const stopStroke = () => { drawing.current = false; };
+    const signPrivacyNotice = async (event) => {
+        event.preventDefault();
+        if (!privacyData || privacyData.status === "SIGNED") return;
+        if (!privacyRead || !privacyIntent) {
+            setError(es ? "Confirma que recibiste y revisaste el aviso. La constancia no renuncia a tus derechos." : "Confirm that you received and reviewed the notice. This acknowledgement does not waive your rights.");
+            return;
+        }
+        if (!privacyPaths.length || !privacyPaths.some((path) => /L/.test(path))) {
+            setError(es ? "Dibuja tu firma para dejar constancia de recepción." : "Draw your signature to acknowledge receipt.");
+            return;
+        }
+        setPrivacySigning(true);
+        setError("");
+        try {
+            await apiClient.signRentalPrivacyNotice(reservation.id, {
+                notice_hash: privacyData.noticeHash,
+                signer_name: signerName,
+                signature_intent: true,
+                signature_paths: privacyPaths,
+            });
+            setPrivacyData((current) => ({ ...current, status: "SIGNED", signerName }));
+            const result = await apiClient.rentalAgreement(reservation.id);
+            setAgreementData(result);
+            setSignerName(result.signerName || signerName);
+            setPaths(result.signaturePaths || []);
+            setReadAll(false);
+            setIntent(false);
+        } catch (requestError) {
+            setError(requestError.message || (es ? "No se pudo guardar la constancia." : "The acknowledgement could not be saved."));
+        } finally {
+            setPrivacySigning(false);
+        }
+    };
 
     const sign = async (event) => {
         event.preventDefault();
         if (!agreementData || agreementData.status === "SIGNED") return;
-        if (!intent) {
-            setError(es ? "Confirma que leíste y aceptas firmar este contrato." : "Confirm that you have read and agree to sign this agreement.");
+        if (!readAll || !intent) {
+            setError(es ? "Confirma que leíste el contrato y aceptas firmarlo electrónicamente." : "Confirm that you read the agreement and agree to sign it electronically.");
             return;
         }
         if (!paths.length || !paths.some((path) => /L/.test(path))) {
@@ -243,6 +316,10 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
                 signature_paths: paths,
             });
             setAgreementData((current) => ({ ...current, status: "SIGNED", signerName: result.signerName, signedAt: result.signedAt, signaturePaths: paths }));
+            const delivery = result.emailDelivery || {};
+            setEmailFeedback(delivery.status === "SENT"
+                ? (es ? "Brevo aceptó el envío de tu contrato PDF al correo de tu cuenta." : "Brevo accepted the PDF agreement email for your account address.")
+                : (es ? "La firma quedó guardada. El correo del contrato está pendiente de configurar; puedes descargar el PDF desde aquí." : "Your signature was saved. Agreement email delivery still needs configuration; you can download the PDF here."));
             onSigned?.(reservation.id);
         } catch (requestError) {
             setError(requestError.message || (es ? "No se pudo guardar la firma." : "The signature could not be saved."));
@@ -251,26 +328,113 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
         }
     };
 
+    const downloadPdf = async () => {
+        setPdfDownloading(true);
+        setError("");
+        try {
+            const blob = await apiClient.downloadSignedRentalAgreementPdf(reservation.id);
+            const url = window.URL.createObjectURL(blob);
+            const anchor = document.createElement("a");
+            anchor.href = url;
+            anchor.download = `Frankey-Rental-Agreement-${String(reservation.id).replace(/[^A-Za-z0-9_-]/g, "-")}.pdf`;
+            document.body.appendChild(anchor);
+            anchor.click();
+            anchor.remove();
+            window.URL.revokeObjectURL(url);
+        } catch (requestError) {
+            setError(requestError.message || (es ? "No se pudo descargar el PDF." : "The PDF could not be downloaded."));
+        } finally {
+            setPdfDownloading(false);
+        }
+    };
+
+    const resendEmail = async () => {
+        setEmailSending(true);
+        setError("");
+        setEmailFeedback("");
+        try {
+            const result = await apiClient.sendSignedRentalAgreementEmail(reservation.id);
+            const delivery = result.emailDelivery || {};
+            setEmailFeedback(delivery.status === "SENT"
+                ? (es ? "Brevo aceptó el envío del contrato al correo registrado." : "Brevo accepted the agreement email for the registered address.")
+                : (es ? "El PDF está firmado, pero el envío sigue pendiente. Revisa la configuración de Brevo en el servidor." : "The PDF is signed, but email delivery is still pending. Check the server's Brevo configuration."));
+        } catch (requestError) {
+            setError(requestError.message || (es ? "No se pudo solicitar el envío." : "Could not request the email."));
+        } finally {
+            setEmailSending(false);
+        }
+    };
+
     const signed = agreementData?.status === "SIGNED" || reservation.agreementStatus === "SIGNED";
+    const privacySigned = privacyData?.status === "SIGNED";
 
     return (
         <div className="rental-agreement">
             {reservation.status === "CONFIRMED" && (
                 <button type="button" className="rental-agreement__toggle" onClick={loadAgreement} disabled={loading || reservation.identityStatus !== "verified"}>
-                    {loading ? (es ? "Cargando contrato…" : "Loading agreement…") : signed ? (es ? "Ver contrato firmado" : "View signed agreement") : (es ? "Leer y firmar contrato" : "Read and sign agreement")}
+                    {loading ? (es ? "Cargando documentos…" : "Loading documents…") : signed ? (es ? "Ver documentos firmados" : "View signed documents") : (es ? "Revisar aviso y contrato" : "Review notice and agreement")}
                     <span>{opened ? "−" : "＋"}</span>
                 </button>
             )}
             {reservation.status === "CONFIRMED" && reservation.identityStatus !== "verified" && (
-                <p className="account-checkout-message">{es ? "Primero completa la verificación de identidad y espera la aprobación para habilitar el contrato." : "Complete identity verification and wait for approval before the agreement can be opened."}</p>
+                <p className="account-checkout-message">{es ? "Primero completa la verificación de identidad y espera la aprobación para habilitar los documentos." : "Complete identity verification and wait for approval before opening the documents."}</p>
             )}
             {error && <p className="account-checkout-message account-checkout-message--error" role="alert">{error}</p>}
-            {opened && agreementData && (
+            {opened && privacyData && !privacySigned && (
+                <div className="rental-agreement__body rental-privacy">
+                    <div className="rental-agreement__heading">
+                        <span>{es ? "DOCUMENTO 1 · PRIVACIDAD Y SEGURIDAD" : "DOCUMENT 1 · PRIVACY AND SECURITY"}</span>
+                        <strong>{privacyData.version}</strong>
+                    </div>
+                    <div className="rental-privacy__document">
+                        <h3>{privacyData.notice?.title}</h3>
+                        <p>{privacyData.notice?.intro}</p>
+                        <div className="rental-agreement__sections">
+                            {(privacyData.notice?.sections || []).map((section, index) => (
+                                <section key={section.title || index}>
+                                    <h4>{section.title}</h4>
+                                    <p>{section.body}</p>
+                                </section>
+                            ))}
+                        </div>
+                        <p className="rental-privacy__important">{privacyData.notice?.important}</p>
+                        <p className="rental-privacy__contact">{privacyData.notice?.contact}</p>
+                        <Link to="/privacy">{es ? "Consultar la política de privacidad completa" : "Read the full privacy policy"}</Link>
+                    </div>
+                    <form className="rental-agreement__sign-form" onSubmit={signPrivacyNotice}>
+                        <label className="rental-agreement__read">
+                            <input type="checkbox" checked={privacyRead} onChange={(event) => setPrivacyRead(event.target.checked)} />
+                            <span>{es ? "Confirmo que recibí el aviso y tuve oportunidad de leerlo completo." : "I confirm that I received this notice and had an opportunity to read it."}</span>
+                        </label>
+                        <label className="rental-agreement__name">
+                            {es ? "Nombre completo del titular de la reserva" : "Full name of the reservation holder"}
+                            <input value={signerName} onChange={(event) => setSignerName(event.target.value)} maxLength={160} autoComplete="name" required />
+                        </label>
+                        <div className="rental-agreement__signature-header">
+                            <strong>{es ? "Firma de recepción del aviso" : "Privacy notice acknowledgement signature"}</strong>
+                            <button type="button" onClick={() => setPrivacyPaths([])} disabled={privacySigning || privacyPaths.length === 0}>{es ? "Borrar firma" : "Clear signature"}</button>
+                        </div>
+                        <svg className="rental-signature-pad" viewBox="0 0 600 200" role="img" aria-label={es ? "Área para firmar la recepción del aviso" : "Area to sign the privacy notice acknowledgement"} onPointerDown={startPrivacyStroke} onPointerMove={continuePrivacyStroke} onPointerUp={stopStroke} onPointerCancel={stopStroke} onPointerLeave={stopStroke}>
+                            <line x1="18" y1="174" x2="582" y2="174" />
+                            {privacyPaths.map((path, index) => <path key={index} d={path} />)}
+                        </svg>
+                        <label className="rental-agreement__intent">
+                            <input type="checkbox" checked={privacyIntent} onChange={(event) => setPrivacyIntent(event.target.checked)} />
+                            <span>{privacyData.notice?.acknowledgement}</span>
+                        </label>
+                        <button className="button button--primary rental-agreement__submit" type="submit" disabled={privacySigning || !privacyRead || !privacyIntent || !signerName.trim() || !privacyPaths.some((path) => /L/.test(path))}>
+                            {privacySigning ? (es ? "Guardando constancia…" : "Saving acknowledgement…") : (es ? "Firmar constancia y continuar" : "Sign acknowledgement and continue")}
+                        </button>
+                        <p className="rental-agreement__footnote">{es ? "Esta firma registra únicamente la recepción del aviso; no autoriza publicidad, no elimina derechos legales y no sustituye otros consentimientos exigidos por ley." : "This signature records receipt only; it does not authorize marketing, remove legal rights or replace any consent required by law."}</p>
+                    </form>
+                </div>
+            )}
+            {opened && privacySigned && agreementData && (
                 <div className="rental-agreement__body">
                     <div className="rental-agreement__heading">
-                        <span>{es ? "CONTRATO DE ALQUILER" : "RENTAL AGREEMENT"}</span>
+                        <span>{es ? "DOCUMENTO 2 · CONTRATO DE ALQUILER" : "DOCUMENT 2 · RENTAL AGREEMENT"}</span>
                         <strong>{agreementData.version}</strong>
-                        <button type="button" className="rental-agreement__print" onClick={() => window.print()}>{es ? "Imprimir / guardar copia" : "Print / save a copy"}</button>
+                        <button type="button" className="rental-agreement__print" onClick={() => window.print()}>{es ? "Imprimir" : "Print"}</button>
                     </div>
                     <div className="rental-agreement__company">
                         <strong>{es ? "Arrendador" : "Rental company"}</strong>
@@ -292,28 +456,32 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
                     </div>
                     <div className="rental-agreement__sections">
                         {(agreementData.agreement?.sections || []).map((section, index) => (
-                            <section key={section.title || index}>
-                                <h4>{section.title}</h4>
-                                <p>{section.body}</p>
-                            </section>
+                            <section key={section.title || index}><h4>{section.title}</h4><p>{section.body}</p></section>
                         ))}
                         {agreementData.agreement?.additionalPolicy && (
-                            <section><h4>{es ? "Política adicional del servicio" : "Additional rental policy"}</h4><p>{agreementData.agreement.additionalPolicy}</p></section>
+                            <section><h4>{es ? "Condiciones particulares" : "Additional rental terms"}</h4><p>{agreementData.agreement.additionalPolicy}</p></section>
                         )}
                     </div>
                     <div className="rental-agreement__disclosures">
                         <strong>{es ? "Avisos importantes" : "Important disclosures"}</strong>
                         {(agreementData.agreement?.disclosures || []).map((item) => <p key={item}>{item}</p>)}
+                        <strong>{es ? "Referencias legales" : "Legal references"}</strong>
+                        {(agreementData.agreement?.legalReferences || []).map((item) => <p key={item}>{item}</p>)}
                     </div>
                     {signed ? (
                         <div className="rental-agreement__signed" role="status">
                             <strong>{es ? "Contrato firmado electrónicamente" : "Agreement electronically signed"}</strong>
                             <span>{agreementData.signerName || agreementData.agreement?.renter?.name} · {agreementData.signedAt ? new Date(agreementData.signedAt).toLocaleString(es ? "es-CO" : "en-US") : ""}</span>
-                            {((agreementData.signaturePaths || []).length > 0) && (
-                                <svg className="rental-signature-preview" viewBox="0 0 600 200" role="img" aria-label={es ? "Firma guardada" : "Saved signature"}>
+                            {(agreementData.signaturePaths || []).length > 0 && (
+                                <svg className="rental-signature-preview" viewBox="0 0 600 200" role="img" aria-label={es ? "Firma del contrato" : "Agreement signature"}>
                                     {(agreementData.signaturePaths || []).map((path, index) => <path key={index} d={path} />)}
                                 </svg>
                             )}
+                            {emailFeedback && <p className="rental-privacy__email-note" role="status">{emailFeedback}</p>}
+                            <div className="rental-privacy__actions">
+                                <button type="button" className="button button--primary" disabled={pdfDownloading} onClick={downloadPdf}>{pdfDownloading ? (es ? "Preparando PDF…" : "Preparing PDF…") : (es ? "Descargar expediente PDF" : "Download signed PDF packet")}</button>
+                                <button type="button" className="rental-agreement__print" disabled={emailSending} onClick={resendEmail}>{emailSending ? (es ? "Solicitando envío…" : "Requesting email…") : (es ? "Enviar copia a mi correo" : "Email me another copy")}</button>
+                            </div>
                         </div>
                     ) : agreementData.agreement?.legalSetupComplete ? (
                         <form className="rental-agreement__sign-form" onSubmit={sign}>
@@ -326,20 +494,10 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
                                 <input value={signerName} onChange={(event) => setSignerName(event.target.value)} maxLength={160} autoComplete="name" required />
                             </label>
                             <div className="rental-agreement__signature-header">
-                                <strong>{es ? "Firma con tu dedo o con el mouse" : "Sign with your finger or mouse"}</strong>
+                                <strong>{es ? "Firma del contrato con el dedo o el mouse" : "Sign the agreement with your finger or mouse"}</strong>
                                 <button type="button" onClick={() => setPaths([])} disabled={signing || paths.length === 0}>{es ? "Borrar firma" : "Clear signature"}</button>
                             </div>
-                            <svg
-                                className="rental-signature-pad"
-                                viewBox="0 0 600 200"
-                                role="img"
-                                aria-label={es ? "Área para dibujar la firma electrónica" : "Draw your electronic signature"}
-                                onPointerDown={startStroke}
-                                onPointerMove={continueStroke}
-                                onPointerUp={stopStroke}
-                                onPointerCancel={stopStroke}
-                                onPointerLeave={stopStroke}
-                            >
+                            <svg className="rental-signature-pad" viewBox="0 0 600 200" role="img" aria-label={es ? "Área para firmar el contrato de alquiler" : "Draw the rental agreement signature"} onPointerDown={startStroke} onPointerMove={continueStroke} onPointerUp={stopStroke} onPointerCancel={stopStroke} onPointerLeave={stopStroke}>
                                 <line x1="18" y1="174" x2="582" y2="174" />
                                 {paths.map((path, index) => <path key={index} d={path} />)}
                             </svg>
@@ -350,17 +508,16 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
                             <button className="button button--primary rental-agreement__submit" type="submit" disabled={signing || !readAll || !intent || !signerName.trim() || !paths.some((path) => /L/.test(path))}>
                                 {signing ? (es ? "Guardando firma…" : "Saving signature…") : (es ? "Firmar contrato de alquiler" : "Sign rental agreement")}
                             </button>
-                            <p className="rental-agreement__footnote">{!readAll ? (es ? "Marca la declaración de lectura para habilitar la firma." : "Confirm that you have read the agreement to enable signing.") : (es ? "Se guardan la versión del contrato, el hash del texto, la firma trazada, la cuenta autenticada y la fecha y hora de aceptación." : "The agreement version, text hash, drawn signature, authenticated account and acceptance timestamp are saved.")}</p>
+                            <p className="rental-agreement__footnote">{es ? "Se guardan la versión del contrato, el hash del texto, la constancia de privacidad, ambas firmas, la cuenta autenticada y la fecha y hora de aceptación." : "The agreement version, document hash, privacy acknowledgement, both signatures, authenticated account and acceptance timestamp are recorded."}</p>
                         </form>
                     ) : (
-                        <p className="identity-setup-message" role="status">{es ? "La firma está bloqueada hasta que el administrador complete la razón social, el domicilio y el teléfono comercial en Panel administrativo → Contenido del sitio → Contrato." : "Signing is locked until an administrator completes the legal entity name, business address and business phone under Admin → Website content → Rental agreement."}</p>
+                        <p className="identity-setup-message identity-setup-message--warning">{es ? "La firma del contrato permanece bloqueada hasta completar la razón social, el domicilio comercial de California y el teléfono en Panel administrativo → Contenido del sitio → Contrato." : "The lease signature remains locked until the California legal entity name, business address and business phone are completed in Admin → Website content → Rental agreement."}</p>
                     )}
                 </div>
             )}
         </div>
     );
 }
-
 function Reservations({ t, reservations, payments = [], language = "es", paymentAvailable = false }) {
     const es = language === "es";
     const [payingId, setPayingId] = useState("");
