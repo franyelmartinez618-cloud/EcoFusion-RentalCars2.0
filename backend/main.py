@@ -4806,7 +4806,7 @@ def my_reservations(
 
 
 
-RENTAL_AGREEMENT_VERSION = "FRANKEY-CA-RENTAL-2026-01"
+RENTAL_AGREEMENT_VERSION = "FRANKEY-CA-RENTAL-2026-02"
 
 
 def _agreement_canonical_json(payload: dict) -> str:
@@ -6783,7 +6783,7 @@ def update_admin_site_configuration(payload: SiteConfigurationPatch, request: Re
     for key, limit in (("legalEntityName", 200), ("businessAddress", 500), ("businessPhone", 40), ("businessLicenseNumber", 100)):
         if key in settings and (not isinstance(settings[key], str) or len(settings[key].strip()) > limit):
             raise HTTPException(422, f"Invalid value for {key}")
-    if "businessEmail" in settings and (not isinstance(settings["businessEmail"], str) or len(settings["businessEmail"].strip()) > 254 or (settings["businessEmail"].strip() and not re.fullmatch(r"[^@\\s]+@[^@\\s]+\\.[^@\\s]+", settings["businessEmail"].strip()))):
+    if "businessEmail" in settings and (not isinstance(settings["businessEmail"], str) or len(settings["businessEmail"].strip()) > 254 or (settings["businessEmail"].strip() and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", settings["businessEmail"].strip()))):
         raise HTTPException(422, "Invalid business email")
     row = s.query(SiteConfiguration).filter(SiteConfiguration.id == 1).with_for_update().first()
     if not row:
