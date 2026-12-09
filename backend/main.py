@@ -1062,6 +1062,8 @@ class RentalAgreement(Base):
     signed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     signer_ip: Mapped[str] = mapped_column(String(64), default="")
     signer_user_agent: Mapped[str] = mapped_column(String(300), default="")
+    signature_paths: Mapped[list] = mapped_column(JSON, default=list)
+    signature_hash: Mapped[str] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
@@ -2424,6 +2426,7 @@ class RentalAgreementSignPayload(BaseModel):
     agreement_hash: str = Field(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")
     signer_name: str = Field(min_length=2, max_length=160)
     signature_intent: bool
+    signature_paths: list[str] = Field(min_length=1, max_length=20)
 
 
 class AdminPushSubscriptionPayload(BaseModel):
@@ -4779,6 +4782,11 @@ def my_reservations(
         .all()
     )
 
+    reservation_ids = [r.id for r, _ in rows]
+    agreements = {
+        item.reservation_id: item
+        for item in s.query(RentalAgreement).filter(RentalAgreement.reservation_id.in_(reservation_ids)).all()
+    } if reservation_ids else {}
     return [
         {
             "id": r.public_id,
@@ -4788,6 +4796,8 @@ def my_reservations(
             "status": r.status,
             "total": float(r.total),
             "currency": r.currency,
+            "agreementStatus": agreements[r.id].status if r.id in agreements else "NOT_STARTED",
+            "agreementSignedAt": agreements[r.id].signed_at.isoformat() if r.id in agreements and agreements[r.id].signed_at else None,
         }
         for r, v in rows
     ]
@@ -4936,6 +4946,8 @@ def get_rental_agreement(reservation_id: str, request: Request, s: DBSession = D
         "agreement": agreement.agreement_json,
         "signerName": agreement.signer_name or (f"{customer.first_name} {customer.last_name}").strip() or user.name,
         "signedAt": agreement.signed_at.isoformat() if agreement.signed_at else None,
+        "signaturePaths": agreement.signature_paths or [],
+        "signatureHash": agreement.signature_hash or "",
     }
 
 
@@ -4958,6 +4970,11 @@ def sign_rental_agreement(reservation_id: str, payload: RentalAgreementSignPaylo
         raise HTTPException(409, "Este contrato ya está firmado.")
     if not payload.signature_intent:
         raise HTTPException(400, "Debes confirmar expresamente que deseas firmar electrónicamente.")
+    if not payload.signature_paths or any(
+        len(path) > 4096 or not re.fullmatch(r"[MmLlHhVvQqTtCcSsAaZz0-9,.\\s+\\-]+", path)
+        for path in payload.signature_paths
+    ):
+        raise HTTPException(422, "Dibuja tu firma en el recuadro antes de continuar.")
     if not hmac.compare_digest(payload.agreement_hash, row.agreement_hash):
         raise HTTPException(409, "El contrato cambió. Vuelve a abrirlo y revisa la versión actualizada.")
     expected_name = " ".join((f"{customer.first_name} {customer.last_name}".strip() or user.name).casefold().split())
@@ -4969,13 +4986,15 @@ def sign_rental_agreement(reservation_id: str, payload: RentalAgreementSignPaylo
     row.signer_name = payload.signer_name.strip()[:160]
     row.signature_method = "typed_name_and_explicit_intent"
     row.signature_intent = True
+    row.signature_paths = payload.signature_paths
+    row.signature_hash = hashlib.sha256(_agreement_canonical_json(payload.signature_paths).encode("utf-8")).hexdigest()
     row.signed_at = clock
     row.signer_ip = (request.headers.get("CF-Connecting-IP") or (request.client.host if request.client else ""))[:64]
     row.signer_user_agent = request.headers.get("User-Agent", "")[:300]
     row.updated_at = clock
     audit(s, request, user.id, "rental_agreement_signed", "rental_agreements", row.id, {
         "reservationId": reservation.public_id, "version": row.version, "agreementHash": row.agreement_hash,
-        "signatureMethod": row.signature_method,
+        "signatureMethod": row.signature_method, "signatureHash": row.signature_hash,
     })
     s.commit()
     return {"ok": True, "status": row.status, "version": row.version, "agreementHash": row.agreement_hash, "signedAt": row.signed_at.isoformat(), "signerName": row.signer_name}
@@ -5554,6 +5573,10 @@ async def create_checkout(
         )
     if r.status != "CONFIRMED":
         raise HTTPException(409, "Payment is available only after the rental request is approved.")
+
+    signed_agreement = s.query(RentalAgreement).filter_by(reservation_id=r.id, user_id=u.id, status="SIGNED").first()
+    if not signed_agreement:
+        raise HTTPException(409, "Lee y firma el contrato de alquiler antes de continuar al pago.")
 
     if PAYMENT_MODE == "demo":
         payment, reused = create_demo_payment_link(s, r, u.id, request)
@@ -6540,6 +6563,11 @@ def admin_reservations(
         .all()
     )
 
+    reservation_ids = [r.id for r, _, _, _ in rows]
+    agreements = {
+        item.reservation_id: item
+        for item in s.query(RentalAgreement).filter(RentalAgreement.reservation_id.in_(reservation_ids)).all()
+    } if reservation_ids else {}
     return [
         {
             "id": r.public_id,
@@ -6553,6 +6581,8 @@ def admin_reservations(
             "vehicleId": r.vehicle_id,
             "status": r.status,
             "identityStatus": user.identity_status,
+            "agreementStatus": agreements[r.id].status if r.id in agreements else "NOT_STARTED",
+            "agreementSignedAt": agreements[r.id].signed_at.isoformat() if r.id in agreements and agreements[r.id].signed_at else None,
             "pickupAt": r.pickup_at.isoformat(),
             "returnAt": r.return_at.isoformat(),
             "total": float(r.total),
