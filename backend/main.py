@@ -4850,7 +4850,7 @@ def build_rental_agreement_payload(s: DBSession, reservation: Reservation, custo
             },
             {
                 "title": "2. Requisitos del conductor y conductores autorizados",
-                "body": "El arrendatario declara que cuenta con una licencia de conducir vigente y que cumple el requisito mínimo de edad de FRANKEY (20 años). Solo podrán conducir el arrendatario y las personas que sean conductores autorizados conforme a la ley de California o que estén expresamente identificadas y autorizadas en el contrato individual. La definición de conductor autorizado se rige por California Civil Code § 1939.01(e); cualquier tarifa por conductor adicional debe respetar las excepciones y límites legales aplicables, incluido § 1939.19.",
+                "body": "El arrendatario declara que cuenta con una licencia de conducir vigente y que cumple el requisito mínimo de edad de FRANKEY (20 años). Solo podrán conducir el arrendatario y las personas que sean conductores autorizados conforme a la ley de California o que estén expresamente identificadas y autorizadas en el contrato individual. La definición de conductor autorizado se rige por California Civil Code § 1939.01(e). Si se aplica una tarifa por conductor adicional, FRANKEY debe respetar § 1939.19 y sus excepciones, incluidas las aplicables al cónyuge, ciertos familiares y conductores empleados o compañeros de trabajo que cumplan los requisitos legales.",
             },
             {
                 "title": "3. Uso responsable y cuidado del vehículo",
@@ -4858,11 +4858,11 @@ def build_rental_agreement_payload(s: DBSession, reservation: Reservation, custo
             },
             {
                 "title": "4. Accidentes, robo, daños y responsabilidad",
-                "body": "En caso de accidente, el arrendatario deberá detenerse en un lugar seguro, solicitar asistencia de emergencia cuando sea necesario, informar a las autoridades cuando corresponda y avisar a FRANKEY tan pronto como sea razonablemente posible. La responsabilidad económica del arrendatario no se amplía por esta cláusula más allá de lo permitido por la legislación aplicable. Para alquileres sujetos al capítulo de California Civil Code §§ 1939.01 y siguientes, los límites y supuestos de responsabilidad se interpretan conforme, entre otros, a §§ 1939.03 y 1939.05; no se establece una responsabilidad ilimitada ni una renuncia a derechos legales.",
+                "body": "En caso de accidente, el arrendatario deberá detenerse en un lugar seguro, solicitar asistencia de emergencia cuando sea necesario, informar a las autoridades cuando corresponda y avisar a FRANKEY tan pronto como sea razonablemente posible. La responsabilidad económica del arrendatario no se amplía por esta cláusula más allá de lo permitido por la legislación aplicable. Para alquileres sujetos al capítulo de California Civil Code §§ 1939.01 y siguientes, la responsabilidad permitida por daños y robo queda sujeta a §§ 1939.03 y 1939.05: los importes de reparación deben calcularse con los conceptos y límites legales de piezas, mano de obra y cargos permitidos. No se establece una responsabilidad ilimitada ni una renuncia a derechos legales.",
             },
             {
                 "title": "5. Exención opcional por daños e seguros",
-                "body": "Este resumen no incluye por sí solo una exención opcional por daños (damage waiver) ni la compra de un seguro adicional. Si FRANKEY ofrece una exención o un producto de seguro, sus condiciones, precio, alcance, exclusiones y aceptación o rechazo deberán mostrarse por separado antes de contratarse. Cualquier exención por daños deberá ajustarse a California Civil Code § 1939.09. La compra de un seguro opcional no debe presentarse como obligatoria; una cobertura personal o de tarjeta podría ser duplicada y el arrendatario debe consultar a su aseguradora sobre sus propias coberturas y deducibles.",
+                "body": "Este resumen no incluye por sí solo una exención opcional por daños (damage waiver) ni la compra de un seguro adicional. Nunca se exige comprar una exención, seguro u otro servicio opcional para alquilar. Si FRANKEY llega a ofrecer una exención por daños, deberá mostrar su alcance, precio y exclusiones conforme a California Civil Code §§ 1939.09 y 1939.13. Si ofrece seguro de alquiler, solo podrá hacerlo cuando cumpla los requisitos de licencia, materiales escritos, evidencia de cobertura y avisos reconocidos por California Insurance Code § 1758.86(c). El seguro puede duplicar una cobertura que el arrendatario ya tenga; FRANKEY no evalúa las pólizas personales del cliente.",
             },
             {
                 "title": "6. Precio y cargos de esta reserva",
@@ -4874,11 +4874,11 @@ def build_rental_agreement_payload(s: DBSession, reservation: Reservation, custo
             },
             {
                 "title": "8. Documentos y privacidad",
-                "body": "Los documentos de identidad se procesan para verificar la identidad, la licencia y la elegibilidad de alquiler; el acceso debe limitarse al personal autorizado y los archivos se almacenan cifrados. El tratamiento de números de licencia, identificación estatal o pasaporte debe describirse en el aviso de privacidad y en el aviso de recopilación aplicable, con el propósito y el período o criterio de conservación. El arrendatario puede consultar el aviso de privacidad de FRANKEY para conocer las prácticas de datos y los derechos aplicables.",
+                "body": "Los documentos de identidad se procesan para verificar la identidad, la licencia y la elegibilidad de alquiler; el acceso se limita al personal autorizado y los archivos se almacenan cifrados. Cuando la California Consumer Privacy Act (CCPA/CPRA) sea aplicable, números de licencia, identificación estatal y pasaporte se consideran información personal sensible; el aviso en el punto de recopilación debe explicar las categorías, finalidades y períodos o criterios de conservación, y el cliente conserva los derechos que la ley le otorgue. Consulta el aviso de privacidad vigente de FRANKEY antes de firmar.",
             },
             {
                 "title": "9. Firma electrónica e intención",
-                "body": "Al escribir su nombre completo, marcar la casilla de aceptación y pulsar el botón de firma, el arrendatario adopta ese nombre como su firma electrónica y manifiesta la intención de firmar este registro electrónico. FRANKEY conserva la versión, el hash del texto mostrado, la fecha y hora, la cuenta autenticada y datos técnicos de auditoría. California Civil Code § 1633.7 reconoce que un registro o firma no pierde efecto únicamente por ser electrónico; la atribución y la intención de firmar deben poder demostrarse conforme a las circunstancias y la ley aplicable.",
+                "body": "Al escribir su nombre completo, marcar la casilla de aceptación y pulsar el botón de firma, el arrendatario adopta ese nombre como su firma electrónica y manifiesta la intención de firmar este registro electrónico. FRANKEY conserva la versión, el hash del texto mostrado, la fecha y hora, la cuenta autenticada y datos técnicos de auditoría. California Civil Code §§ 1633.7 y 1633.9 reconocen los registros y firmas electrónicas y regulan su atribución; por ello se registra la sesión autenticada, el hash del contrato, el trazo adoptado, la fecha y hora, y la declaración expresa de intención. La atribución y la intención se valoran conforme al contexto y las circunstancias de la transacción.",
             },
             {
                 "title": "10. Orden de aplicación",
@@ -4887,10 +4887,10 @@ def build_rental_agreement_payload(s: DBSession, reservation: Reservation, custo
         ],
         "additionalPolicy": additional_policy,
         "legalReferences": [
-            "California Civil Code §§ 1939.01, 1939.03, 1939.05, 1939.09 and 1939.19",
-            "California Civil Code § 1633.7 (Uniform Electronic Transactions Act)",
-            "California Insurance Code § 1758.86(c), when optional rental insurance is offered",
-            "California Consumer Privacy Act / CPRA notice and sensitive-personal-information requirements, as applicable",
+            "California Civil Code §§ 1939.01, 1939.03, 1939.05, 1939.09, 1939.13 and 1939.19",
+            "California Civil Code §§ 1633.7 and 1633.9 (Uniform Electronic Transactions Act)",
+            "California Insurance Code § 1758.86(c), if rental insurance is offered",
+            "California Consumer Privacy Act / CPRA, including §§ 1798.100 and 1798.140, where applicable",
         ],
         "disclosures": [
             "No optional insurance or damage waiver is selected by this signature unless separately itemized and accepted.",
@@ -4973,7 +4973,7 @@ def sign_rental_agreement(reservation_id: str, payload: RentalAgreementSignPaylo
     if not payload.signature_intent:
         raise HTTPException(400, "Debes confirmar expresamente que deseas firmar electrónicamente.")
     if not payload.signature_paths or any(
-        len(path) > 4096 or not re.fullmatch(r"[MmLlHhVvQqTtCcSsAaZz0-9,.\\s+\\-]+", path)
+        len(path) > 4096 or not re.fullmatch(r"[MmLlHhVvQqTtCcSsAaZz0-9,.\s+-]+", path)
         for path in payload.signature_paths
     ):
         raise HTTPException(422, "Dibuja tu firma en el recuadro antes de continuar.")
