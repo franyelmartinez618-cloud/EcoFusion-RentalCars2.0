@@ -25,6 +25,7 @@ export default function AdminNotificationConsent({ user, language = "es" }) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const [supported, setSupported] = useState(true);
+    const [permissionDenied, setPermissionDenied] = useState(typeof Notification !== "undefined" && Notification.permission === "denied");
 
     const userKey = String(user?.id || "admin");
     const acceptedKey = `${STORAGE_PREFIX}:accepted:${userKey}`;
@@ -43,28 +44,42 @@ export default function AdminNotificationConsent({ user, language = "es" }) {
 
         let permission = Notification.permission;
         if (permission === "default" && askPermission) permission = await Notification.requestPermission();
+        setPermissionDenied(permission === "denied");
+        if (permission === "denied") {
+            throw new Error(es
+                ? "El navegador bloqueó las notificaciones. Abre los permisos del sitio junto a la dirección, entra en Notificaciones, selecciona Permitir y vuelve a cargar el panel."
+                : "Your browser blocked notifications. Open the site permissions next to the address bar, set Notifications to Allow, then reload the admin panel.");
+        }
         if (permission !== "granted") {
             throw new Error(es
                 ? "No se concedió el permiso. Puedes activarlo en los ajustes de notificaciones del navegador."
                 : "Permission was not granted. You can enable it in the browser notification settings.");
         }
 
-        const config = await apiClient.devicePushConfig();
+        const config = await apiClient.adminPushConfig();
         if (!config?.enabled || !config.publicKey) {
             throw new Error(es
                 ? "Las notificaciones del servidor todavía no están configuradas. Los avisos seguirán apareciendo dentro del panel."
                 : "Server push notifications are not configured yet. Alerts will still appear inside the admin panel.");
         }
 
-        const registration = await navigator.serviceWorker.register("/push-sw.js");
-        let subscription = await registration.pushManager.getSubscription();
+        const registration = await navigator.serviceWorker.register("/admin-push-sw.js", { scope: "/" });
+        await registration.update().catch(() => undefined);
+        const readyRegistration = await navigator.serviceWorker.ready;
+        const activeRegistration = readyRegistration.scope === registration.scope ? readyRegistration : registration;
+        if (!activeRegistration.active) {
+            throw new Error(es
+                ? "El servicio de notificaciones aún se está activando. Recarga el panel e inténtalo de nuevo."
+                : "The notification service is still activating. Reload the admin panel and try again.");
+        }
+        let subscription = await activeRegistration.pushManager.getSubscription();
         if (!subscription) {
-            subscription = await registration.pushManager.subscribe({
+            subscription = await activeRegistration.pushManager.subscribe({
                 userVisibleOnly: true,
                 applicationServerKey: decodeApplicationServerKey(config.publicKey),
             });
         }
-        await apiClient.saveDevicePushSubscription(subscription.toJSON());
+        await apiClient.adminSavePushSubscription(subscription.toJSON());
     }, [es]);
 
     useEffect(() => {
@@ -155,12 +170,19 @@ export default function AdminNotificationConsent({ user, language = "es" }) {
                         : <>Hello, <strong>{label}</strong>. Receive new reservation, payment, inquiry and identity alerts on this device, even when the admin panel is closed.</>}
                 </p>
                 {!supported && <p className="admin-push-consent__error">{es ? "Tu navegador no admite notificaciones web." : "Your browser does not support web notifications."}</p>}
+                {permissionDenied && <div className="admin-push-consent__error" role="alert">
+                    <strong>{es ? "Permiso bloqueado por el navegador" : "Permission blocked by the browser"}</strong>
+                    <p>{es
+                        ? "En Chrome o Brave: pulsa el icono de controles a la izquierda de la dirección web → Configuración del sitio → Notificaciones → Permitir. Después vuelve a cargar este panel. La página no puede cambiar un permiso que el navegador haya denegado."
+                        : "In Chrome or Brave: click the site controls icon to the left of the address → Site settings → Notifications → Allow. Then reload this panel. A webpage cannot override a permission denied by the browser."}</p>
+                    <button type="button" onClick={() => window.location.reload()} disabled={busy}>{es ? "Ya lo permití · Recargar panel" : "I allowed it · Reload panel"}</button>
+                </div>}
                 {error && <p className="admin-push-consent__error" role="alert">{error}</p>}
                 <div className="admin-push-consent__actions">
                     <button type="button" className="admin-push-consent__decline" onClick={decline} disabled={busy}>
                         {es ? "Ahora no" : "Not now"}
                     </button>
-                    <button type="button" className="admin-push-consent__accept" onClick={accept} disabled={busy || !supported}>
+                    <button type="button" className="admin-push-consent__accept" onClick={accept} disabled={busy || !supported || permissionDenied}>
                         {busy ? (es ? "Activando…" : "Enabling…") : (es ? "Sí, activar avisos" : "Yes, enable alerts")}
                     </button>
                 </div>
