@@ -7154,7 +7154,7 @@ def admin_customer_cleanup(request: Request, s: DBSession = Depends(db)):
                     # Preserve financial and contractual foreign keys; remove account access and PII.
                     user.firebase_uid = f"deleted-{user.id}-{uuid.uuid4().hex[:16]}"
                     user.name = "Cuenta eliminada"
-                    user.email = ""
+                    user.email = f"deleted+{user.id}@invalid.local"
                     user.phone = ""
                     user.phone_verified = False
                     user.contact_verified = False
