@@ -127,6 +127,24 @@ export async function api(path, options = {}) {
   }
 }
 
+async function requestPrivatePdf(path) {
+  const headers = {};
+  if (appCheck) {
+    try {
+      const token = await getToken(appCheck, false);
+      if (token?.token) headers["X-Firebase-AppCheck"] = token.token;
+    } catch {
+      // App Check is optional until enforcement is enabled by the backend.
+    }
+  }
+  const response = await fetch(`${API}${path}`, { method: "GET", credentials: "include", headers });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw errorFromResponse(response, data);
+  }
+  return response.blob();
+}
+
 export const apiClient = {
   me: () => api("/auth/me"),
   health: () => api("/health"),
@@ -151,8 +169,12 @@ export const apiClient = {
   },
   createReservation: (payload) => api("/account/reservations", { method: "POST", body: JSON.stringify(payload) }),
   checkout: (reservationId) => api(`/account/reservations/${encodeURIComponent(reservationId)}/checkout`, { method: "POST" }),
+  rentalPrivacyNotice: (reservationId, locale = "es") => api(`/account/reservations/${encodeURIComponent(reservationId)}/privacy-notice?${new URLSearchParams({ locale }).toString()}`),
+  signRentalPrivacyNotice: (reservationId, payload) => api(`/account/reservations/${encodeURIComponent(reservationId)}/privacy-notice/sign`, { method: "POST", body: JSON.stringify(payload) }),
   rentalAgreement: (reservationId) => api(`/account/reservations/${encodeURIComponent(reservationId)}/agreement`),
   signRentalAgreement: (reservationId, payload) => api(`/account/reservations/${encodeURIComponent(reservationId)}/agreement/sign`, { method: "POST", body: JSON.stringify(payload) }),
+  sendSignedRentalAgreementEmail: (reservationId) => api(`/account/reservations/${encodeURIComponent(reservationId)}/agreement/email`, { method: "POST", body: JSON.stringify({}) }),
+  downloadSignedRentalAgreementPdf: (reservationId) => requestPrivatePdf(`/account/reservations/${encodeURIComponent(reservationId)}/agreement/pdf`),
   identityStatus: () => api("/account/identity"),
   uploadIdentityDocument: (documentType, file, consent) => {
     const form = new FormData();
