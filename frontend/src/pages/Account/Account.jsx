@@ -389,6 +389,13 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
                     </div>
                     <div className="rental-privacy__document">
                         <h3>{privacyData.notice?.title}</h3>
+                        <div className="rental-agreement__company">
+                            <strong>{es ? "Responsable del alquiler" : "Rental operator"}</strong>
+                            <span>{privacyData.notice?.company?.legalEntityName || (es ? "Razón social pendiente de configurar" : "Legal entity not configured")}</span>
+                            <small>{privacyData.notice?.company?.tradeName}</small>
+                            <span>{privacyData.notice?.company?.businessAddress || (es ? "Domicilio pendiente de configurar" : "Business address pending")}</span>
+                            <span>{privacyData.notice?.company?.businessPhone || (es ? "Teléfono pendiente de configurar" : "Business phone pending")}{privacyData.notice?.company?.businessEmail ? " · " + privacyData.notice.company.businessEmail : ""}</span>
+                        </div>
                         <p>{privacyData.notice?.intro}</p>
                         <div className="rental-agreement__sections">
                             {(privacyData.notice?.sections || []).map((section, index) => (
@@ -402,6 +409,7 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
                         <p className="rental-privacy__contact">{privacyData.notice?.contact}</p>
                         <Link to="/privacy">{es ? "Consultar la política de privacidad completa" : "Read the full privacy policy"}</Link>
                     </div>
+                    {privacyData.notice?.legalIdentityComplete ? (
                     <form className="rental-agreement__sign-form" onSubmit={signPrivacyNotice}>
                         <label className="rental-agreement__read">
                             <input type="checkbox" checked={privacyRead} onChange={(event) => setPrivacyRead(event.target.checked)} />
@@ -428,6 +436,9 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
                         </button>
                         <p className="rental-agreement__footnote">{es ? "Esta firma registra únicamente la recepción del aviso; no autoriza publicidad, no elimina derechos legales y no sustituye otros consentimientos exigidos por ley." : "This signature records receipt only; it does not authorize marketing, remove legal rights or replace any consent required by law."}</p>
                     </form>
+                    ) : (
+                        <p className="identity-setup-message identity-setup-message--warning">{es ? "Puedes leer el aviso, pero la constancia no se podrá firmar hasta que el administrador complete la razón social, el domicilio comercial de California y el teléfono del responsable." : "You can read the notice, but its receipt cannot be signed until the administrator completes the operator's legal name, California business address and business phone."}</p>
+                    )}
                 </div>
             )}
             {opened && privacySigned && agreementData && (
