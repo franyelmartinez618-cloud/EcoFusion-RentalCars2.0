@@ -96,6 +96,13 @@ export default function AdminSecuritySettings({ language = "es", flash }) {
                             : "The recovery login can only send codes to this verified address."}</small>
                     </div>
 
+                    {!settings?.emailDeliveryConfigured && (
+                        <p className="admin-security-provider-warning" role="status">
+                            {es
+                                ? "El envío de códigos está bloqueado hasta configurar Sender en Render: SENDER_API_TOKEN y SENDER_FROM_EMAIL. El correo no se ha vinculado todavía."
+                                : "Verification emails are blocked until Sender is configured in Render: SENDER_API_TOKEN and SENDER_FROM_EMAIL. No recovery email has been linked yet."}
+                        </p>
+                    )}
                     {!sent ? (
                         <form className="admin-security-form" onSubmit={requestCode}>
                             <label>
@@ -110,7 +117,7 @@ export default function AdminSecuritySettings({ language = "es", flash }) {
                                     required
                                 />
                             </label>
-                            <button className="admin-button admin-button--primary" type="submit" disabled={busy || !email.trim()}>
+                            <button className="admin-button admin-button--primary" type="submit" disabled={busy || !email.trim() || settings?.emailDeliveryConfigured === false}>
                                 {busy ? (es ? "Enviando código…" : "Sending code…") : (es ? "Enviar código de verificación" : "Send verification code")}
                             </button>
                         </form>
@@ -151,6 +158,7 @@ export default function AdminSecuritySettings({ language = "es", flash }) {
                 </div>
                 <div className="admin-security-status-list">
                     <div><span>{es ? "Correo de recuperación" : "Recovery email"}</span>{status(Boolean(settings?.recoveryEmail))}</div>
+                    <div><span>{es ? "Correo transaccional habilitado" : "Transactional email enabled"}</span>{status(Boolean(settings?.emailDeliveryConfigured))}</div>
                     <div><span>{es ? "Sesión administrativa de 15 minutos" : "15-minute administrator session"}</span>{status(Boolean(settings?.sessionTtlSeconds && settings.sessionTtlSeconds <= 900))}</div>
                     <div><span>Square</span>{status(Boolean(settings?.squareConfigured))}</div>
                     <div><span>{es ? "Webhook de pagos" : "Payments webhook"}</span>{status(Boolean(settings?.squareWebhookConfigured))}</div>
