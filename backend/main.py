@@ -134,7 +134,14 @@ TERMS_VERSION = os.getenv("TERMS_VERSION", "2026-09-16").strip() or "2026-09-16"
 MAX_BODY_BYTES = 1024 * 1024
 MAX_IDENTITY_DOCUMENT_BYTES = 10 * 1024 * 1024
 IDENTITY_DOCUMENT_ENCRYPTION_KEY = os.getenv("IDENTITY_DOCUMENT_ENCRYPTION_KEY", "").strip()
-IDENTITY_DOCUMENT_TYPES = {"driver_license", "government_id"}
+IDENTITY_DOCUMENT_UPLOAD_TYPES = {"driver_license", "driver_license_front", "government_id", "government_id_front", "government_id_back", "passport"}
+
+
+def identity_documents_are_complete(document_types: set[str]) -> bool:
+    """Require license plus both ID-card sides or a passport data page."""
+    has_license = bool({"driver_license", "driver_license_front"} & document_types)
+    has_id_card = {"government_id_front", "government_id_back"}.issubset(document_types)
+    return has_license and (has_id_card or "passport" in document_types)
 IDENTITY_DOCUMENT_BLOB = LargeBinary().with_variant(MEDIUMBLOB(), "mysql")
 
 ADMIN_SESSION_TTL = max(900, min(SESSION_TTL, int(os.getenv("ADMIN_SESSION_TTL_SECONDS", "900"))))
@@ -1035,6 +1042,29 @@ class IdentityDocument(Base):
     reviewed_by: Mapped[Optional[int]] = mapped_column(DB_BIGINT, nullable=True)
     reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+
+class RentalAgreement(Base):
+    __tablename__ = "rental_agreements"
+    __table_args__ = (UniqueConstraint("reservation_id", name="uq_rental_agreements_reservation"),)
+
+    id: Mapped[int] = mapped_column(DB_BIGINT, primary_key=True, autoincrement=True)
+    reservation_id: Mapped[int] = mapped_column(DB_BIGINT, ForeignKey("reservations.id", ondelete="RESTRICT"), index=True)
+    user_id: Mapped[int] = mapped_column(DB_BIGINT, ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    version: Mapped[str] = mapped_column(String(48))
+    agreement_hash: Mapped[str] = mapped_column(String(64))
+    agreement_json: Mapped[dict] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(20), default="PENDING", index=True)
+    signer_name: Mapped[str] = mapped_column(String(160), default="")
+    signature_method: Mapped[str] = mapped_column(String(40), default="")
+    signature_intent: Mapped[bool] = mapped_column(Boolean, default=False)
+    signed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    signer_ip: Mapped[str] = mapped_column(String(64), default="")
+    signer_user_agent: Mapped[str] = mapped_column(String(300), default="")
+    signature_paths: Mapped[list] = mapped_column(JSON, default=list)
+    signature_hash: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
 
@@ -2390,6 +2420,13 @@ class RegistrationEmailCodeVerify(RegistrationEmailCodeRequest):
 class IdentityDocumentReviewPayload(BaseModel):
     status: Literal["verified", "failed"]
     reason: str = Field(default="", max_length=500)
+
+
+class RentalAgreementSignPayload(BaseModel):
+    agreement_hash: str = Field(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")
+    signer_name: str = Field(min_length=2, max_length=160)
+    signature_intent: bool
+    signature_paths: list[str] = Field(min_length=1, max_length=20)
 
 
 class AdminPushSubscriptionPayload(BaseModel):
@@ -4191,6 +4228,7 @@ def admin_security(
 
     return {
         "recoveryEmail": recovery_binding.email if recovery_binding else "",
+        "emailDeliveryConfigured": bool(SENDER_API_TOKEN and SENDER_FROM_EMAIL),
         "sessionTtlSeconds": ADMIN_SESSION_TTL,
         "csrf": True,
         "parameterizedSql": True,
@@ -4745,6 +4783,11 @@ def my_reservations(
         .all()
     )
 
+    reservation_ids = [r.id for r, _ in rows]
+    agreements = {
+        item.reservation_id: item
+        for item in s.query(RentalAgreement).filter(RentalAgreement.reservation_id.in_(reservation_ids)).all()
+    } if reservation_ids else {}
     return [
         {
             "id": r.public_id,
@@ -4754,9 +4797,226 @@ def my_reservations(
             "status": r.status,
             "total": float(r.total),
             "currency": r.currency,
+            "identityStatus": u.identity_status,
+            "agreementStatus": agreements[r.id].status if r.id in agreements else "NOT_STARTED",
+            "agreementSignedAt": agreements[r.id].signed_at.isoformat() if r.id in agreements and agreements[r.id].signed_at else None,
         }
         for r, v in rows
     ]
+
+
+
+RENTAL_AGREEMENT_VERSION = "FRANKEY-CA-RENTAL-2026-02"
+
+
+def _agreement_canonical_json(payload: dict) -> str:
+    return json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+
+
+def build_rental_agreement_payload(s: DBSession, reservation: Reservation, customer: Customer, user: User, vehicle: Vehicle) -> dict:
+    config_row = s.get(SiteConfiguration, 1)
+    company_settings = (config_row.settings_json or {}) if config_row else {}
+    company_name = str(company_settings.get("companyName") or "FRANKEY RentalsCars").strip()[:160]
+    legal_entity_name = str(company_settings.get("legalEntityName") or "").strip()[:200]
+    business_address = str(company_settings.get("businessAddress") or "").strip()[:500]
+    business_phone = str(company_settings.get("businessPhone") or "").strip()[:40]
+    business_email = str(company_settings.get("businessEmail") or "").strip()[:254]
+    business_license_number = str(company_settings.get("businessLicenseNumber") or "").strip()[:100]
+    legal_setup_complete = bool(legal_entity_name and business_address and business_phone)
+    additional_policy = str(company_settings.get("defaultRentalPolicy") or "").strip()
+    pickup_location = s.get(Location, reservation.pickup_location_id) if reservation.pickup_location_id else None
+    return_location = s.get(Location, reservation.return_location_id) if reservation.return_location_id else None
+    days = max(1, (reservation.return_at.date() - reservation.pickup_at.date()).days)
+    renter_name = (f"{customer.first_name} {customer.last_name}").strip() or user.name or "Arrendatario"
+    return {
+        "version": RENTAL_AGREEMENT_VERSION,
+        "companyName": company_name,
+        "company": {
+            "tradeName": company_name,
+            "legalEntityName": legal_entity_name,
+            "businessAddress": business_address,
+            "businessPhone": business_phone,
+            "businessEmail": business_email,
+            "businessLicenseNumber": business_license_number,
+        },
+        "legalSetupComplete": legal_setup_complete,
+        "reservation": {
+            "id": reservation.public_id,
+            "status": reservation.status,
+            "vehicle": vehicle.name,
+            "pickupAt": reservation.pickup_at.isoformat(),
+            "returnAt": reservation.return_at.isoformat(),
+            "pickupLocation": pickup_location.name if pickup_location else "Según confirmación de recogida",
+            "returnLocation": return_location.name if return_location else "Según confirmación de devolución",
+            "days": days,
+        },
+        "renter": {"name": renter_name, "email": customer.email or user.email},
+        "charges": {
+            "currency": reservation.currency,
+            "subtotal": float(reservation.subtotal or 0),
+            "taxes": float(reservation.taxes or 0),
+            "fees": float(reservation.fees or 0),
+            "total": float(reservation.total or 0),
+        },
+        "sections": [
+            {
+                "title": "1. Partes, vehículo y período",
+                "body": f"{legal_entity_name or company_name}, que opera bajo el nombre comercial {company_name}, y {renter_name} registran esta solicitud para el vehículo {vehicle.name}. Domicilio comercial: {business_address or 'pendiente de completar'}. Contacto: {business_phone or 'pendiente de completar'}; {business_email}. El período, los puntos de recogida y devolución y el importe son los que aparecen en el resumen individual de esta reserva. Los horarios se interpretan en la zona horaria local de California.",
+            },
+            {
+                "title": "2. Requisitos del conductor y conductores autorizados",
+                "body": "El arrendatario declara que cuenta con una licencia de conducir vigente y que cumple el requisito mínimo de edad de FRANKEY (20 años). Solo podrán conducir el arrendatario y las personas que sean conductores autorizados conforme a la ley de California o que estén expresamente identificadas y autorizadas en el contrato individual. La definición de conductor autorizado se rige por California Civil Code § 1939.01(e). Si se aplica una tarifa por conductor adicional, FRANKEY debe respetar § 1939.19 y sus excepciones, incluidas las aplicables al cónyuge, ciertos familiares y conductores empleados o compañeros de trabajo que cumplan los requisitos legales.",
+            },
+            {
+                "title": "3. Uso responsable y cuidado del vehículo",
+                "body": "El arrendatario se compromete a usar el vehículo de forma lícita y prudente, respetar las normas de tránsito, no conducir bajo los efectos de alcohol o drogas, no participar en carreras o pruebas de velocidad, no subarrendar ni entregar el vehículo a conductores no autorizados y no utilizarlo para remolcar o empujar otros vehículos u objetos sin autorización escrita. Debe proteger las llaves y el vehículo y comunicar sin demora cualquier accidente, daño, robo, inmovilización o citación relacionada con el alquiler.",
+            },
+            {
+                "title": "4. Accidentes, robo, daños y responsabilidad",
+                "body": "En caso de accidente, el arrendatario deberá detenerse en un lugar seguro, solicitar asistencia de emergencia cuando sea necesario, informar a las autoridades cuando corresponda y avisar a FRANKEY tan pronto como sea razonablemente posible. Conforme a California Civil Code §§ 1939.03 y 1939.05, cualquier responsabilidad por colisión se limita al valor justo de mercado del vehículo y a los conceptos legales permitidos: piezas, mano de obra calculada según tarifas y tiempos admitidos, y cargos reales pagados por remolque, almacenamiento o depósito municipal. Los descuentos y ajustes recibidos deben descontarse o acreditarse. La tarifa administrativa no puede exceder los límites de § 1939.05(d): no se cobra si piezas y mano de obra suman $100 o menos; el máximo es $50 si superan $100 y llegan hasta $500, $100 si superan $500 y llegan hasta $1,500, y $150 si superan $1,500. Para robo, la compañía debe probar con evidencia clara y convincente que el arrendatario o conductor autorizado no ejerció cuidado ordinario. Existe una presunción de no responsabilidad cuando el conductor devuelve la llave y presenta un reporte oficial a la policía dentro de las 24 horas de conocer el robo, coopera razonablemente y no hay evidencia que permita rebatir esa presunción por participación en el robo. El vandalismo no relacionado con robo tiene un límite legal de $500; el vandalismo ligado a robo sigue el tratamiento previsto en § 1939.03(c). Nada de esta cláusula crea responsabilidad ilimitada ni elimina protecciones legales.",
+            },
+            {
+                "title": "5. Exención opcional por daños e seguros",
+                "body": "Esta reserva no incluye ni selecciona una exención opcional por daños (damage waiver) ni un seguro adicional. California Civil Code § 1939.13 prohíbe exigir la compra de estos productos opcionales o inducirla mediante prácticas injustas o coercitivas; rechazar una exención o seguro no puede ser motivo para rechazar la reserva, limitar la disponibilidad del vehículo, exigir un depósito o bloquear una tarjeta por un importe equivalente al depósito. Si en el futuro FRANKEY ofrece una exención por un cargo adicional, deberá mostrarse de forma clara y destacada la naturaleza y alcance de la responsabilidad, el posible solapamiento con seguro personal o cobertura de tarjeta, la recomendación de consultar al asegurador, el carácter opcional y el precio o rango de precios, conforme a § 1939.09 y a los avisos que exige la ley. Una exención contratada debe eliminar la responsabilidad del arrendatario por los daños, pérdida, pérdida de uso y gastos relacionados, salvo las excepciones legales específicas permitidas en § 1939.09(b); no se pueden inventar exclusiones adicionales. Si FRANKEY ofrece seguro de alquiler, solo podrá hacerlo al cumplir los requisitos de licencia, materiales escritos, evidencia de cobertura y avisos reconocidos por California Insurance Code § 1758.86(c). El seguro puede duplicar una cobertura que el arrendatario ya tenga; FRANKEY no evalúa las pólizas personales del cliente.",
+            },
+            {
+                "title": "6. Precio y cargos de esta reserva",
+                "body": f"El desglose vinculante de esta reserva es: subtotal {reservation.subtotal or 0:.2f} {reservation.currency}; impuestos {reservation.taxes or 0:.2f} {reservation.currency}; cargos identificados {reservation.fees or 0:.2f} {reservation.currency}; total cotizado {reservation.total or 0:.2f} {reservation.currency}. No se incorporan por esta cláusula importes no mostrados en el resumen. Cualquier cargo adicional permitido deberá estar identificado, explicado y comunicado al arrendatario antes de que quede obligado a pagarlo.",
+            },
+            {
+                "title": "7. Devolución y condiciones específicas",
+                "body": "El vehículo debe devolverse en la fecha, hora y ubicación indicadas en el resumen, salvo modificación aceptada por FRANKEY. El kilometraje incluido, política de combustible, depósito, devolución tardía, limpieza, peajes, restricciones geográficas y demás condiciones particulares solo serán exigibles cuando se indiquen de forma clara en el resumen o en un anexo aceptado por el arrendatario. Esta plantilla no inventa una tarifa, límite de millas, depósito ni penalización que no haya sido informada.",
+            },
+            {
+                "title": "8. Documentos y privacidad",
+                "body": "Los documentos de identidad se procesan para verificar la identidad, la licencia y la elegibilidad de alquiler; el acceso se limita al personal autorizado y los archivos se almacenan cifrados. Cuando la California Consumer Privacy Act (CCPA/CPRA) sea aplicable, números de licencia, identificación estatal y pasaporte se consideran información personal sensible; el aviso en el punto de recopilación debe explicar las categorías, finalidades y períodos o criterios de conservación, y el cliente conserva los derechos que la ley le otorgue. Consulta el aviso de privacidad vigente de FRANKEY antes de firmar.",
+            },
+            {
+                "title": "9. Firma electrónica e intención",
+                "body": "Al escribir su nombre completo, marcar la casilla de aceptación y pulsar el botón de firma, el arrendatario adopta ese nombre como su firma electrónica y manifiesta la intención de firmar este registro electrónico. FRANKEY conserva la versión, el hash del texto mostrado, la fecha y hora, la cuenta autenticada y datos técnicos de auditoría. California Civil Code §§ 1633.7 y 1633.9 reconocen los registros y firmas electrónicas y regulan su atribución; por ello se registra la sesión autenticada, el hash del contrato, el trazo adoptado, la fecha y hora, y la declaración expresa de intención. La atribución y la intención se valoran conforme al contexto y las circunstancias de la transacción.",
+            },
+            {
+                "title": "10. Orden de aplicación",
+                "body": "Este acuerdo no limita derechos irrenunciables del consumidor ni autoriza condiciones contrarias a la ley. Si una disposición entra en conflicto con una norma obligatoria, prevalecerá la norma aplicable. Toda condición específica adicional debe constar de forma visible en el resumen de la reserva o en un anexo aceptado electrónicamente.",
+            },
+        ],
+        "additionalPolicy": additional_policy,
+        "legalReferences": [
+            "California Civil Code §§ 1939.01, 1939.03, 1939.05, 1939.09, 1939.13 and 1939.19",
+            "California Civil Code §§ 1633.7 and 1633.9 (Uniform Electronic Transactions Act)",
+            "California Insurance Code § 1758.86(c), if rental insurance is offered",
+            "California Consumer Privacy Act / CPRA, including §§ 1798.100 and 1798.140, where applicable",
+        ],
+        "disclosures": [
+            "No optional insurance or damage waiver is selected by this signature unless separately itemized and accepted.",
+            "No unlisted deposit, mileage limit, fuel charge, late-return fee or other amount is created by this template.",
+        ],
+    }
+
+
+def get_or_create_rental_agreement(s: DBSession, reservation: Reservation, customer: Customer, user: User, vehicle: Vehicle) -> RentalAgreement:
+    row = s.query(RentalAgreement).filter_by(reservation_id=reservation.id).with_for_update().first()
+    if row and row.status == "SIGNED":
+        return row
+    payload = build_rental_agreement_payload(s, reservation, customer, user, vehicle)
+    canonical = _agreement_canonical_json(payload)
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    if row is None:
+        row = RentalAgreement(
+            reservation_id=reservation.id, user_id=user.id, version=RENTAL_AGREEMENT_VERSION,
+            agreement_hash=digest, agreement_json=payload, status="PENDING",
+        )
+        s.add(row)
+    else:
+        row.user_id = user.id
+        row.version = RENTAL_AGREEMENT_VERSION
+        row.agreement_hash = digest
+        row.agreement_json = payload
+        row.status = "PENDING"
+        row.updated_at = now()
+    s.flush()
+    return row
+
+
+@app.get("/api/v1/account/reservations/{reservation_id}/agreement")
+def get_rental_agreement(reservation_id: str, request: Request, s: DBSession = Depends(db)):
+    _, user = require_auth(request, s, "client")
+    customer = s.query(Customer).filter_by(user_id=user.id).first()
+    if not customer:
+        raise HTTPException(404, "No encontramos el perfil del cliente.")
+    reservation = s.query(Reservation).filter_by(public_id=reservation_id, customer_id=customer.id).first()
+    if not reservation:
+        raise HTTPException(404, "No encontramos esta reserva.")
+    if reservation.status != "CONFIRMED":
+        raise HTTPException(409, "El contrato estará disponible cuando la solicitud haya sido aprobada.")
+    if user.identity_status != "verified":
+        raise HTTPException(409, "La identidad debe estar aprobada antes de firmar el contrato.")
+    vehicle = s.get(Vehicle, reservation.vehicle_id)
+    if not vehicle:
+        raise HTTPException(404, "No encontramos el vehículo de esta reserva.")
+    agreement = get_or_create_rental_agreement(s, reservation, customer, user, vehicle)
+    s.commit()
+    return {
+        "status": agreement.status,
+        "version": agreement.version,
+        "agreementHash": agreement.agreement_hash,
+        "agreement": agreement.agreement_json,
+        "signerName": agreement.signer_name or (f"{customer.first_name} {customer.last_name}").strip() or user.name,
+        "signedAt": agreement.signed_at.isoformat() if agreement.signed_at else None,
+        "signaturePaths": agreement.signature_paths or [],
+        "signatureHash": agreement.signature_hash or "",
+    }
+
+
+@app.post("/api/v1/account/reservations/{reservation_id}/agreement/sign")
+def sign_rental_agreement(reservation_id: str, payload: RentalAgreementSignPayload, request: Request, s: DBSession = Depends(db)):
+    session, user = require_auth(request, s, "client")
+    require_csrf(request, session)
+    customer = s.query(Customer).filter_by(user_id=user.id).first()
+    if not customer:
+        raise HTTPException(404, "No encontramos el perfil del cliente.")
+    reservation = s.query(Reservation).filter_by(public_id=reservation_id, customer_id=customer.id).with_for_update().first()
+    if not reservation:
+        raise HTTPException(404, "No encontramos esta reserva.")
+    if reservation.status != "CONFIRMED" or user.identity_status != "verified":
+        raise HTTPException(409, "La reserva debe estar aprobada y la identidad verificada antes de firmar.")
+    row = s.query(RentalAgreement).filter_by(reservation_id=reservation.id, user_id=user.id).with_for_update().first()
+    if not row:
+        raise HTTPException(409, "Abre y revisa el contrato completo antes de firmarlo.")
+    if row.status == "SIGNED":
+        raise HTTPException(409, "Este contrato ya está firmado.")
+    if not (row.agreement_json or {}).get("legalSetupComplete"):
+        raise HTTPException(409, "El administrador debe completar la razón social, el domicilio y el teléfono comercial antes de habilitar la firma.")
+    if not payload.signature_intent:
+        raise HTTPException(400, "Debes confirmar expresamente que deseas firmar electrónicamente.")
+    if not payload.signature_paths or any(
+        len(path) > 4096 or not re.fullmatch(r"[MmLlHhVvQqTtCcSsAaZz0-9,.\s+-]+", path)
+        for path in payload.signature_paths
+    ):
+        raise HTTPException(422, "Dibuja tu firma en el recuadro antes de continuar.")
+    if not hmac.compare_digest(payload.agreement_hash, row.agreement_hash):
+        raise HTTPException(409, "El contrato cambió. Vuelve a abrirlo y revisa la versión actualizada.")
+    expected_name = " ".join((f"{customer.first_name} {customer.last_name}".strip() or user.name).casefold().split())
+    signer_name = " ".join(payload.signer_name.strip().casefold().split())
+    if len(signer_name) < 2 or signer_name != expected_name:
+        raise HTTPException(422, "Escribe tu nombre completo exactamente como aparece en tu perfil.")
+    clock = now()
+    row.status = "SIGNED"
+    row.signer_name = payload.signer_name.strip()[:160]
+    row.signature_method = "typed_name_and_explicit_intent"
+    row.signature_intent = True
+    row.signature_paths = payload.signature_paths
+    row.signature_hash = hashlib.sha256(_agreement_canonical_json(payload.signature_paths).encode("utf-8")).hexdigest()
+    row.signed_at = clock
+    row.signer_ip = (request.headers.get("CF-Connecting-IP") or (request.client.host if request.client else ""))[:64]
+    row.signer_user_agent = request.headers.get("User-Agent", "")[:300]
+    row.updated_at = clock
+    audit(s, request, user.id, "rental_agreement_signed", "rental_agreements", row.id, {
+        "reservationId": reservation.public_id, "version": row.version, "agreementHash": row.agreement_hash,
+        "signatureMethod": row.signature_method, "signatureHash": row.signature_hash,
+    })
+    s.commit()
+    return {"ok": True, "status": row.status, "version": row.version, "agreementHash": row.agreement_hash, "signedAt": row.signed_at.isoformat(), "signerName": row.signer_name}
 
 
 @app.get("/api/v1/account/payments")
@@ -5333,6 +5593,10 @@ async def create_checkout(
     if r.status != "CONFIRMED":
         raise HTTPException(409, "Payment is available only after the rental request is approved.")
 
+    signed_agreement = s.query(RentalAgreement).filter_by(reservation_id=r.id, user_id=u.id, status="SIGNED").first()
+    if not signed_agreement:
+        raise HTTPException(409, "Lee y firma el contrato de alquiler antes de continuar al pago.")
+
     if PAYMENT_MODE == "demo":
         payment, reused = create_demo_payment_link(s, r, u.id, request)
         return {
@@ -5813,6 +6077,13 @@ def identity_status(request: Request, s: DBSession = Depends(db)):
     _, user = require_auth(request, s, "client")
     rows = s.query(IdentityDocument).filter_by(user_id=user.id).order_by(IdentityDocument.document_type.asc()).all()
     uploaded_types = {row.document_type for row in rows if row.encrypted_content}
+    missing_documents = []
+    if not ({"driver_license", "driver_license_front"} & uploaded_types):
+        missing_documents.append("driver_license")
+    has_card = {"government_id_front", "government_id_back"}.issubset(uploaded_types)
+    has_passport = "passport" in uploaded_types
+    if not has_card and not has_passport:
+        missing_documents.extend(["government_id_front", "government_id_back"])
     documents = [{
         "id": row.id, "documentType": row.document_type, "fileName": row.file_name,
         "contentType": row.content_type, "fileSize": row.file_size, "status": row.status,
@@ -5822,8 +6093,8 @@ def identity_status(request: Request, s: DBSession = Depends(db)):
     return {
         "status": user.identity_status, "provider": "frankey_manual_review",
         "uploadEnabled": bool(IDENTITY_DOCUMENT_ENCRYPTION_KEY), "documents": documents,
-        "documentsComplete": IDENTITY_DOCUMENT_TYPES.issubset(uploaded_types),
-        "missingDocuments": sorted(IDENTITY_DOCUMENT_TYPES - uploaded_types),
+        "documentsComplete": identity_documents_are_complete(uploaded_types),
+        "missingDocuments": missing_documents,
         "reviewReason": latest_reason,
     }
 
@@ -5837,7 +6108,7 @@ async def upload_identity_document(
     require_csrf(request, sess)
     if not consent:
         raise HTTPException(400, "Debes aceptar el uso de estos documentos para verificar tu identidad.")
-    if document_type not in IDENTITY_DOCUMENT_TYPES:
+    if document_type not in IDENTITY_DOCUMENT_UPLOAD_TYPES:
         raise HTTPException(422, "Selecciona un tipo de documento válido.")
     if user.identity_status == "verified":
         raise HTTPException(409, "Tu identidad ya está verificada.")
@@ -5933,8 +6204,8 @@ def admin_review_identity(user_id: int, payload: IdentityDocumentReviewPayload, 
         raise HTTPException(404, "No encontramos al cliente.")
     documents = s.query(IdentityDocument).filter_by(user_id=user.id).with_for_update().all()
     uploaded_types = {row.document_type for row in documents if row.encrypted_content}
-    if payload.status == "verified" and not IDENTITY_DOCUMENT_TYPES.issubset(uploaded_types):
-        raise HTTPException(409, "Para aprobar, el cliente debe cargar su licencia y un documento de identidad.")
+    if payload.status == "verified" and not identity_documents_are_complete(uploaded_types):
+        raise HTTPException(409, "Para aprobar, el cliente debe cargar el frente de su licencia y una identificación completa (frente y reverso) o la página de datos del pasaporte.")
     reason = payload.reason.strip()[:500]
     if payload.status == "failed" and len(reason) < 5:
         raise HTTPException(422, "Indica el motivo del rechazo para que el cliente pueda corregir sus documentos.")
@@ -6311,6 +6582,11 @@ def admin_reservations(
         .all()
     )
 
+    reservation_ids = [r.id for r, _, _, _ in rows]
+    agreements = {
+        item.reservation_id: item
+        for item in s.query(RentalAgreement).filter(RentalAgreement.reservation_id.in_(reservation_ids)).all()
+    } if reservation_ids else {}
     return [
         {
             "id": r.public_id,
@@ -6324,6 +6600,8 @@ def admin_reservations(
             "vehicleId": r.vehicle_id,
             "status": r.status,
             "identityStatus": user.identity_status,
+            "agreementStatus": agreements[r.id].status if r.id in agreements else "NOT_STARTED",
+            "agreementSignedAt": agreements[r.id].signed_at.isoformat() if r.id in agreements and agreements[r.id].signed_at else None,
             "pickupAt": r.pickup_at.isoformat(),
             "returnAt": r.return_at.isoformat(),
             "total": float(r.total),
@@ -6469,7 +6747,7 @@ def update_admin_site_configuration(payload: SiteConfigurationPatch, request: Re
     sess, user = require_auth(request, s, "admin")
     require_csrf(request, sess)
     allowed_content = {"heroImageUrl", "heroMediaType", "featuredImageUrl", "aboutImageUrl", "aboutMediaType", "californiaImageUrl", "offerImageUrls", "copy"}
-    allowed_settings = {"companyName", "country", "currency", "lightPrimary", "lightNeonGreen", "darkPrimary", "darkNeonPurple", "defaultRentalPolicy"}
+    allowed_settings = {"companyName", "country", "currency", "lightPrimary", "lightNeonGreen", "darkPrimary", "darkNeonPurple", "defaultRentalPolicy", "legalEntityName", "businessAddress", "businessPhone", "businessEmail", "businessLicenseNumber"}
     content = dict(payload.content or {})
     settings = dict(payload.settings or {})
     if payload.content is not None and set(content) - allowed_content:
@@ -6500,8 +6778,13 @@ def update_admin_site_configuration(payload: SiteConfigurationPatch, request: Re
     for key in {"lightPrimary", "lightNeonGreen", "darkPrimary", "darkNeonPurple"}:
         if key in settings and not re.fullmatch(r"#[0-9a-fA-F]{6}", str(settings[key])):
             raise HTTPException(422, f"Invalid color for {key}")
-    if "defaultRentalPolicy" in settings and (not isinstance(settings["defaultRentalPolicy"], str) or len(settings["defaultRentalPolicy"]) > 1000):
+    if "defaultRentalPolicy" in settings and (not isinstance(settings["defaultRentalPolicy"], str) or len(settings["defaultRentalPolicy"]) > 3000):
         raise HTTPException(422, "Rental policy is too long")
+    for key, limit in (("legalEntityName", 200), ("businessAddress", 500), ("businessPhone", 40), ("businessLicenseNumber", 100)):
+        if key in settings and (not isinstance(settings[key], str) or len(settings[key].strip()) > limit):
+            raise HTTPException(422, f"Invalid value for {key}")
+    if "businessEmail" in settings and (not isinstance(settings["businessEmail"], str) or len(settings["businessEmail"].strip()) > 254 or (settings["businessEmail"].strip() and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", settings["businessEmail"].strip()))):
+        raise HTTPException(422, "Invalid business email")
     row = s.query(SiteConfiguration).filter(SiteConfiguration.id == 1).with_for_update().first()
     if not row:
         row = SiteConfiguration(id=1, content_json={}, settings_json={})

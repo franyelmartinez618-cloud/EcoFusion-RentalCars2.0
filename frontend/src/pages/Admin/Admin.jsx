@@ -21,7 +21,7 @@ const moduleDefs = [
 
 const collectionFields = {
     vehicles: ["id", "name", "slug", "category", "pricePerDay", "seats", "transmission", "fuel", "color", "year", "luggage", "description", "features", "gallery", "location", "status", "imageUrl", "offerEnabled", "offerTitle", "offerDiscountPercent"],
-    reservations: ["id", "customer", "vehicle", "pickupAt", "returnAt", "identityStatus", "status", "total", "currency"],
+    reservations: ["id", "customer", "vehicle", "pickupAt", "returnAt", "identityStatus", "agreementStatus", "status", "total", "currency"],
     customers: ["id", "name", "email", "phone", "status", "contactVerified", "phoneVerified", "ageVerified", "identityStatus", "createdAt"],
     payments: ["id", "reservation", "customer", "amount", "status", "method", "date", "squareStatus"],
     reviews: ["id", "name", "email", "vehicle", "rating", "status", "quote", "createdAt"],
@@ -42,6 +42,9 @@ function CRUDTable({ t, title, rows = [], type, onAdd, onEdit, onDelete, allowDe
     const customerFieldLabels = es
         ? { contactVerified: "Contacto verificado", phoneVerified: "Teléfono verificado", ageVerified: "Edad mínima cumplida" }
         : { contactVerified: "Contact verified", phoneVerified: "Phone verified", ageVerified: "Minimum age met" };
+    const agreementLabels = es
+        ? { SIGNED: "Contrato firmado", PENDING: "Pendiente de firma", NOT_STARTED: "Sin iniciar" }
+        : { SIGNED: "Agreement signed", PENDING: "Awaiting signature", NOT_STARTED: "Not started" };
     const yesNo = (value) => value ? (es ? "Sí" : "Yes") : (es ? "No" : "No");
     const filtered = rows.filter((row) => !query.trim() || Object.values(row).some((value) => String(value).toLowerCase().includes(query.toLowerCase())));
 
@@ -106,7 +109,7 @@ function CRUDTable({ t, title, rows = [], type, onAdd, onEdit, onDelete, allowDe
         <div className="admin-toolbar"><label className="admin-search">⌕<input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.admin.searchPlaceholder} /></label><span>{filtered.length} {t.common.records}</span></div>
         <div className="admin-table-wrap"><div className="admin-table-scroll"><table><thead><tr>{fields.map((field) => <th key={field}>{type === "customers" ? (customerFieldLabels[field] || labelize(field)) : labelize(field)}</th>)}{(allowEdit || allowDelete) && <th>{t.admin.actions}</th>}</tr></thead><tbody>
             {filtered.length === 0 && <tr><td colSpan={fields.length + (allowEdit || allowDelete ? 1 : 0)} className="admin-table-empty">{type === "customers" ? (es ? "Todavía no hay cuentas de clientes registradas." : "No customer accounts have been registered yet.") : (es ? "No se encontraron registros." : "No records found.")}</td></tr>}
-            {filtered.map((row) => <tr key={row.id}>{fields.map((field) => <td key={field}>{field === "rating" ? `${row[field]}/5` : field === "identityStatus" ? (identityStatusLabels[String(row[field] || "not_started")] || identityStatusLabels.not_started) : type === "customers" && ["contactVerified","phoneVerified","ageVerified"].includes(field) ? yesNo(row[field]) : type === "customers" && field === "status" ? ({ACTIVE: es ? "Activa" : "Active", PENDING_REGISTRATION: es ? "Registro pendiente" : "Registration pending", INACTIVE: es ? "Inactiva" : "Inactive", DELETED: es ? "Eliminada" : "Deleted"}[String(row[field] || "").toUpperCase()] || String(row[field] || "—")) : type === "customers" && field === "role" ? (row[field] === "admin" ? (es ? "Administración" : "Administrator") : (es ? "Cliente" : "Customer")) : ["price","total","amount"].includes(field) ? `${row[field]}` : String(row[field] ?? "—")}</td>)}{(allowEdit || allowDelete) && <td><div className="admin-row-actions">{allowEdit && <button type="button" onClick={() => onEdit(row)}>{t.common.edit}</button>}{allowDelete && <button type="button" onClick={() => onDelete(row.id)}>{t.common.delete}</button>}</div></td>}</tr>)}
+            {filtered.map((row) => <tr key={row.id}>{fields.map((field) => <td key={field}>{field === "rating" ? `${row[field]}/5` : field === "identityStatus" ? (identityStatusLabels[String(row[field] || "not_started")] || identityStatusLabels.not_started) : field === "agreementStatus" ? (agreementLabels[String(row[field] || "NOT_STARTED").toUpperCase()] || String(row[field] || "—")) : type === "customers" && ["contactVerified","phoneVerified","ageVerified"].includes(field) ? yesNo(row[field]) : type === "customers" && field === "status" ? ({ACTIVE: es ? "Activa" : "Active", PENDING_REGISTRATION: es ? "Registro pendiente" : "Registration pending", INACTIVE: es ? "Inactiva" : "Inactive", DELETED: es ? "Eliminada" : "Deleted"}[String(row[field] || "").toUpperCase()] || String(row[field] || "—")) : type === "customers" && field === "role" ? (row[field] === "admin" ? (es ? "Administración" : "Administrator") : (es ? "Cliente" : "Customer")) : ["price","total","amount"].includes(field) ? `${row[field]}` : String(row[field] ?? "—")}</td>)}{(allowEdit || allowDelete) && <td><div className="admin-row-actions">{allowEdit && <button type="button" onClick={() => onEdit(row)}>{t.common.edit}</button>}{allowDelete && <button type="button" onClick={() => onDelete(row.id)}>{t.common.delete}</button>}</div></td>}</tr>)}
         </tbody></table></div></div>
     </section>;
 }
@@ -153,6 +156,22 @@ function ContentManager({ t, app, flash, language }) {
     const [row, setRow] = useState({ ...app.content });
     const [locale, setLocale] = useState(language);
     const [group, setGroup] = useState("home");
+    const [legalSettings, setLegalSettings] = useState({ companyName: "FRANKEY RentalsCars" });
+    const [legalSettingsLoading, setLegalSettingsLoading] = useState(true);
+    const [legalSettingsError, setLegalSettingsError] = useState("");
+
+    useEffect(() => {
+        let active = true;
+        apiClient.adminSiteConfiguration()
+            .then((result) => {
+                if (active) setLegalSettings(result?.settings || {});
+            })
+            .catch((error) => {
+                if (active) setLegalSettingsError(error.message || (es ? "No se pudieron cargar los datos legales." : "Could not load legal business details."));
+            })
+            .finally(() => { if (active) setLegalSettingsLoading(false); });
+        return () => { active = false; };
+    }, [es]);
     const fieldGroups = {
         home: [
             ["heroEyebrow", es ? "Texto pequeño sobre el título" : "Small text above the headline", false],
@@ -167,7 +186,7 @@ function ContentManager({ t, app, flash, language }) {
             ["contactPrivacy", es ? "Aviso de privacidad" : "Privacy notice", true],
         ],
     };
-    const groups = [["home", es ? "Inicio" : "Home"], ["about", es ? "Nosotros" : "About us"], ["contact", es ? "Contacto" : "Contact"]];
+    const groups = [["home", es ? "Inicio" : "Home"], ["about", es ? "Nosotros" : "About us"], ["contact", es ? "Contacto" : "Contact"], ["legal", es ? "Contrato" : "Rental agreement"]];
     const media = group === "home"
         ? { urlKey: "heroImageUrl", typeKey: "heroMediaType", title: es ? "Imagen o vídeo principal" : "Homepage image or video", empty: es ? "Todavía no hay contenido visual vinculado. Cuando guardes una URL válida, aparecerá aquí y en la página pública." : "No visual content is linked yet. After you save a valid URL, it will appear here and on the public page." }
         : group === "about"
@@ -185,9 +204,9 @@ function ContentManager({ t, app, flash, language }) {
     const save = async () => {
         try {
             const next = { ...row };
-            await apiClient.adminUpdateSiteConfiguration({ content: next });
+            await apiClient.adminUpdateSiteConfiguration({ content: next, settings: legalSettings });
             app.setContent(next);
-            flash(es ? "Textos y contenido visual guardados." : "Website copy and media saved.");
+            flash(es ? "Contenido y datos del contrato guardados." : "Website and agreement details saved.");
         } catch (error) {
             flash(error.message || t.admin.saveFailed || "Save failed");
         }
@@ -214,6 +233,34 @@ function ContentManager({ t, app, flash, language }) {
         </div>
         {group === "about" ? (
             <p className="admin-about-template-note">{es ? "La sección Nosotros utiliza la presentación visual de FRANKEY. Aquí solo puedes cambiar su imagen o vídeo; los cuadros de texto se han retirado para simplificar el panel." : "The About section uses the FRANKEY branded layout. You can change its image or video here; the copy fields have been removed to keep the panel simple."}</p>
+        ) : group === "legal" ? (
+            <div className="admin-copy-fields admin-legal-settings">
+                {[
+                    ["companyName", es ? "Nombre comercial" : "Trade name", "text", 160],
+                    ["legalEntityName", es ? "Razón social / nombre legal del arrendador" : "Rental company's legal name", "text", 200],
+                    ["businessAddress", es ? "Domicilio comercial completo en California" : "Full California business address", "text", 500],
+                    ["businessPhone", es ? "Teléfono comercial" : "Business phone", "tel", 40],
+                    ["businessEmail", es ? "Correo comercial" : "Business email", "email", 254],
+                    ["businessLicenseNumber", es ? "Número de licencia comercial (si aplica)" : "Business license number (if applicable)", "text", 100],
+                    ["defaultRentalPolicy", es ? "Condiciones particulares: kilometraje, combustible, depósito, devolución y cargos" : "Rental-specific terms: mileage, fuel, deposit, return and fees", "textarea", 3000],
+                ].map(([key, label, type, maxLength]) => (
+                    <label key={key} className="admin-copy-field">
+                        <span>{label}</span>
+                        {type === "textarea"
+                            ? <textarea rows={5} maxLength={maxLength} value={legalSettings[key] || ""} onChange={(event) => setLegalSettings((current) => ({ ...current, [key]: event.target.value }))} />
+                            : <input type={type} maxLength={maxLength} value={legalSettings[key] || ""} onChange={(event) => setLegalSettings((current) => ({ ...current, [key]: event.target.value }))} />}
+                    </label>
+                ))}
+                <p className="admin-about-template-note">
+                    {legalSettingsLoading
+                        ? (es ? "Cargando datos legales…" : "Loading legal details…")
+                        : legalSettingsError
+                            ? legalSettingsError
+                            : (legalSettings.legalEntityName && legalSettings.businessAddress && legalSettings.businessPhone
+                                ? (es ? "Los datos mínimos de la empresa están completos. Revisa las condiciones y pide a un abogado de California que apruebe el contrato antes de usarlo con clientes." : "The minimum business details are complete. Review the terms and have California counsel approve the agreement before using it with customers.")
+                                : (es ? "La firma del contrato permanecerá bloqueada hasta completar la razón social, el domicilio comercial y el teléfono. No inventes estos datos." : "Agreement signing stays locked until the legal entity name, business address and business phone are completed. Do not invent these details."))}
+                </p>
+            </div>
         ) : <div className="admin-copy-fields">
             {fieldGroups[group].map(([key, label, multiline]) => (
                 <label key={key} className="admin-copy-field">
@@ -333,9 +380,14 @@ function IdentityReviewManager({ rows = [], language, onChanged }) {
         failed: es ? "Rechazada" : "Rejected",
         not_started: es ? "Sin iniciar" : "Not started",
     }[String(value || "not_started").toLowerCase()] || value);
-    const documentName = (value) => value === "driver_license"
-        ? (es ? "Licencia de conducir" : "Driver's license")
-        : (es ? "Documento oficial" : "Government ID");
+    const documentName = (value) => ({
+        driver_license: es ? "Licencia · frente" : "Driver's license · front",
+        driver_license_front: es ? "Licencia · frente" : "Driver's license · front",
+        government_id: es ? "Identificación oficial (archivo anterior)" : "Government ID (legacy upload)",
+        government_id_front: es ? "Identificación · frente" : "Government ID · front",
+        government_id_back: es ? "Identificación · reverso" : "Government ID · back",
+        passport: es ? "Pasaporte · página de datos" : "Passport · biographical page",
+    }[value] || (es ? "Documento oficial" : "Government ID"));
     const review = async (user, status) => {
         const reason = String(reasons[user.userId] || "").trim();
         if (status === "failed" && reason.length < 5) {
@@ -356,7 +408,7 @@ function IdentityReviewManager({ rows = [], language, onChanged }) {
     return <section className="admin-identity-reviews">
         <div className="admin-panel">
             <div className="admin-panel__header">
-                <div><span className="admin-kicker">{es ? "DOCUMENTOS PRIVADOS" : "PRIVATE DOCUMENTS"}</span><h2>{es ? "Revisión de identidad de clientes" : "Customer identity review"}</h2><p>{es ? "Abre la licencia y el documento oficial, revisa ambos y decide si apruebas o solicitas correcciones. Los archivos se almacenan cifrados." : "Open the driver's license and official ID, review both, then approve or request corrections. Files are stored encrypted."}</p></div>
+                <div><span className="admin-kicker">{es ? "DOCUMENTOS PRIVADOS" : "PRIVATE DOCUMENTS"}</span><h2>{es ? "Revisión de identidad de clientes" : "Customer identity review"}</h2><p>{es ? "Revisa la licencia y la identificación completa. La cédula o ID estatal requiere frente y reverso; el pasaporte requiere su página de datos. Los archivos se almacenan cifrados." : "Review the complete license and ID. An ID card requires front and back; a passport requires its biographical page. Files are stored encrypted."}</p></div>
                 <span className="admin-payment-count">{rows.length} {es ? "clientes" : "customers"}</span>
             </div>
             {error && <p className="admin-module-warning" role="alert">{error}</p>}
@@ -364,7 +416,8 @@ function IdentityReviewManager({ rows = [], language, onChanged }) {
                 <div className="admin-identity-list">
                     {rows.map((user) => {
                         const types = new Set((user.documents || []).map((item) => item.documentType));
-                        const complete = types.has("driver_license") && types.has("government_id");
+                        const hasLicense = types.has("driver_license") || types.has("driver_license_front");
+                        const complete = hasLicense && ((types.has("government_id_front") && types.has("government_id_back")) || types.has("passport"));
                         return <article className="admin-identity-card" key={user.userId}>
                             <div className="admin-identity-card__header">
                                 <div><strong>{user.name || (es ? "Cliente" : "Customer")}</strong><span>{user.email || "—"} · {user.phone || (es ? "Sin teléfono" : "No phone")}</span></div>
@@ -382,7 +435,7 @@ function IdentityReviewManager({ rows = [], language, onChanged }) {
                             <div className="admin-identity-actions">
                                 <button type="button" className="admin-button admin-button--primary" disabled={busy === String(user.userId) || !complete} onClick={() => review(user, "verified")}>{busy === String(user.userId) ? (es ? "Guardando…" : "Saving…") : (es ? "Aprobar identidad" : "Approve identity")}</button>
                                 <button type="button" className="admin-button admin-button--danger" disabled={busy === String(user.userId) || !complete || String(reasons[user.userId] || "").trim().length < 5} onClick={() => review(user, "failed")}>{es ? "Rechazar y solicitar corrección" : "Reject and request changes"}</button>
-                                {!complete && <small>{es ? "Falta cargar uno de los dos documentos." : "One of the two required documents is missing."}</small>}
+                                {!complete && <small>{es ? "Falta la licencia o una cara de la identificación. Sube el frente y reverso de la cédula/ID, o la página de datos del pasaporte." : "The license or part of the ID is missing. Upload both ID-card sides or the passport biographical page."}</small>}
                             </div>
                         </article>;
                     })}

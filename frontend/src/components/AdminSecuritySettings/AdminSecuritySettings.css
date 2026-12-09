@@ -19,3 +19,6 @@
 .security-status.is-ready{background:#e5f6ec;color:#167643}
 .security-status.is-pending{background:#fff4df;color:#986414}
 @media(max-width:600px){.admin-security-status-list{padding-inline:14px}.admin-security-body{padding:15px}.admin-security-actions{flex-direction:column}.admin-security-actions button{width:100%}}
+
+.admin-security-provider-warning{padding:12px 14px;border:1px solid #e7c98b;border-radius:11px;background:#fff8e8;color:#805916;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+html[data-theme="dark"] .admin-security-provider-warning{border-color:#856b3f;background:#332b1c;color:#f2d69a}

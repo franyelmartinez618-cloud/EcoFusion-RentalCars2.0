@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import PageShell from "../../components/PageShell/PageShell";
 import { useApp } from "../../context/AppContext";
 import { useAppData } from "../../context/AppDataContext";
@@ -157,47 +157,257 @@ function Overview({ t, language = "es", user, next, payments, reservations, serv
         <p className="account-note">{t.accountPage.signedInAs} <strong>{user.email || user.phone || "Customer"}</strong></p>
     </>;
 }
+function RentalAgreementCard({ reservation, language, onSigned }) {
+    const es = language === "es";
+    const [opened, setOpened] = useState(false);
+    const [loading, setLoading] = useState(false);
+    const [signing, setSigning] = useState(false);
+    const [agreementData, setAgreementData] = useState(null);
+    const [error, setError] = useState("");
+    const [signerName, setSignerName] = useState("");
+    const [intent, setIntent] = useState(false);
+    const [readAll, setReadAll] = useState(false);
+    const [paths, setPaths] = useState([]);
+    const drawing = useRef(false);
+    const money = (value, currency = "USD") => new Intl.NumberFormat(es ? "es-CO" : "en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(Number(value || 0));
+
+    const loadAgreement = async () => {
+        if (agreementData) {
+            setOpened((value) => !value);
+            return;
+        }
+        setLoading(true);
+        setError("");
+        try {
+            const result = await apiClient.rentalAgreement(reservation.id);
+            setAgreementData(result);
+            setSignerName(result.signerName || "");
+            setPaths(result.signaturePaths || []);
+            setOpened(true);
+        } catch (requestError) {
+            setError(requestError.message || (es ? "No se pudo cargar el contrato." : "The agreement could not be loaded."));
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const pointFromEvent = (event) => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        const x = Math.max(0, Math.min(600, ((event.clientX - rect.left) / rect.width) * 600));
+        const y = Math.max(0, Math.min(200, ((event.clientY - rect.top) / rect.height) * 200));
+        return [x.toFixed(1), y.toFixed(1)];
+    };
+
+    const startStroke = (event) => {
+        if (agreementData?.status === "SIGNED" || signing) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+        drawing.current = true;
+        const [x, y] = pointFromEvent(event);
+        setPaths((current) => [...current, "M" + x + " " + y]);
+    };
+
+    const continueStroke = (event) => {
+        if (!drawing.current || agreementData?.status === "SIGNED") return;
+        event.preventDefault();
+        const [x, y] = pointFromEvent(event);
+        setPaths((current) => {
+            if (!current.length) return ["M" + x + " " + y];
+            const nextPaths = [...current];
+            nextPaths[nextPaths.length - 1] += " L" + x + " " + y;
+            return nextPaths;
+        });
+    };
+
+    const stopStroke = () => { drawing.current = false; };
+
+    const sign = async (event) => {
+        event.preventDefault();
+        if (!agreementData || agreementData.status === "SIGNED") return;
+        if (!intent) {
+            setError(es ? "Confirma que leíste y aceptas firmar este contrato." : "Confirm that you have read and agree to sign this agreement.");
+            return;
+        }
+        if (!paths.length || !paths.some((path) => /L/.test(path))) {
+            setError(es ? "Dibuja tu firma en el recuadro." : "Draw your signature in the box.");
+            return;
+        }
+        setSigning(true);
+        setError("");
+        try {
+            const result = await apiClient.signRentalAgreement(reservation.id, {
+                agreement_hash: agreementData.agreementHash,
+                signer_name: signerName,
+                signature_intent: true,
+                signature_paths: paths,
+            });
+            setAgreementData((current) => ({ ...current, status: "SIGNED", signerName: result.signerName, signedAt: result.signedAt, signaturePaths: paths }));
+            onSigned?.(reservation.id);
+        } catch (requestError) {
+            setError(requestError.message || (es ? "No se pudo guardar la firma." : "The signature could not be saved."));
+        } finally {
+            setSigning(false);
+        }
+    };
+
+    const signed = agreementData?.status === "SIGNED" || reservation.agreementStatus === "SIGNED";
+
+    return (
+        <div className="rental-agreement">
+            {reservation.status === "CONFIRMED" && (
+                <button type="button" className="rental-agreement__toggle" onClick={loadAgreement} disabled={loading || reservation.identityStatus !== "verified"}>
+                    {loading ? (es ? "Cargando contrato…" : "Loading agreement…") : signed ? (es ? "Ver contrato firmado" : "View signed agreement") : (es ? "Leer y firmar contrato" : "Read and sign agreement")}
+                    <span>{opened ? "−" : "＋"}</span>
+                </button>
+            )}
+            {reservation.status === "CONFIRMED" && reservation.identityStatus !== "verified" && (
+                <p className="account-checkout-message">{es ? "Primero completa la verificación de identidad y espera la aprobación para habilitar el contrato." : "Complete identity verification and wait for approval before the agreement can be opened."}</p>
+            )}
+            {error && <p className="account-checkout-message account-checkout-message--error" role="alert">{error}</p>}
+            {opened && agreementData && (
+                <div className="rental-agreement__body">
+                    <div className="rental-agreement__heading">
+                        <span>{es ? "CONTRATO DE ALQUILER" : "RENTAL AGREEMENT"}</span>
+                        <strong>{agreementData.version}</strong>
+                        <button type="button" className="rental-agreement__print" onClick={() => window.print()}>{es ? "Imprimir / guardar copia" : "Print / save a copy"}</button>
+                    </div>
+                    <div className="rental-agreement__company">
+                        <strong>{es ? "Arrendador" : "Rental company"}</strong>
+                        <span>{agreementData.agreement?.company?.legalEntityName || (es ? "Razón social pendiente de configurar" : "Legal entity not configured")}</span>
+                        <small>{agreementData.agreement?.company?.tradeName}</small>
+                        <span>{agreementData.agreement?.company?.businessAddress}</span>
+                        <span>{agreementData.agreement?.company?.businessPhone} {agreementData.agreement?.company?.businessEmail ? " · " + agreementData.agreement.company.businessEmail : ""}</span>
+                        {agreementData.agreement?.company?.businessLicenseNumber && <small>{es ? "Licencia comercial" : "Business license"}: {agreementData.agreement.company.businessLicenseNumber}</small>}
+                    </div>
+                    <div className="rental-agreement__summary">
+                        <div><span>{es ? "Arrendatario" : "Renter"}</span><strong>{agreementData.agreement?.renter?.name}</strong></div>
+                        <div><span>{es ? "Vehículo" : "Vehicle"}</span><strong>{agreementData.agreement?.reservation?.vehicle}</strong></div>
+                        <div><span>{es ? "Recogida" : "Pickup"}</span><strong>{new Date(agreementData.agreement?.reservation?.pickupAt).toLocaleString(es ? "es-CO" : "en-US")}</strong></div>
+                        <div><span>{es ? "Devolución" : "Return"}</span><strong>{new Date(agreementData.agreement?.reservation?.returnAt).toLocaleString(es ? "es-CO" : "en-US")}</strong></div>
+                    </div>
+                    <div className="rental-agreement__charges">
+                        <span>{es ? "Total de esta reserva" : "Reservation total"}</span>
+                        <strong>{money(agreementData.agreement?.charges?.total, agreementData.agreement?.charges?.currency || "USD")}</strong>
+                    </div>
+                    <div className="rental-agreement__sections">
+                        {(agreementData.agreement?.sections || []).map((section, index) => (
+                            <section key={section.title || index}>
+                                <h4>{section.title}</h4>
+                                <p>{section.body}</p>
+                            </section>
+                        ))}
+                        {agreementData.agreement?.additionalPolicy && (
+                            <section><h4>{es ? "Política adicional del servicio" : "Additional rental policy"}</h4><p>{agreementData.agreement.additionalPolicy}</p></section>
+                        )}
+                    </div>
+                    <div className="rental-agreement__disclosures">
+                        <strong>{es ? "Avisos importantes" : "Important disclosures"}</strong>
+                        {(agreementData.agreement?.disclosures || []).map((item) => <p key={item}>{item}</p>)}
+                    </div>
+                    {signed ? (
+                        <div className="rental-agreement__signed" role="status">
+                            <strong>{es ? "Contrato firmado electrónicamente" : "Agreement electronically signed"}</strong>
+                            <span>{agreementData.signerName || agreementData.agreement?.renter?.name} · {agreementData.signedAt ? new Date(agreementData.signedAt).toLocaleString(es ? "es-CO" : "en-US") : ""}</span>
+                            {((agreementData.signaturePaths || []).length > 0) && (
+                                <svg className="rental-signature-preview" viewBox="0 0 600 200" role="img" aria-label={es ? "Firma guardada" : "Saved signature"}>
+                                    {(agreementData.signaturePaths || []).map((path, index) => <path key={index} d={path} />)}
+                                </svg>
+                            )}
+                        </div>
+                    ) : agreementData.agreement?.legalSetupComplete ? (
+                        <form className="rental-agreement__sign-form" onSubmit={sign}>
+                            <label className="rental-agreement__read">
+                                <input type="checkbox" checked={readAll} onChange={(event) => setReadAll(event.target.checked)} />
+                                <span>{es ? "Declaro que he leído el contrato completo y los avisos antes de firmar." : "I confirm that I have read the complete agreement and disclosures before signing."}</span>
+                            </label>
+                            <label className="rental-agreement__name">
+                                {es ? "Nombre completo del arrendatario" : "Renter's full name"}
+                                <input value={signerName} onChange={(event) => setSignerName(event.target.value)} maxLength={160} autoComplete="name" required />
+                            </label>
+                            <div className="rental-agreement__signature-header">
+                                <strong>{es ? "Firma con tu dedo o con el mouse" : "Sign with your finger or mouse"}</strong>
+                                <button type="button" onClick={() => setPaths([])} disabled={signing || paths.length === 0}>{es ? "Borrar firma" : "Clear signature"}</button>
+                            </div>
+                            <svg
+                                className="rental-signature-pad"
+                                viewBox="0 0 600 200"
+                                role="img"
+                                aria-label={es ? "Área para dibujar la firma electrónica" : "Draw your electronic signature"}
+                                onPointerDown={startStroke}
+                                onPointerMove={continueStroke}
+                                onPointerUp={stopStroke}
+                                onPointerCancel={stopStroke}
+                                onPointerLeave={stopStroke}
+                            >
+                                <line x1="18" y1="174" x2="582" y2="174" />
+                                {paths.map((path, index) => <path key={index} d={path} />)}
+                            </svg>
+                            <label className="rental-agreement__intent">
+                                <input type="checkbox" checked={intent} onChange={(event) => setIntent(event.target.checked)} />
+                                <span>{es ? "Acepto realizar esta transacción y recibir el contrato por medios electrónicos, confirmo que he leído el texto y que la información de la reserva es correcta, y adopto la firma dibujada como mi firma electrónica para este acuerdo. Podré guardar o imprimir una copia." : "I agree to conduct this transaction and receive this agreement electronically, confirm that I have read it and that the reservation details are correct, and adopt the drawn signature as my electronic signature for this agreement. I can save or print a copy."}</span>
+                            </label>
+                            <button className="button button--primary rental-agreement__submit" type="submit" disabled={signing || !readAll || !intent || !signerName.trim() || !paths.some((path) => /L/.test(path))}>
+                                {signing ? (es ? "Guardando firma…" : "Saving signature…") : (es ? "Firmar contrato de alquiler" : "Sign rental agreement")}
+                            </button>
+                            <p className="rental-agreement__footnote">{!readAll ? (es ? "Marca la declaración de lectura para habilitar la firma." : "Confirm that you have read the agreement to enable signing.") : (es ? "Se guardan la versión del contrato, el hash del texto, la firma trazada, la cuenta autenticada y la fecha y hora de aceptación." : "The agreement version, text hash, drawn signature, authenticated account and acceptance timestamp are saved.")}</p>
+                        </form>
+                    ) : (
+                        <p className="identity-setup-message" role="status">{es ? "La firma está bloqueada hasta que el administrador complete la razón social, el domicilio y el teléfono comercial en Panel administrativo → Contenido del sitio → Contrato." : "Signing is locked until an administrator completes the legal entity name, business address and business phone under Admin → Website content → Rental agreement."}</p>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+}
+
 function Reservations({ t, reservations, payments = [], language = "es", paymentAvailable = false }) {
     const es = language === "es";
     const [payingId, setPayingId] = useState("");
     const [paymentError, setPaymentError] = useState("");
     const [paymentInfo, setPaymentInfo] = useState("");
+    const [signedIds, setSignedIds] = useState([]);
     const startCheckout = async (reservation) => {
         setPayingId(reservation.id);
         setPaymentError("");
         setPaymentInfo("");
         try {
             const result = await apiClient.checkout(reservation.id);
-            if (!result?.checkoutUrl) throw new Error(es ? "No pudimos abrir tu enlace de pago. No se ha realizado ningún cobro." : "We could not open your payment link. No charge has been made.");
+            if (!result?.checkoutUrl) throw new Error(es ? "No pudimos abrir tu enlace de pago." : "We could not open your payment link.");
             window.location.assign(result.checkoutUrl);
         } catch (error) {
-            setPaymentError(error.status === 503
-                ? (es ? "No pudimos habilitar el pago en este momento. No se ha realizado ningún cobro; contacta al equipo para continuar." : "We could not start the payment right now. No charge has been made; contact the team to continue.")
-                : error.status === 409
-                    ? (es ? "Esta reserva ya está pagada o no admite otro pago." : "This reservation is already paid or cannot accept another payment.")
-                    : (error.message || (es ? "No pudimos abrir el pago. Inténtalo de nuevo." : "We could not open checkout. Please try again.")));
+            setPaymentError(error.message || (es ? "No pudimos abrir el pago. Inténtalo de nuevo." : "We could not open checkout. Please try again."));
             setPayingId("");
         }
     };
     const formatDate = (value) => value ? new Date(value).toLocaleDateString(es ? "es-CO" : "en-US", { year: "numeric", month: "short", day: "numeric" }) : "";
     const money = (value, currency = "USD") => new Intl.NumberFormat(es ? "es-CO" : "en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(Number(value || 0));
     return <section className="account-panel">
-        <div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.reservationsKicker}</span><h2>{t.accountPage.reservations}</h2><p>{es ? "Revisa el estado de tus solicitudes. Al aprobarse el alquiler, se habilita el enlace de pago ligado a esta reserva." : "Review your requests. Once the rental is approved, its linked checkout becomes available."}</p></div><Link className="button button--primary" to="/vehicles">{t.accountPage.bookVehicle}</Link></div>
+        <div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.reservationsKicker}</span><h2>{t.accountPage.reservations}</h2><p>{es ? "Tras aprobarse tu identidad y la reserva, podrás leer y firmar el contrato antes de pagar." : "After your identity and reservation are approved, read and sign the rental agreement before paying."}</p></div><Link className="button button--primary" to="/vehicles">{t.accountPage.bookVehicle}</Link></div>
         {paymentError && <p className="account-checkout-message account-checkout-message--error" role="alert">{paymentError}</p>}
         {paymentInfo && <p className="account-checkout-message" role="status">{paymentInfo}</p>}
-        {reservations.length === 0 ? <p className="account-review-empty">{es ? "Todavía no tienes reservas." : "You have no reservations yet."}</p> :
+        {reservations.length === 0 ? <p className="account-review-empty">{es ? "Todavía no tienes reservas." : "You have no reservations yet."} </p> :
             <div className="account-list">{reservations.map((r) => {
                 const status = String(r.status || "").toUpperCase();
                 const payment = payments.find((item) => String(item.reservation) === String(r.id));
                 const paymentStatus = String(payment?.status || "").toUpperCase();
                 const paymentCompleted = paymentStatus === "PAID";
-                const canPay = status === "CONFIRMED" && paymentAvailable && !paymentCompleted;
+                const agreementStatus = signedIds.includes(r.id) ? "SIGNED" : String(r.agreementStatus || "NOT_STARTED").toUpperCase();
+                const canPay = status === "CONFIRMED" && agreementStatus === "SIGNED" && paymentAvailable && !paymentCompleted;
                 const dateRange = r.dates || [formatDate(r.pickupAt), formatDate(r.returnAt)].filter(Boolean).join(" – ");
                 return <article className="account-list-row account-reservation-row" key={r.id}>
                     <div><strong>{r.vehicle}</strong><span>{r.id} · {dateRange}</span></div>
                     <div className="account-reservation-row__total"><strong>{money(r.total, r.currency)}</strong><span className={statusClass(r.status)}>{status.replaceAll("_", " ")}</span>{paymentCompleted && <small>{es ? "Pago confirmado por Square" : "Payment confirmed by Square"}</small>}</div>
-                    {canPay && <button type="button" className="button button--primary account-pay-now" disabled={payingId === r.id} onClick={() => startCheckout(r)}>{payingId === r.id ? (es ? "Abriendo pago…" : "Opening checkout…") : (es ? "Pagar ahora" : "Pay now")} →</button>}
-                    {status === "CONFIRMED" && !paymentAvailable && <p className="account-checkout-message">{es ? "Tu solicitud fue aprobada. Te avisaremos cuando el enlace de pago seguro esté disponible." : "Your request was approved. We will notify you when your secure payment link is available."}</p>}
+                    <div className="account-reservation-row__actions">
+                        {status === "CONFIRMED" && (
+                            <>
+                                <RentalAgreementCard reservation={r} language={language} onSigned={(id) => setSignedIds((current) => current.includes(id) ? current : [...current, id])} />
+                                {agreementStatus === "SIGNED" && <span className="account-agreement-status">{es ? "Contrato firmado" : "Agreement signed"}</span>}
+                                {canPay && <button type="button" className="button button--primary account-pay-now" disabled={payingId === r.id} onClick={() => startCheckout(r)}>{payingId === r.id ? (es ? "Abriendo pago…" : "Opening payment…") : (es ? "Pagar ahora" : "Pay now")} →</button>}
+                                {!paymentAvailable && agreementStatus === "SIGNED" && <p className="account-checkout-message">{es ? "El contrato está firmado. El equipo habilitará el enlace de pago cuando Square esté conectado." : "The agreement is signed. Checkout becomes available once Square is connected."}</p>}
+                                {paymentAvailable && agreementStatus !== "SIGNED" && <p className="account-checkout-message">{es ? "Firma primero el contrato para habilitar el pago." : "Sign the rental agreement to unlock checkout."}</p>}
+                            </>
+                        )}
+                    </div>
                 </article>;
             })}</div>}
     </section>;
