@@ -23,6 +23,7 @@ function Account() {
     const [serverReservations, setServerReservations] = useState([]);
     const [serverPayments, setServerPayments] = useState([]);
     const [paymentAvailable, setPaymentAvailable] = useState(false);
+    const [paymentMode, setPaymentMode] = useState("square");
     const [serverLoading, setServerLoading] = useState(true);
     useEffect(() => {
         let active = true;
@@ -31,6 +32,7 @@ function Account() {
                 setServerReservations(rs || []);
                 setServerPayments(ps || []);
                 setPaymentAvailable(Boolean(options?.onlinePaymentAvailable));
+                setPaymentMode(options?.mode || "square");
             }
         }).catch(() => {
             if (active) { setServerReservations([]); setServerPayments([]); }
@@ -70,7 +72,7 @@ function Account() {
                 <aside className="account-sidebar"><div className="account-profile"><Avatar name={profile.name} photoURL={firebaseUser?.photoURL} /><strong>{profile.name}</strong><span>{profile.email}</span><button type="button" className="account-link-button" onClick={async()=>{await logout();navigate("/sign-in")}}>{t.common.signOut}</button></div><nav aria-label={language === "es" ? "Menú de cuenta" : "Account menu"}>{tabs.map(([key,label]) => <button key={key} className={active===key?"is-active":""} type="button" role="tab" aria-selected={active===key} onClick={()=>selectTab(key)}>{label}<span aria-hidden="true">→</span></button>)}</nav></aside>
                 <main className="account-main">
                     {active === "overview" && <Overview t={t} language={language} user={profile} next={next} payments={myPayments} reservations={myReservations} serverLoading={serverLoading} />}
-                    {active === "reservations" && <Reservations t={t} reservations={myReservations} payments={myPayments} vehicles={vehicles} language={language} paymentAvailable={paymentAvailable} />}
+                    {active === "reservations" && <Reservations t={t} reservations={myReservations} payments={myPayments} vehicles={vehicles} language={language} paymentAvailable={paymentAvailable} paymentMode={paymentMode} />}
                     {active === "agreements" && <Agreements reservations={myReservations} language={language} />}
                     {active === "payments" && <Payments t={t} payments={myPayments} language={language} />}
                     {active === "reviews" && <CustomerReviews reservations={myReservations} language={language} />}
@@ -152,7 +154,7 @@ function Overview({ t, language = "es", user, next, payments, reservations, serv
     return <>
         <DevicePushPrompt language={language} />
         <div className="account-stat-grid">{serverLoading && <div className="account-loading" role="status">{t.accountPage.loading || "Loading..."}</div>}<article><span>{t.accountPage.upcoming}</span><strong>{next?"1":"0"}</strong><small>{t.accountPage.activeBooking}</small></article><article><span>{t.accountPage.trips}</span><strong>{reservations.length}</strong><small>{t.accountPage.reservationsCount}</small></article><article><span>{t.accountPage.paid}</span><strong>${paid}</strong><small>{t.accountPage.lifetimeDemoTotal}</small></article></div>
-        <section className="account-panel account-next"><div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.nextReservation}</span><h2>{next?next.vehicle:t.accountPage.noUpcoming}</h2></div>{next&&<span className={statusClass(next.status)}>{next.status.replaceAll("_"," ")}</span>}</div>{next?<><div className="reservation-meta"><span>{next.dates}</span><strong>${next.total}</strong></div><p>{t.accountPage.reservationReady}</p></>:<p>{t.accountPage.bookToSee}</p>}<Link className="text-link" to="/vehicles">{t.accountPage.browseVehicles} →</Link></section>
+        <section className="account-panel account-next"><div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.nextReservation}</span><h2>{next?next.vehicle:t.accountPage.noUpcoming}</h2></div>{next&&<span className={statusClass(next.status)}>{next.status.replaceAll("_"," ")}</span>}</div>{next?<><div className="reservation-meta"><span>{next.dates}</span><strong>${next.total}</strong></div><p>{t.accountPage.reservationReady}</p></>:<p>{t.accountPage.bookToSee}</p>}<Link className="button button--primary account-vehicle-cta" to="/vehicles">{t.accountPage.browseVehicles} →</Link></section>
         <section className="account-panel"><div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.recentPayments}</span><h2>{t.accountPage.latestTransactions}</h2></div></div><PaymentRows t={t} payments={payments.slice(0,3)} language={language}/></section>
         <section className="account-panel account-security"><span className="account-kicker">{t.accountPage.paymentSecurity}</span><h2>{t.accountPage.squareHandled}</h2><p>{t.accountPage.squareDescription}</p></section>
         <p className="account-note">{t.accountPage.signedInAs} <strong>{user.email || user.phone || "Customer"}</strong></p>
@@ -530,7 +532,7 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
         </div>
     );
 }
-function Reservations({ t, reservations, payments = [], language = "es", paymentAvailable = false }) {
+function Reservations({ t, reservations, payments = [], language = "es", paymentAvailable = false, paymentMode = "square" }) {
     const es = language === "es";
     const [payingId, setPayingId] = useState("");
     const [paymentError, setPaymentError] = useState("");
@@ -560,7 +562,7 @@ function Reservations({ t, reservations, payments = [], language = "es", payment
                 const status = String(r.status || "").toUpperCase();
                 const payment = payments.find((item) => String(item.reservation) === String(r.id));
                 const paymentStatus = String(payment?.status || "").toUpperCase();
-                const paymentCompleted = paymentStatus === "PAID";
+                const paymentCompleted = paymentStatus === "PAID" || paymentStatus === "DEMO_PAID";
                 const agreementStatus = signedIds.includes(r.id) ? "SIGNED" : String(r.agreementStatus || "NOT_STARTED").toUpperCase();
                 const canPay = status === "CONFIRMED" && agreementStatus === "SIGNED" && paymentAvailable && !paymentCompleted;
                 const dateRange = r.dates || [formatDate(r.pickupAt), formatDate(r.returnAt)].filter(Boolean).join(" – ");
@@ -568,12 +570,35 @@ function Reservations({ t, reservations, payments = [], language = "es", payment
                     <div><strong>{r.vehicle}</strong><span>{r.id} · {dateRange}</span></div>
                     <div className="account-reservation-row__total"><strong>{money(r.total, r.currency)}</strong><span className={statusClass(r.status)}>{status.replaceAll("_", " ")}</span>{paymentCompleted && <small>{es ? "Pago confirmado por Square" : "Payment confirmed by Square"}</small>}</div>
                     <div className="account-reservation-row__actions">
+                        {status === "PENDING" && (
+                            <div className="account-reservation-next-step" role="status">
+                                <strong>{es ? "Paso 1 de 3 · Solicitud recibida, pendiente de aprobación" : "Step 1 of 3 · Request received, awaiting approval"}</strong>
+                                <p>{es
+                                    ? "Todavía no hay contrato para firmar ni enlace de pago. El equipo debe aprobar la solicitud. Después podrás revisar y firmar el aviso de privacidad y el contrato."
+                                    : "There is no agreement to sign or payment link yet. The team must approve the request first. Then you can review and sign the privacy notice and rental agreement."}</p>
+                                {String(r.identityStatus || "").toLowerCase() !== "verified"
+                                    ? <Link to="/account?tab=identity" className="button button--primary">{es ? "Completar verificación de identidad" : "Complete identity verification"} →</Link>
+                                    : <span className="account-reservation-next-step__complete">{es ? "✓ Identidad aprobada" : "✓ Identity approved"}</span>}
+                            </div>
+                        )}
+                        {status === "CONFIRMED" && String(r.identityStatus || "").toLowerCase() !== "verified" && (
+                            <div className="account-reservation-next-step">
+                                <strong>{es ? "Paso 2 · Verificación de identidad" : "Step 2 · Identity verification"}</strong>
+                                <p>{es ? "La reserva fue aprobada, pero falta aprobar tu identidad. El contrato se habilitará después." : "The reservation is approved, but your identity still needs approval. The agreement will unlock afterwards."}</p>
+                                <Link to="/account?tab=identity" className="button button--primary">{es ? "Verificar identidad" : "Verify identity"} →</Link>
+                            </div>
+                        )}
                         {status === "CONFIRMED" && (
                             <>
                                 <RentalAgreementCard reservation={r} language={language} onSigned={(id) => setSignedIds((current) => current.includes(id) ? current : [...current, id])} />
                                 {agreementStatus === "SIGNED" && <span className="account-agreement-status">{es ? "Contrato firmado" : "Agreement signed"}</span>}
-                                {canPay && <button type="button" className="button button--primary account-pay-now" disabled={payingId === r.id} onClick={() => startCheckout(r)}>{payingId === r.id ? (es ? "Abriendo pago…" : "Opening payment…") : (es ? "Pagar ahora" : "Pay now")} →</button>}
-                                {!paymentAvailable && agreementStatus === "SIGNED" && <p className="account-checkout-message">{es ? "El contrato está firmado. El equipo habilitará el enlace de pago cuando Square esté conectado." : "The agreement is signed. Checkout becomes available once Square is connected."}</p>}
+                                {canPay && <button type="button" className="button button--primary account-pay-now" disabled={payingId === r.id} onClick={() => startCheckout(r)}>{payingId === r.id ? (es ? "Abriendo pago…" : "Opening payment…") : (paymentMode === "demo" ? (es ? "Probar pago · sin cobro real" : "Test checkout · no real charge") : (es ? "Pagar con Square" : "Pay with Square"))} →</button>}
+                                {!paymentAvailable && agreementStatus === "SIGNED" && <p className="account-checkout-message">{paymentMode === "demo"
+                                    ? (es ? "El modo de prueba está activo, pero todavía no se ha podido generar el enlace. Inténtalo de nuevo."
+                                        : "Demo mode is enabled, but the checkout link could not be created. Try again.")
+                                    : (es ? "El contrato está firmado, pero Square todavía no está conectado. Aún no existe un enlace de cobro. La conexión de Square y sus comisiones por transacción se configuran por separado."
+                                        : "The agreement is signed, but Square is not connected yet. No payment link exists. Square setup and transaction fees are separate.")}</p>}
+                                {canPay && paymentMode === "demo" && <small className="account-checkout-message">{es ? "Prueba de flujo únicamente: no se solicitan tarjetas ni se realiza ningún cobro." : "Flow test only: no card details are collected and no charge is made."}</small>}
                                 {paymentAvailable && agreementStatus !== "SIGNED" && <p className="account-checkout-message">{es ? "Firma primero el contrato para habilitar el pago." : "Sign the rental agreement to unlock checkout."}</p>}
                             </>
                         )}
@@ -636,9 +661,9 @@ function Payments({ t, payments, language = "es" }) {
 }
 function PaymentRows({ payments, language = "es" }) {
     const es = language === "es";
-    const statusLabels = { PAID: es ? "Pagado" : "Paid", PENDING: es ? "Pendiente" : "Pending", FAILED: es ? "Fallido" : "Failed", CANCELED: es ? "Cancelado" : "Canceled" };
+    const statusLabels = { PAID: es ? "Pagado" : "Paid", DEMO_PAID: es ? "Prueba completada · sin cobro" : "Demo completed · no charge", DEMO_DECLINED: es ? "Prueba rechazada · sin cobro" : "Demo declined · no charge", PENDING: es ? "Pendiente" : "Pending", FAILED: es ? "Fallido" : "Failed", CANCELED: es ? "Cancelado" : "Canceled" };
     return <div className={"account-list" + (payments.length === 0 ? " account-list--empty" : "")}>{payments.length === 0 ? <p className="account-review-empty">{es ? "Todavía no hay transacciones." : "No transactions yet."}</p> : payments.map((p) => <article className="account-list-row" key={p.id}>
-        <div><strong>{p.id}</strong><span>{p.reservation} · {p.provider || "Square"}</span></div>
+        <div><strong>{p.id}</strong><span>{p.reservation} · {p.provider === "demo" ? (es ? "Prueba sin cobro" : "No-charge demo") : (p.provider || "Square")}</span></div>
         <div><strong>{new Intl.NumberFormat(es ? "es-CO" : "en-US", { style: "currency", currency: p.currency || "USD", maximumFractionDigits: 2 }).format(Number(p.amount || 0))}</strong><span className={statusClass(p.status)}>{statusLabels[String(p.status || "").toUpperCase()] || String(p.status || "—").replaceAll("_", " ")}</span>
             {p.checkoutUrl && String(p.status).toUpperCase() === "PENDING" && <a className="account-pay-link" href={p.checkoutUrl} target="_blank" rel="noopener noreferrer">{es ? "Continuar pago" : "Continue payment"} →</a>}
         </div>
