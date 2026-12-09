@@ -237,12 +237,12 @@ function ContentManager({ t, app, flash, language }) {
             <div className="admin-copy-fields admin-legal-settings">
                 {[
                     ["companyName", es ? "Nombre comercial" : "Trade name", "text", 160],
-                    ["legalEntityName", es ? "Razón social / nombre legal del arrendador" : "Rental company's legal name", "text", 200],
-                    ["businessAddress", es ? "Domicilio comercial completo en California" : "Full California business address", "text", 500],
-                    ["businessPhone", es ? "Teléfono comercial" : "Business phone", "tel", 40],
-                    ["businessEmail", es ? "Correo comercial" : "Business email", "email", 254],
-                    ["businessLicenseNumber", es ? "Número de licencia comercial (si aplica)" : "Business license number (if applicable)", "text", 100],
-                    ["defaultRentalPolicy", es ? "Condiciones particulares: kilometraje, combustible, depósito, devolución y cargos" : "Rental-specific terms: mileage, fuel, deposit, return and fees", "textarea", 3000],
+                    ["legalEntityName", es ? "Nombre legal del arrendador (obligatorio)" : "Rental operator's legal name (required)", "text", 200],
+                    ["businessAddress", es ? "Domicilio físico en California donde se alquila o entrega el vehículo (obligatorio)" : "California business address where the vehicle is rented or delivered (required)", "text", 500],
+                    ["businessPhone", es ? "Teléfono comercial (recomendado)" : "Business phone (recommended)", "tel", 40],
+                    ["businessEmail", es ? "Correo comercial (recomendado)" : "Business email (recommended)", "email", 254],
+                    ["businessLicenseNumber", es ? "Licencia comercial local: número y ciudad/condado (si aplica)" : "Local business licence: number and city/county (if applicable)", "text", 100],
+                    ["defaultRentalPolicy", es ? "Condiciones reales: millas incluidas y exceso, combustible, depósito y plazo de devolución, tolerancia/cargo por retraso, limpieza, peajes, cancelaciones y otros cargos" : "Actual rental terms: included miles and overage, fuel, deposit/release timing, return grace/late fee, cleaning, tolls, cancellations and other charges", "textarea", 3000],
                 ].map(([key, label, type, maxLength]) => (
                     <label key={key} className="admin-copy-field">
                         <span>{label}</span>
@@ -256,10 +256,13 @@ function ContentManager({ t, app, flash, language }) {
                         ? (es ? "Cargando datos legales…" : "Loading legal details…")
                         : legalSettingsError
                             ? legalSettingsError
-                            : (legalSettings.legalEntityName && legalSettings.businessAddress && legalSettings.businessPhone
-                                ? (es ? "Los datos mínimos de la empresa están completos. Revisa las condiciones y pide a un abogado de California que apruebe el contrato antes de usarlo con clientes." : "The minimum business details are complete. Review the terms and have California counsel approve the agreement before using it with customers.")
-                                : (es ? "La firma del contrato permanecerá bloqueada hasta completar la razón social, el domicilio comercial y el teléfono. No inventes estos datos." : "Agreement signing stays locked until the legal entity name, business address and business phone are completed. Do not invent these details."))}
+                            : (legalSettings.legalEntityName && legalSettings.businessAddress
+                                ? (es ? "Identificación mínima lista: nombre legal del arrendador y domicilio físico de California donde se alquila o entrega el vehículo. Teléfono y correo son contactos recomendados. Escribe solo condiciones que la empresa realmente aplicará; todos los cargos obligatorios deben incluirse en el presupuesto total antes de confirmar. La plantilla se ha cotejado con normas consultadas, pero no es una opinión jurídica de un abogado autorizado." : "Minimum identity complete: rental operator's legal name and the California business address where the vehicle is rented or delivered. Phone and email are recommended contacts. Enter only terms the business will actually apply; all mandatory charges must be included in the total estimate before confirmation. This template has been checked against consulted statutes, but is not a legal opinion from licensed counsel.")
+                                : (es ? "La firma está bloqueada hasta completar el nombre legal del arrendador y el domicilio físico de California donde se alquila o entrega el vehículo. No inventes estos datos. Teléfono y correo no son requisitos de este bloqueo." : "Signing stays blocked until the rental operator's legal name and the California business address where the vehicle is rented or delivered are completed. Do not invent them. Phone and email are not prerequisites for this check."))}
                 </p>
+                <p className="admin-about-template-note">{es
+                    ? "En Condiciones reales: indica millas incluidas por día o por reserva, precio por milla adicional; nivel de combustible al devolver y método de cálculo de reposición; importe del depósito y plazo normal de liberación; hora y minutos de tolerancia para devolución tardía y tarifa exacta; cargos y criterios de limpieza; peajes; cancelación/reembolso; y todo cargo obligatorio adicional. No escribas importes que la operación no cobre ni prometas plazos que no controla."
+                    : "In Actual rental terms, state miles included per day or reservation and over-mileage rate; required fuel level and refuelling calculation; deposit amount and normal release timing; return time/grace period and exact late fee; cleaning criteria/fees; tolls; cancellation/refunds; and every other mandatory charge. Do not enter amounts the business does not charge or promise timing it cannot control."}</p>
             </div>
         ) : <div className="admin-copy-fields">
             {fieldGroups[group].map(([key, label, multiline]) => (

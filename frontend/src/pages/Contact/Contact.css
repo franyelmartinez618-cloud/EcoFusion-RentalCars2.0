@@ -49,3 +49,11 @@
     .contact-channel-card{align-items:flex-start;flex-direction:column}
     .contact-inquiry-form h2,.contact-inquiry-form>button,.contact-inquiry-form>[role=status] { grid-column: auto; }
 }
+
+
+.contact-inquiry-form__privacy-note{
+  margin:0 0 8px;
+  color:var(--color-text-secondary);
+  font-size:12px;
+  line-height:1.6;
+}

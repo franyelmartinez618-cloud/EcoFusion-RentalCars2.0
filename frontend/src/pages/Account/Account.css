@@ -515,3 +515,43 @@ html[data-theme="dark"] .rental-privacy__important{
   .rental-privacy__actions{grid-template-columns:minmax(0,1fr)}
   .rental-privacy__actions>*{width:100%}
 }
+
+
+/* Just-in-time privacy notice shown before identity-document collection. */
+.identity-notice-at-collection{
+  display:grid;
+  gap:8px;
+  margin:14px 0;
+  padding:15px;
+  border:1px solid var(--color-border);
+  border-radius:14px;
+  background:var(--color-surface);
+  color:var(--color-text);
+  font-size:12px;
+  line-height:1.65;
+}
+.identity-notice-at-collection strong{
+  font-size:13px;
+  font-weight:850;
+}
+.identity-notice-at-collection p{
+  margin:0;
+  color:var(--color-text-secondary);
+}
+.identity-notice-at-collection a{
+  width:fit-content;
+  color:var(--color-primary);
+  font-weight:800;
+  text-decoration:underline;
+  text-underline-offset:3px;
+}
+html[data-theme="dark"] .identity-notice-at-collection{
+  background:#1b2a3e;
+  border-color:#465b75;
+}
+html[data-theme="dark"] .identity-notice-at-collection p{
+  color:#d3deea;
+}
+@media(max-width:650px){
+  .identity-notice-at-collection{padding:12px;font-size:11px}
+}

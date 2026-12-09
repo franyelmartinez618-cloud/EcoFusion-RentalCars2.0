@@ -280,6 +280,19 @@ export default function IdentityVerification() {
       </div>
 
       <form onSubmit={submitDocuments}>
+        <div className="identity-notice-at-collection" role="note">
+          <strong>{es ? "Aviso de privacidad antes de cargar documentos" : "Privacy notice before document upload"}</strong>
+          <p>{es
+            ? "Vamos a recopilar imágenes de tu licencia y de tu identificación oficial o pasaporte, además de datos de cuenta, reserva y seguridad. Se usarán para autenticarte, revisar tu identidad y elegibilidad para conducir, administrar la reserva y prevenir fraude; no para publicidad. Los archivos se cifran y solo los revisa personal administrativo autorizado."
+            : "We will collect images of your driver's licence and government ID or passport, together with account, reservation and security data. They are used to authenticate you, review identity and driving eligibility, administer the rental and prevent fraud—not for advertising. Files are encrypted and reviewed only by authorized administrators."}</p>
+          <p>{es
+            ? "Los archivos se conservan durante la verificación y los alquileres vinculados, y más tiempo solo ante un incidente, reclamación o deber legal o de seguro documentado; después deben eliminarse o desidentificarse. El alojamiento utiliza Render; Firebase gestiona autenticación y Cloudflare la seguridad y entrega. Si se envía el contrato, Brevo, Resend o Sender pueden procesar el correo y el PDF firmado, pero no las imágenes de identidad."
+            : "Files are retained through verification and linked rentals, and longer only for a documented incident, claim or legal/insurance duty; afterwards they should be deleted or de-identified. Render hosts the service; Firebase handles authentication and Cloudflare provides delivery/security. When the agreement is emailed, Brevo, Resend or Sender may process the recipient email and signed PDF, but not identity images."}</p>
+          <p>{es
+            ? "Cuando la CCPA/CPRA resulte aplicable, pueden existir derechos de acceso, corrección, eliminación y otros derechos legales. Para una solicitud escribe «SOLICITUD DE PRIVACIDAD» en el formulario de Contacto."
+            : "Where the CCPA/CPRA applies, rights may include access, correction, deletion and other statutory rights. To submit a request, write “PRIVACY REQUEST” in the Contact form."}</p>
+          <Link to="/privacy#privacy-notice-at-collection">{es ? "Leer el aviso completo y la política de privacidad" : "Read the full Notice at Collection and Privacy Policy"}</Link>
+        </div>
         <div className="identity-upload-grid">
           {requiredDocuments.map((document) => (
             <UploadCard
@@ -297,8 +310,8 @@ export default function IdentityVerification() {
         <label className="identity-upload-consent">
           <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} disabled={busy} />
           <span>{es
-            ? <>Autorizo a FRANKEY RentalsCars a tratar estos documentos únicamente para verificar mi identidad y elegibilidad de alquiler. Antes de continuar, consulta la <Link to="/privacy">Política de privacidad</Link> y las <Link to="/terms">Condiciones del servicio</Link>, donde explicamos el uso, la conservación y tus derechos.</>
-            : <>I authorize FRANKEY RentalsCars to process these documents only to verify my identity and rental eligibility. Before continuing, review the <Link to="/privacy">Privacy policy</Link> and <Link to="/terms">Terms and conditions</Link>, which explain data use, retention and your rights.</>}</span>
+            ? <>Confirmo que he recibido el aviso de privacidad y autorizo a FRANKEY RentalsCars a tratar estos documentos únicamente para verificar mi identidad y elegibilidad de alquiler. Esto no autoriza publicidad ni supone renuncia de derechos. Consulta la <Link to="/privacy#privacy-notice-at-collection">Política de privacidad</Link> y las <Link to="/terms">Condiciones del servicio</Link>.</>
+            : <>I confirm that I received the privacy notice and authorize FRANKEY RentalsCars to process these documents only to verify my identity and rental eligibility. This does not authorize marketing or waive rights. Review the <Link to="/privacy#privacy-notice-at-collection">Privacy policy</Link> and <Link to="/terms">Terms and conditions</Link>.</>}</span>
         </label>
 
         {error && <p className="auth-error" role="alert">{error}</p>}

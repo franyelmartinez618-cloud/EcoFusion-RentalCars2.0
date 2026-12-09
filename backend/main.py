@@ -2085,12 +2085,14 @@ def notify_admins(s, kind, title, message, link=""):
 
 
 def email_delivery_provider() -> str:
+    # Prefer Resend when it is explicitly configured; Brevo remains a fallback
+    # for the already verified Frankey sender, while Sender is text-only here.
+    if RESEND_API_KEY and RESEND_FROM_EMAIL:
+        return "resend"
     if BREVO_API_KEY and BREVO_FROM_EMAIL:
         return "brevo"
     if SENDER_API_TOKEN and SENDER_FROM_EMAIL:
         return "sender"
-    if RESEND_API_KEY and RESEND_FROM_EMAIL:
-        return "resend"
     return ""
 
 
@@ -2108,9 +2110,12 @@ def send_transactional_email(to_email: str, subject: str, html: str, text_body: 
             )
         return False
 
-    if attachments and provider != "brevo":
+    if attachments and provider not in {"brevo", "resend"}:
         if required:
-            raise HTTPException(503, {"code": "EMAIL_ATTACHMENT_PROVIDER_UNSUPPORTED", "message": "Configura Brevo para enviar el contrato PDF."})
+            raise HTTPException(503, {
+                "code": "EMAIL_ATTACHMENT_PROVIDER_UNSUPPORTED",
+                "message": "El proveedor de correo configurado no admite adjuntar el expediente PDF. Configura Brevo o Resend.",
+            })
         return False
     try:
         if provider == "brevo":
@@ -2163,6 +2168,15 @@ def send_transactional_email(to_email: str, subject: str, html: str, text_body: 
                     "subject": subject[:180],
                     "html": html,
                     "text": text_body[:10000],
+                    **({
+                        "attachments": [
+                            {
+                                "filename": str(item.get("filename") or item.get("name") or "document.pdf")[:180],
+                                "content": item.get("content", ""),
+                            }
+                            for item in attachments[:2]
+                        ]
+                    } if attachments else {}),
                 },
                 timeout=12.0,
             )
@@ -4915,8 +4929,8 @@ def my_reservations(
 
 
 
-RENTAL_AGREEMENT_VERSION = "FRANKEY-CA-RENTAL-2026-02"
-RENTAL_PRIVACY_NOTICE_VERSION = "FRANKEY-CA-PRIVACY-2026-12-08"
+RENTAL_AGREEMENT_VERSION = "FRANKEY-CA-RENTAL-2026-12-08-V2"
+RENTAL_PRIVACY_NOTICE_VERSION = "FRANKEY-CA-PRIVACY-2026-12-08-V2"
 
 
 def _agreement_canonical_json(payload: dict) -> str:
@@ -4938,43 +4952,46 @@ def build_rental_privacy_notice_payload(s: DBSession, reservation: Reservation, 
     version = f"{RENTAL_PRIVACY_NOTICE_VERSION}-{'EN' if en else 'ES'}"
     renter_name = (f"{customer.first_name} {customer.last_name}").strip() or user.name or "Customer"
     if en:
-        intro = "This notice explains how Frankey RentalsCars processes information connected with your account and vehicle rental. It is provided for review before you sign the rental agreement."
+        intro = "This notice is provided at or before the point where identity documents are collected and again for review before you sign the rental agreement. It explains the categories collected, purposes, retention criteria and privacy rights."
         sections = [
-            {"title": "1. Information collected", "body": "We may process your name, email, telephone number, account and profile details, date of birth where supplied, driver's licence and identity-document details, reservation dates and locations, vehicle and rental records, payment references and status, customer-service communications, IP address, browser or device information, and security or audit records. Where the California Consumer Privacy Act applies, driver's licence and state identification numbers are sensitive personal information."},
-            {"title": "2. Identity and eligibility documents", "body": "A driver's licence, state or government identification, or passport data page may be requested to verify identity, driving eligibility and fraud prevention. These documents are restricted to authorized review personnel and stored using encryption controls configured by the service. Do not email identity documents unless a secure process specifically requests them."},
-            {"title": "3. Purposes of processing", "body": "Information is used to create and protect accounts, verify contact details, assess and manage reservations, confirm driver eligibility, prepare rental documents, process or reconcile payments, arrange pickup and return, provide customer support, prevent fraud and abuse, maintain records, and comply with legal obligations."},
-            {"title": "4. Service providers and disclosures", "body": "Information may be processed by technology providers acting for the service, including Firebase for authentication, Cloudflare for delivery and security, Render for hosting, Brevo if transactional email is enabled, Square if payment processing is enabled, and Persona only if identity verification is activated. Providers receive information needed for their role and may operate systems outside California or the United States."},
-            {"title": "5. Sale, sharing and advertising", "body": "Frankey RentalsCars does not sell customer information. Reservation and identity information is not collected for cross-context behavioural advertising. Any future sale, sharing for targeted advertising, or materially different use must be disclosed and handled under applicable law before it begins."},
-            {"title": "6. Retention and security", "body": "Account and contact details are kept while the account is active and for the time reasonably needed to close, protect or investigate its use. Identity documents are retained only through verification and for the period reasonably needed to address driver eligibility, incidents, claims and legal duties, then deleted or de-identified when feasible. Reservation, agreement, payment, receipt and claim records are retained for applicable tax, accounting, insurance and limitation periods. Security logs and support communications are retained for the time needed to investigate incidents, resolve requests and preserve relevant evidence. Where a precise period depends on law or an open claim, that criterion is used rather than indefinite retention. Access is restricted to authorized personnel. No Internet system can guarantee absolute security."},
-            {"title": "7. Privacy rights", "body": "Where the California Consumer Privacy Act, as amended by the CPRA, applies to the business and the consumer, rights may include requesting access, correction or deletion, learning about disclosures, opting out of sale or sharing, and limiting certain uses of sensitive personal information. The law has scope and exceptions; this notice does not promise rights beyond those that apply. Requests can be directed to the verified business contact shown in your rental paperwork."},
-            {"title": "8. No waiver or marketing consent", "body": "Signing this receipt confirms only that you received and had an opportunity to review this notice. It is not consent to marketing, is not a waiver of privacy rights, does not authorize unrelated processing, and does not replace a separate consent where one is legally required. Marketing preferences remain separate and optional."},
+            {"title": "1. Notice at collection — identity and rental information", "body": "Before you upload a driver's licence, government ID or passport, the categories collected include account and contact identifiers; document images and identification numbers; identity and driver-eligibility results; reservation, vehicle, pickup and return details; payment references and status; and technical data such as IP address, browser/device details and security logs. Purposes include account authentication, identity and driver-eligibility review, reservation and rental administration, payment reconciliation, fraud prevention, and legal, insurance and safety compliance. Frankey RentalsCars states that it does not sell personal information and does not use identity-document images for cross-context behavioural advertising. Original identity files are kept through identity review and any linked rental, and longer only for a documented incident, claim, insurance requirement or legal hold; they should be securely deleted or de-identified when those needs end. Reservation, contract, payment, receipt and tax records are retained for applicable statutory, accounting, insurance and claims periods. CCPA/CPRA rights below apply only when the business and consumer fall within that law's scope."},
+            {"title": "2. Information collected", "body": "We may process your name, email, telephone number, account and profile details, date of birth where supplied, driver's licence and identity-document images/details, reservation dates and locations, vehicle and rental records, payment references and status, customer-service communications, IP address, browser or device information, and security or audit records. Where the California Consumer Privacy Act applies, driver's licence and state identification numbers are sensitive personal information."},
+            {"title": "3. Identity and eligibility documents", "body": "A driver's licence, state or government identification, or passport data page may be requested to verify identity, driving eligibility and fraud prevention. Original files are encrypted at rest in the application database and can be opened only by authorized administrators reviewing the application. Do not email identity documents."},
+            {"title": "4. Purposes of processing", "body": "Information is used to create and protect accounts, verify contact details, assess and manage reservations, confirm driver eligibility, prepare rental documents, process or reconcile payments, arrange pickup and return, provide customer support, prevent fraud and abuse, maintain records, and comply with legal obligations."},
+            {"title": "5. Service providers and disclosures", "body": "Technology providers may process information for their specific roles: Firebase for authentication; Cloudflare for delivery and security; Render for application hosting and the rental database; Square for payments when enabled; Persona only if external identity verification is activated; and Brevo, Resend or Sender only when configured for transactional email. An email provider may process the recipient address and signed rental PDF, but identity-document image files are not attached to these emails. Providers may operate systems outside California or the United States."},
+            {"title": "6. Sale, sharing and advertising", "body": "Frankey RentalsCars does not sell customer information and does not use identity-document images for cross-context behavioural advertising. Any future sale, sharing for targeted advertising, or materially different use must be disclosed and handled under applicable law before it begins."},
+            {"title": "7. Retention and security", "body": "Account and contact details are retained while the account is active and for the time reasonably needed to close, protect or investigate its use. Original identity-document files are retained through identity review and linked rentals, and longer only where a documented incident, claim, insurance requirement or legal hold requires it; when those needs end, files should be securely deleted or de-identified. Reservation, agreement, payment, receipt and tax records are retained for applicable statutory, accounting, insurance and claims periods. Security logs are kept while needed to investigate incidents, resolve requests and preserve evidence. Access is restricted to authorized personnel. No Internet system can guarantee absolute security."},
+            {"title": "8. Privacy rights", "body": "Where the California Consumer Privacy Act, as amended by the CPRA, applies to the business and consumer, rights may include access, correction or deletion, information about certain disclosures, opt-out of sale or sharing, and limits on certain uses of sensitive personal information. The law has thresholds, scope and exceptions. Submit a request through the website Contact form and include 'PRIVACY REQUEST' in the message. Do not include passwords or identity-document files."},
+            {"title": "9. No waiver or marketing consent", "body": "Signing this receipt confirms only that you received and had an opportunity to review this notice. It is not consent to marketing, is not a waiver of privacy rights, does not authorize unrelated processing, and does not replace a separate consent where one is legally required. Marketing preferences remain separate and optional."},
         ]
         acknowledgement = "I confirm that I received this privacy notice and had an opportunity to review it before signing the rental agreement. This acknowledgement is not a waiver of rights or consent to marketing."
-        contact = "Privacy contact: use the verified business email or telephone number displayed in the reservation paperwork."
+        contact = "Privacy requests: use the website Contact form and include PRIVACY REQUEST in your message. Do not include passwords or identity-document files."
     else:
-        intro = "Este aviso explica cómo Frankey RentalsCars trata la información relacionada con tu cuenta y el alquiler del vehículo. Se facilita para que puedas revisarlo antes de firmar el contrato de alquiler."
+        intro = "Este aviso se facilita antes o al momento de cargar documentos de identidad y nuevamente para que puedas revisarlo antes de firmar el contrato. Explica las categorías recogidas, finalidades, criterios de conservación y derechos de privacidad."
         sections = [
-            {"title": "1. Información que se recopila", "body": "Podemos tratar tu nombre, correo electrónico, teléfono, datos de cuenta y perfil, fecha de nacimiento cuando se suministre, licencia de conducir y datos de documentos de identidad, fechas y lugares de la reserva, datos del vehículo y del alquiler, referencias y estados de pago, comunicaciones de atención al cliente, dirección IP, información del navegador o dispositivo y registros de seguridad o auditoría. Cuando resulte aplicable la California Consumer Privacy Act, los números de licencia de conducir y de identificación estatal se consideran información personal sensible."},
-            {"title": "2. Documentos de identidad y elegibilidad", "body": "Podemos solicitar licencia de conducir, identificación estatal u oficial, o la página de datos del pasaporte para verificar identidad, habilitación para conducir y prevenir fraude. El acceso se limita al personal autorizado de revisión y se almacenan mediante controles de cifrado configurados por el servicio. No envíes documentos de identidad por correo electrónico salvo que un procedimiento seguro te lo solicite expresamente."},
-            {"title": "3. Finalidades del tratamiento", "body": "La información se utiliza para crear y proteger cuentas, verificar datos de contacto, evaluar y gestionar reservas, comprobar requisitos del conductor, preparar documentos de alquiler, procesar o conciliar pagos, coordinar recogida y devolución, prestar atención al cliente, prevenir fraude y abuso, mantener registros y cumplir obligaciones legales."},
-            {"title": "4. Proveedores y comunicaciones", "body": "La información puede ser tratada por proveedores tecnológicos que prestan servicios a la plataforma: Firebase para autenticación, Cloudflare para distribución y seguridad, Render para alojamiento, Brevo cuando se habilite el correo transaccional, Square si se activa el procesamiento de pagos y Persona únicamente si se activa la verificación de identidad. Cada proveedor recibe la información necesaria para su función y puede operar sistemas fuera de California o de Estados Unidos."},
-            {"title": "5. Venta, intercambio y publicidad", "body": "Frankey RentalsCars no vende información de clientes. Los datos de reservas e identidad no se recopilan para publicidad conductual entre contextos. Cualquier venta futura, intercambio para publicidad dirigida o uso materialmente diferente deberá divulgarse y gestionarse conforme a la ley aplicable antes de comenzar."},
-            {"title": "6. Conservación y seguridad", "body": "Los datos de cuenta y contacto se conservan mientras la cuenta esté activa y durante el tiempo razonablemente necesario para cerrar, proteger o investigar su uso. Los documentos de identidad se conservan durante la verificación y por el período razonablemente necesario para revisar la elegibilidad del conductor, incidentes, reclamaciones y obligaciones legales; después se eliminan o desidentifican cuando sea viable. Los registros de reservas, contratos, pagos, recibos y reclamaciones se conservan durante los plazos fiscales, contables, de seguros y de prescripción que resulten aplicables. Los registros de seguridad y comunicaciones de soporte se conservan durante el tiempo necesario para investigar incidentes, resolver solicitudes y preservar pruebas pertinentes. Cuando el período exacto dependa de una ley o reclamación abierta, se aplica ese criterio, sin conservación indefinida. El acceso se limita al personal autorizado. Ningún sistema conectado a Internet puede garantizar seguridad absoluta."},
-            {"title": "7. Derechos de privacidad", "body": "Cuando la California Consumer Privacy Act, modificada por la CPRA, sea aplicable al negocio y al consumidor, los derechos pueden incluir solicitar acceso, corrección o eliminación, conocer determinadas divulgaciones, oponerse a la venta o intercambio y limitar ciertos usos de información personal sensible. La ley tiene umbrales, alcance y excepciones; este aviso no promete derechos que no resulten aplicables. Las solicitudes pueden dirigirse al contacto comercial verificado que aparezca en la documentación de tu reserva."},
-            {"title": "8. Sin renuncia ni consentimiento comercial", "body": "La firma de esta constancia únicamente confirma que recibiste este aviso y tuviste oportunidad de revisarlo. No constituye consentimiento para recibir publicidad, no implica renuncia a derechos de privacidad, no autoriza tratamientos ajenos a las finalidades descritas y no reemplaza un consentimiento separado cuando la ley lo exija. Las preferencias de marketing son independientes y voluntarias."},
+            {"title": "1. Aviso en el momento de la recogida — identidad y alquiler", "body": "Antes de cargar una licencia de conducir, identificación oficial o pasaporte, se recogen estas categorías: datos de cuenta y contacto; imágenes de documentos y números de identificación; resultados de verificación de identidad y elegibilidad; datos de reserva, vehículo, recogida y devolución; referencias y estados de pago; y datos técnicos como IP, navegador/dispositivo y registros de seguridad. Las finalidades son autenticar la cuenta, verificar identidad y habilitación para conducir, evaluar y gestionar reservas, preparar y administrar el alquiler, conciliar pagos, prevenir fraude y cumplir obligaciones legales, de seguro y seguridad. Frankey RentalsCars declara que no vende información personal ni usa imágenes de documentos para publicidad conductual entre contextos. Los archivos originales de identidad se conservan durante la verificación y los alquileres vinculados, y por más tiempo solo si existe un incidente, reclamación, requisito de seguro u obligación legal documentada; cuando esas necesidades terminan, deben eliminarse o desidentificarse de forma segura. Los registros de reserva, contrato, pago, recibo e impuestos se conservan durante los plazos legales, contables, de seguro y reclamación aplicables. Los derechos CCPA/CPRA descritos abajo aplican solo cuando el negocio y el consumidor están dentro del alcance de esa ley."},
+            {"title": "2. Información que se recopila", "body": "Podemos tratar tu nombre, correo electrónico, teléfono, datos de cuenta y perfil, fecha de nacimiento cuando se suministre, licencia de conducir y datos e imágenes de documentos de identidad, fechas y lugares de la reserva, datos del vehículo y del alquiler, referencias y estados de pago, comunicaciones de atención al cliente, dirección IP, información del navegador o dispositivo y registros de seguridad o auditoría. Cuando resulte aplicable la California Consumer Privacy Act, los números de licencia de conducir y de identificación estatal se consideran información personal sensible."},
+            {"title": "3. Documentos de identidad y elegibilidad", "body": "Podemos solicitar licencia de conducir, identificación estatal u oficial, o la página de datos del pasaporte para verificar identidad, habilitación para conducir y prevenir fraude. Los archivos originales se cifran en la base de datos de la aplicación y solo pueden abrirlos administradores autorizados que revisan la solicitud. No envíes documentos de identidad por correo electrónico."},
+            {"title": "4. Finalidades del tratamiento", "body": "La información se utiliza para crear y proteger cuentas, verificar datos de contacto, evaluar y gestionar reservas, comprobar requisitos del conductor, preparar documentos de alquiler, procesar o conciliar pagos, coordinar recogida y devolución, prestar atención al cliente, prevenir fraude y abuso, mantener registros y cumplir obligaciones legales."},
+            {"title": "5. Proveedores y comunicaciones", "body": "Los proveedores tecnológicos pueden tratar información según su función: Firebase para autenticación; Cloudflare para distribución y seguridad; Render para alojamiento de la aplicación y base de datos; Square para pagos cuando se habilite; Persona solo si se activa la verificación externa; y Brevo, Resend o Sender únicamente cuando estén configurados para correos transaccionales. El proveedor de correo puede procesar el correo del destinatario y el PDF del contrato firmado, pero estos mensajes no adjuntan los archivos originales de identidad. Los proveedores pueden operar sistemas fuera de California o Estados Unidos."},
+            {"title": "6. Venta, intercambio y publicidad", "body": "Frankey RentalsCars no vende información de clientes ni utiliza imágenes de documentos de identidad para publicidad conductual entre contextos. Cualquier venta futura, intercambio para publicidad dirigida o uso materialmente diferente deberá divulgarse y gestionarse conforme a la ley aplicable antes de comenzar."},
+            {"title": "7. Conservación y seguridad", "body": "Los datos de cuenta y contacto se conservan mientras la cuenta esté activa y durante el tiempo razonablemente necesario para cerrar, proteger o investigar su uso. Los archivos originales de identidad se conservan durante la verificación y los alquileres vinculados, y por más tiempo únicamente si existe un incidente, reclamación, requisito de seguro u obligación legal documentada; cuando esas necesidades terminan, deben eliminarse o desidentificarse de forma segura. Los registros de reservas, contratos, pagos, recibos e impuestos se conservan durante los plazos legales, contables, de seguro y reclamación aplicables. Los registros de seguridad y comunicaciones de soporte se conservan mientras sean necesarios para investigar incidentes, resolver solicitudes y preservar pruebas relevantes. El acceso se limita al personal autorizado. Ningún sistema conectado a Internet puede garantizar seguridad absoluta."},
+            {"title": "8. Derechos de privacidad", "body": "Cuando la California Consumer Privacy Act, modificada por la CPRA, sea aplicable al negocio y al consumidor, los derechos pueden incluir solicitar acceso, corrección o eliminación, conocer determinadas divulgaciones, oponerse a la venta o intercambio y limitar ciertos usos de información personal sensible. La ley tiene umbrales, alcance y excepciones; este aviso no promete derechos que no resulten aplicables. Envía la solicitud mediante el formulario de Contacto e incluye «SOLICITUD DE PRIVACIDAD» en tu mensaje. No incluyas contraseñas ni archivos de identidad."},
+            {"title": "9. Sin renuncia ni consentimiento comercial", "body": "La firma de esta constancia únicamente confirma que recibiste este aviso y tuviste oportunidad de revisarlo. No constituye consentimiento para recibir publicidad, no implica renuncia a derechos de privacidad, no autoriza tratamientos ajenos a las finalidades descritas y no reemplaza un consentimiento separado cuando la ley lo exija. Las preferencias de marketing son independientes y voluntarias."},
         ]
         acknowledgement = "Declaro que recibí este aviso de privacidad y tuve oportunidad de revisarlo antes de firmar el contrato de alquiler. Esta constancia no implica renuncia de derechos ni consentimiento para recibir publicidad."
-        contact = "Contacto de privacidad: utiliza el correo o teléfono comercial verificado que figure en la documentación de tu reserva."
+        contact = "Solicitudes de privacidad: utiliza el formulario de Contacto del sitio e incluye SOLICITUD DE PRIVACIDAD en tu mensaje. No incluyas contraseñas ni archivos de identidad."
     return {
         "version": version, "title": "Privacy Notice Receipt" if en else "Constancia de recepción del aviso de privacidad",
         "locale": "en" if en else "es", "company": company,
-        "legalIdentityComplete": bool(company["legalEntityName"] and company["businessAddress"] and company["businessPhone"]),
+        "legalIdentityComplete": bool(company["legalEntityName"] and company["businessAddress"]),
         "renter": {"name": renter_name, "email": customer.email or user.email},
         "reservationId": reservation.public_id, "intro": intro, "sections": sections,
         "acknowledgement": acknowledgement, "contact": contact,
         "important": "This is an acknowledgement of receipt only; it does not create marketing consent or waive legal rights." if en else "Esta es únicamente una constancia de recepción; no crea consentimiento comercial ni supone renuncia a derechos legales.",
         "legalReferences": [
             "California Civil Code §§ 1798.100, 1798.105, 1798.106, 1798.110, 1798.115, 1798.120, 1798.121 and 1798.125, where applicable",
+            "11 CCR § 7012 (Notice at Collection), where the CCPA applies",
             "California Civil Code §§ 1633.7 and 1633.9 (electronic records and signatures)",
         ],
     }
@@ -5004,7 +5021,10 @@ def build_rental_agreement_payload(s: DBSession, reservation: Reservation, custo
     business_phone = str(company_settings.get("businessPhone") or "").strip()[:40]
     business_email = str(company_settings.get("businessEmail") or "").strip()[:254]
     business_license_number = str(company_settings.get("businessLicenseNumber") or "").strip()[:100]
-    legal_setup_complete = bool(legal_entity_name and business_address and business_phone)
+    # Vehicle Code § 24010(c) requires the rental provider's name and
+    # California business address in the rental agreement; a phone is useful
+    # contact information but is not listed as a statutory prerequisite.
+    legal_setup_complete = bool(legal_entity_name and business_address)
     additional_policy = str(company_settings.get("defaultRentalPolicy") or "").strip()
     pickup_location = s.get(Location, reservation.pickup_location_id) if reservation.pickup_location_id else None
     return_location = s.get(Location, reservation.return_location_id) if reservation.return_location_id else None
@@ -5043,19 +5063,19 @@ def build_rental_agreement_payload(s: DBSession, reservation: Reservation, custo
         "sections": [
             {
                 "title": "1. Partes, vehículo y período",
-                "body": f"{legal_entity_name or company_name}, que opera bajo el nombre comercial {company_name}, y {renter_name} registran esta solicitud para el vehículo {vehicle.name}. Domicilio comercial: {business_address or 'pendiente de completar'}. Contacto: {business_phone or 'pendiente de completar'}; {business_email}. El período, los puntos de recogida y devolución y el importe son los que aparecen en el resumen individual de esta reserva. Los horarios se interpretan en la zona horaria local de California.",
+                "body": f"{legal_entity_name or company_name}, que opera bajo el nombre comercial {company_name}, y {renter_name} registran esta reserva para el vehículo {vehicle.name}. Domicilio comercial del arrendador: {business_address or 'pendiente de completar'}. Contacto: {' · '.join(value for value in [business_phone, business_email] if value) or 'según los datos de contacto publicados por el arrendador'}. El período, los puntos de recogida y devolución y el importe son los que aparecen en el resumen individual. Los horarios se interpretan en la zona horaria local de California. Para alquileres sujetos a Vehicle Code § 24010, el contrato identifica al arrendador y el domicilio comercial donde el vehículo se alquila o entrega.",
             },
             {
                 "title": "2. Requisitos del conductor y conductores autorizados",
                 "body": "El arrendatario declara que cuenta con una licencia de conducir vigente y que cumple el requisito mínimo de edad de FRANKEY (20 años). Solo podrán conducir el arrendatario y las personas que sean conductores autorizados conforme a la ley de California o que estén expresamente identificadas y autorizadas en el contrato individual. La definición de conductor autorizado se rige por California Civil Code § 1939.01(e). Si se aplica una tarifa por conductor adicional, FRANKEY debe respetar § 1939.19 y sus excepciones, incluidas las aplicables al cónyuge, ciertos familiares y conductores empleados o compañeros de trabajo que cumplan los requisitos legales.",
             },
             {
-                "title": "3. Uso responsable y cuidado del vehículo",
-                "body": "El arrendatario se compromete a usar el vehículo de forma lícita y prudente, respetar las normas de tránsito, no conducir bajo los efectos de alcohol o drogas, no participar en carreras o pruebas de velocidad, no subarrendar ni entregar el vehículo a conductores no autorizados y no utilizarlo para remolcar o empujar otros vehículos u objetos sin autorización escrita. Debe proteger las llaves y el vehículo y comunicar sin demora cualquier accidente, daño, robo, inmovilización o citación relacionada con el alquiler.",
+                "title": "3. Seguridad del vehículo y equipo obligatorio",
+                "body": "El arrendador debe entregar un vehículo mecánicamente seguro y con el equipo exigido para circular por carretera. Conforme a California Vehicle Code § 24010(a) y (c), el equipo obligatorio debe proporcionarse u ofrecerse y cualquier elemento obligatorio que el arrendatario rechace debe quedar identificado en el contrato o en un anexo de entrega firmado y asociado a esta reserva. La firma electrónica previa a la recogida no presume que se haya rechazado equipo ni sustituye la constancia de entrega. Antes de entregar las llaves, el arrendador debe completar el anexo de entrega: enumerará el equipo obligatorio proporcionado u ofrecido y consignará cada elemento que el arrendatario haya rechazado; si no hubo rechazos, indicará expresamente ninguno. Se facilitará una copia al arrendatario y se conservará con el contrato. El arrendatario se compromete a usar el vehículo de forma lícita y prudente, respetar las normas de tránsito, no conducir bajo los efectos de alcohol o drogas, no participar en carreras o pruebas de velocidad, no subarrendar ni entregar el vehículo a conductores no autorizados y no remolcar ni empujar otros vehículos u objetos sin autorización escrita. Debe proteger las llaves y comunicar sin demora cualquier accidente, daño, robo, inmovilización o citación relacionada con el alquiler.",
             },
             {
                 "title": "4. Accidentes, robo, daños y responsabilidad",
-                "body": "En caso de accidente, el arrendatario deberá detenerse en un lugar seguro, solicitar asistencia de emergencia cuando sea necesario, informar a las autoridades cuando corresponda y avisar a FRANKEY tan pronto como sea razonablemente posible. Conforme a California Civil Code §§ 1939.03 y 1939.05, cualquier responsabilidad por colisión se limita al valor justo de mercado del vehículo y a los conceptos legales permitidos: piezas, mano de obra calculada según tarifas y tiempos admitidos, y cargos reales pagados por remolque, almacenamiento o depósito municipal. Los descuentos y ajustes recibidos deben descontarse o acreditarse. La tarifa administrativa no puede exceder los límites de § 1939.05(d): no se cobra si piezas y mano de obra suman $100 o menos; el máximo es $50 si superan $100 y llegan hasta $500, $100 si superan $500 y llegan hasta $1,500, y $150 si superan $1,500. Para robo, la compañía debe probar con evidencia clara y convincente que el arrendatario o conductor autorizado no ejerció cuidado ordinario. Existe una presunción de no responsabilidad cuando el conductor devuelve la llave y presenta un reporte oficial a la policía dentro de las 24 horas de conocer el robo, coopera razonablemente y no hay evidencia que permita rebatir esa presunción por participación en el robo. El vandalismo no relacionado con robo tiene un límite legal de $500; el vandalismo ligado a robo sigue el tratamiento previsto en § 1939.03(c). Nada de esta cláusula crea responsabilidad ilimitada ni elimina protecciones legales.",
+                "body": "En caso de accidente, el arrendatario deberá detenerse en un lugar seguro, solicitar asistencia de emergencia cuando sea necesario, informar a las autoridades cuando corresponda y avisar a FRANKEY tan pronto como sea razonablemente posible. Conforme a California Civil Code §§ 1939.03 y 1939.05, cualquier responsabilidad por colisión se limita al valor justo de mercado del vehículo y a los conceptos legales permitidos: piezas, mano de obra calculada según tarifas y tiempos admitidos, y cargos reales pagados por remolque, almacenamiento o depósito municipal. Los descuentos y ajustes recibidos deben descontarse o acreditarse. Conforme a § 1939.07, toda reclamación por daños o pérdida (salvo pérdida de uso) debe guardar relación razonable con la pérdida real; la compañía debe mitigarla y no puede cobrar daños físicos por encima del coste real de reparación o del estimado de reparación si decide no reparar, descontando descuentos y reducciones. No podrá recuperar de un conductor autorizado importes por los que ya haya obtenido compensación de otra persona. Si existe cobertura personal o empresarial del arrendatario y se confirma durante horario hábil, el arrendatario puede solicitar que la reclamación se presente a su aseguradora; seguirá siendo responsable de lo que esa póliza no cubra. La tarifa administrativa no puede exceder los límites de § 1939.05(d): no se cobra si piezas y mano de obra suman $100 o menos; el máximo es $50 si superan $100 y llegan hasta $500, $100 si superan $500 y llegan hasta $1,500, y $150 si superan $1,500. Para robo, la compañía debe probar con evidencia clara y convincente que el arrendatario o conductor autorizado no ejerció cuidado ordinario. Existe una presunción de no responsabilidad cuando el conductor devuelve la llave y presenta un reporte oficial a la policía dentro de las 24 horas de conocer el robo, coopera razonablemente y no hay evidencia que permita rebatir esa presunción por participación en el robo. El vandalismo no relacionado con robo tiene un límite legal de $500; el vandalismo ligado a robo sigue el tratamiento previsto en § 1939.03(c). Nada de esta cláusula crea responsabilidad ilimitada ni elimina protecciones legales.",
             },
             {
                 "title": "5. Exención opcional por daños e seguros",
@@ -5084,7 +5104,8 @@ def build_rental_agreement_payload(s: DBSession, reservation: Reservation, custo
         ],
         "additionalPolicy": additional_policy,
         "legalReferences": [
-            "California Civil Code §§ 1939.01, 1939.03, 1939.05, 1939.09, 1939.13 and 1939.19",
+            "California Civil Code §§ 1939.01, 1939.03, 1939.05, 1939.07, 1939.09, 1939.13 and 1939.19",
+            "California Vehicle Code § 24010(a) and (c) (required equipment, vehicle safety and rental contract disclosures)",
             "California Civil Code §§ 1633.7 and 1633.9 (Uniform Electronic Transactions Act)",
             "California Insurance Code § 1758.86(c), if rental insurance is offered",
             "California Consumer Privacy Act / CPRA, including §§ 1798.100 and 1798.140, where applicable",
@@ -5157,7 +5178,7 @@ def sign_rental_privacy_notice(reservation_id: str, payload: RentalPrivacyNotice
     if not row or row.status == "SIGNED" or not row.version.startswith(f"{RENTAL_PRIVACY_NOTICE_VERSION}-"):
         raise HTTPException(409, "Abre y revisa la constancia de privacidad vigente antes de firmarla.")
     if not (row.notice_json or {}).get("legalIdentityComplete"):
-        raise HTTPException(409, "El administrador debe completar la razón social, el domicilio comercial y el teléfono del responsable antes de firmar la constancia de privacidad.")
+        raise HTTPException(409, "El administrador debe identificar al arrendador con su nombre legal y domicilio comercial en California antes de firmar la constancia de privacidad.")
     if not payload.signature_intent:
         raise HTTPException(400, "Debes confirmar que recibiste y revisaste el aviso.")
     if not payload.signature_paths or any(len(path) > 4096 or not re.fullmatch(r"[MmLlHhVvCcSsQqTtAaZz0-9,.\s+-]+", path) for path in payload.signature_paths):
@@ -5204,10 +5225,15 @@ def send_signed_rental_agreement_email(s: DBSession, reservation: Reservation, c
         delivery.status, delivery.last_error = "NO_RECIPIENT", "El perfil no tiene un correo electrónico."
         s.commit()
         return {"sent": False, "status": delivery.status}
-    if not BREVO_API_KEY or not BREVO_FROM_EMAIL:
-        delivery.status, delivery.last_error = "NOT_CONFIGURED", "Brevo no está configurado como proveedor transaccional en el backend."
+    provider = email_delivery_provider()
+    if not provider:
+        delivery.status, delivery.last_error = "NOT_CONFIGURED", "No hay proveedor transaccional configurado. Añade una API key y un remitente autorizado en Render."
         s.commit()
         return {"sent": False, "status": delivery.status, "recipient": recipient}
+    if provider == "sender":
+        delivery.status, delivery.last_error = "ATTACHMENT_UNSUPPORTED", "El proveedor Sender está configurado para mensajes sin adjuntos. Usa Resend o Brevo para entregar el PDF."
+        s.commit()
+        return {"sent": False, "status": delivery.status, "recipient": recipient, "provider": provider}
     privacy_notice, agreement_payload = privacy_ack.notice_json or {}, agreement.agreement_json or {}
     pdf_bytes = render_signed_rental_packet_pdf(agreement_payload, privacy_notice, privacy_ack, agreement)
     if len(pdf_bytes) > 4 * 1024 * 1024:
@@ -5215,7 +5241,11 @@ def send_signed_rental_agreement_email(s: DBSession, reservation: Reservation, c
         s.commit()
         return {"sent": False, "status": delivery.status, "recipient": recipient}
     safe_id = re.sub(r"[^A-Za-z0-9_-]", "-", reservation.public_id)[:64] or "reservation"
-    attachment = {"name": f"Frankey-Rental-Agreement-{safe_id}.pdf", "content": base64.b64encode(pdf_bytes).decode("ascii")}
+    attachment = {
+        "name": f"Frankey-Rental-Agreement-{safe_id}.pdf",
+        "filename": f"Frankey-Rental-Agreement-{safe_id}.pdf",
+        "content": base64.b64encode(pdf_bytes).decode("ascii"),
+    }
     safe_name = html_lib.escape(str(customer.first_name or user.name or "Cliente")[:100])
     safe_vehicle = html_lib.escape(str((agreement_payload.get("reservation") or {}).get("vehicle") or "vehículo")[:160])
     safe_reference = html_lib.escape(str(reservation.public_id)[:64])
@@ -5233,9 +5263,9 @@ def send_signed_rental_agreement_email(s: DBSession, reservation: Reservation, c
     if sent:
         delivery.status, delivery.sent_at, delivery.last_error = "SENT", now(), ""
     else:
-        delivery.status, delivery.last_error = "FAILED", "Brevo no confirmó la aceptación del mensaje. Revisa el remitente verificado y los registros transaccionales."
+        delivery.status, delivery.last_error = "FAILED", f"{provider.capitalize()} no confirmó la aceptación del mensaje. Revisa la API key, el dominio/remitente autorizado y los registros del proveedor."
     s.commit()
-    return {"sent": bool(sent), "status": delivery.status, "recipient": recipient, "attempts": delivery.attempts}
+    return {"sent": bool(sent), "status": delivery.status, "recipient": recipient, "attempts": delivery.attempts, "provider": provider}
 
 
 @app.get("/api/v1/account/reservations/{reservation_id}/agreement")

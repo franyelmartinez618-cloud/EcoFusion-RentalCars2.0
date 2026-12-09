@@ -1,5 +1,8 @@
 import unittest
 from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+import main
 
 from legal_documents import render_signed_rental_packet_pdf
 
@@ -66,6 +69,51 @@ class SignedRentalPacketPdfTests(unittest.TestCase):
         self.assertTrue(document.startswith(b"%PDF-"))
         self.assertIn(b"%%EOF", document[-1024:])
         self.assertGreater(len(document), 2500)
+
+
+
+
+class ResendSignedPdfDeliveryTests(unittest.TestCase):
+    def test_resend_receives_base64_pdf_attachment(self):
+        original = {
+            "RESEND_API_KEY": main.RESEND_API_KEY,
+            "RESEND_FROM_EMAIL": main.RESEND_FROM_EMAIL,
+            "RESEND_FROM_NAME": main.RESEND_FROM_NAME,
+            "BREVO_API_KEY": main.BREVO_API_KEY,
+            "BREVO_FROM_EMAIL": main.BREVO_FROM_EMAIL,
+            "SENDER_API_TOKEN": main.SENDER_API_TOKEN,
+            "SENDER_FROM_EMAIL": main.SENDER_FROM_EMAIL,
+        }
+        self.addCleanup(lambda: [setattr(main, key, value) for key, value in original.items()])
+        main.RESEND_API_KEY = "test-resend-key"
+        main.RESEND_FROM_EMAIL = "contracts@example.test"
+        main.RESEND_FROM_NAME = "Frankey RentalsCars"
+        main.BREVO_API_KEY = ""
+        main.BREVO_FROM_EMAIL = ""
+        main.SENDER_API_TOKEN = ""
+        main.SENDER_FROM_EMAIL = ""
+
+        response = Mock()
+        response.raise_for_status.return_value = None
+        with patch("main.httpx.post", return_value=response) as post:
+            sent = main.send_transactional_email(
+                "customer@example.test",
+                "Frankey RentalsCars · Contrato firmado",
+                "<p>Tu contrato firmado está adjunto.</p>",
+                "Tu contrato firmado está adjunto.",
+                attachments=[{
+                    "name": "Frankey-Rental-Agreement-FR-100.pdf",
+                    "filename": "Frankey-Rental-Agreement-FR-100.pdf",
+                    "content": "JVBERi0xLjQK",
+                }],
+            )
+
+        self.assertTrue(sent)
+        self.assertEqual(post.call_args.args[0], "https://api.resend.com/emails")
+        self.assertEqual(post.call_args.kwargs["headers"]["Authorization"], "Bearer test-resend-key")
+        attachment = post.call_args.kwargs["json"]["attachments"][0]
+        self.assertEqual(attachment["filename"], "Frankey-Rental-Agreement-FR-100.pdf")
+        self.assertEqual(attachment["content"], "JVBERi0xLjQK")
 
 
 if __name__ == "__main__":
