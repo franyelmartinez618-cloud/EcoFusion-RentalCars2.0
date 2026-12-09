@@ -42,8 +42,8 @@ function errorFromResponse(response, data) {
   const code = detail?.code || data?.code || "";
   const internalDetail = /sql|database|mysql|sqlite|postgres|traceback|exception|stack|internal server|not configured|connection|constraint|table|column|firebase|square|persona|webhook|redis|backend|api/i;
   const providerMessage = {
-    EMAIL_PROVIDER_NOT_CONFIGURED: "El correo de recuperación del administrador necesita una API key y un remitente verificado en Sender o Resend (SENDER_API_TOKEN + SENDER_FROM_EMAIL o RESEND_API_KEY + RESEND_FROM_EMAIL).",
-    EMAIL_DELIVERY_FAILED: "El proveedor rechazó el correo. Comprueba la API key y el remitente verificado en Sender o Resend en Render.",
+    EMAIL_PROVIDER_NOT_CONFIGURED: "El correo de recuperación todavía no está conectado. No se ha enviado ningún código.",
+    EMAIL_DELIVERY_FAILED: "El servicio de correo no aceptó el mensaje. No se ha enviado ningún código; revisa la conexión del correo remitente.",
   }[code];
   const message = providerMessage
     || (response.status >= 500 || (detailMessage && internalDetail.test(detailMessage))

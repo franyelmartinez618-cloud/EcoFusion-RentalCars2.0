@@ -96,14 +96,16 @@ export default function AdminSecuritySettings({ language = "es", flash }) {
                             : "The recovery login can only send codes to this verified address."}</small>
                     </div>
 
-                    {!settings?.emailDeliveryConfigured && (
-                        <p className="admin-security-provider-warning" role="status">
-                            {es
-                                ? "El envío de códigos de recuperación está bloqueado hasta configurar Sender o Resend en Render con una API key y un remitente verificado (SENDER_API_TOKEN + SENDER_FROM_EMAIL o RESEND_API_KEY + RESEND_FROM_EMAIL). La verificación del registro de clientes puede usar el enlace seguro de Firebase."
-                                : "Admin recovery emails are blocked until Sender or Resend is configured in Render with an API key and verified sender (SENDER_API_TOKEN + SENDER_FROM_EMAIL or RESEND_API_KEY + RESEND_FROM_EMAIL). Customer signup can use Firebase verification links."}
-                        </p>
+                    {settings && !settings.emailDeliveryConfigured && (
+                        <div className="admin-security-provider-warning" role="status">
+                            <strong>{es ? "El correo de recuperación aún no está activo" : "Recovery email is not active yet"}</strong>
+                            <p>{es
+                                ? "No se enviará un código hasta que el servicio de correo de FRANKEY esté conectado y la dirección remitente haya sido verificada. Así evitamos dejarte esperando un mensaje que no puede salir."
+                                : "We will not send a code until FRANKEY's email service is connected and its sender address is verified. This prevents you from waiting for a message that cannot be delivered."}</p>
+                            <a href="https://app.brevo.com/" target="_blank" rel="noopener noreferrer">{es ? "Abrir configuración del correo" : "Open email service settings"} ↗</a>
+                        </div>
                     )}
-                    {!sent ? (
+                    {settings?.emailDeliveryConfigured && (!sent ? (
                         <form className="admin-security-form" onSubmit={requestCode}>
                             <label>
                                 {settings?.recoveryEmail ? (es ? "Cambiar correo de recuperación" : "Change recovery email") : (es ? "Correo para vincular" : "Email to link")}
@@ -147,7 +149,7 @@ export default function AdminSecuritySettings({ language = "es", flash }) {
                                 </button>
                             </div>
                         </form>
-                    )}
+                    ))}
                     {error && <p className="admin-security-error" role="alert">{error}</p>}
                 </div>
             </section>
@@ -159,7 +161,7 @@ export default function AdminSecuritySettings({ language = "es", flash }) {
                 <div className="admin-security-status-list">
                     <div><span>{es ? "Correo de recuperación" : "Recovery email"}</span>{status(Boolean(settings?.recoveryEmail))}</div>
                     <div><span>{es ? "Correo transaccional habilitado" : "Transactional email enabled"}</span>{status(Boolean(settings?.emailDeliveryConfigured))}</div>
-                    {settings?.emailDeliveryProvider && settings.emailDeliveryProvider !== "not_configured" && <div><span>{es ? "Proveedor de correo" : "Email provider"}</span><strong>{settings.emailDeliveryProvider === "resend" ? "Resend" : "Sender"}</strong></div>}
+                    {settings?.emailDeliveryProvider && settings.emailDeliveryProvider !== "not_configured" && <div><span>{es ? "Proveedor de correo" : "Email provider"}</span><strong>{settings.emailDeliveryProvider === "brevo" ? "Brevo" : settings.emailDeliveryProvider === "resend" ? "Resend" : "Sender"}</strong></div>}
                     <div><span>{es ? "Sesión administrativa de 15 minutos" : "15-minute administrator session"}</span>{status(Boolean(settings?.sessionTtlSeconds && settings.sessionTtlSeconds <= 900))}</div>
                     <div><span>Square</span>{status(Boolean(settings?.squareConfigured))}</div>
                     <div><span>{es ? "Webhook de pagos" : "Payments webhook"}</span>{status(Boolean(settings?.squareWebhookConfigured))}</div>

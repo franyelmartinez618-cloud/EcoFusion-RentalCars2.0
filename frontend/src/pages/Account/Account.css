@@ -3,11 +3,11 @@
 @media(max-width:560px){.account-page{padding-top:55px}.account-hero h1{letter-spacing:-2px}.account-sidebar nav{grid-template-columns:repeat(2,1fr)}.profile-grid{grid-template-columns:1fr}.account-list-row{align-items:flex-start;flex-direction:column}.account-list-row>div:last-child{text-align:left}.account-panel__header{align-items:flex-start;flex-direction:column}}
 
 .identity-panel{margin-top:22px}
-.identity-panel .account-panel__header p{max-width:720px;color:var(--color-muted)}
+.identity-panel .account-panel__header p{max-width:720px;color:var(--color-text-secondary)}
 .identity-checklist{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:22px 0}
 .identity-checklist>div{border:1px solid var(--color-border);border-radius:14px;padding:16px;background:color-mix(in srgb,var(--color-card) 85%,transparent);display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:start}
 .identity-checklist span{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--color-primary) 14%,transparent);color:var(--color-primary);font-weight:900}
-.identity-checklist strong{font-size:14px}.identity-checklist small{grid-column:2;color:var(--color-muted);line-height:1.45;margin-top:3px}.identity-privacy{font-size:12px!important;color:var(--color-muted);max-width:850px;margin-top:12px}
+.identity-checklist strong{font-size:14px}.identity-checklist small{grid-column:2;color:var(--color-text-secondary);line-height:1.45;margin-top:3px}.identity-privacy{font-size:12px!important;color:var(--color-text-secondary);max-width:850px;margin-top:12px}
 @media(max-width:760px){.identity-checklist{grid-template-columns:1fr}}
 
 .account-avatar--photo{object-fit:cover;border-radius:50%;background:var(--color-chip)}
@@ -248,4 +248,188 @@
   .rental-agreement__summary>div,.rental-agreement__disclosures{background:#f4f4f4!important;break-inside:avoid}
   .rental-agreement__charges{break-inside:avoid}
   .rental-agreement__signed{break-inside:avoid;background:#f1fbf4!important}
+}
+
+
+/* Identity submission: count and action are two distinct, clearly framed areas. */
+.identity-submit-row{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(190px,auto);
+  align-items:center;
+  gap:14px;
+  margin:16px 18px 20px;
+  padding:14px;
+  border:1px solid color-mix(in srgb,var(--color-primary) 38%,var(--color-border));
+  border-radius:14px;
+  background:var(--color-card);
+  box-shadow:var(--shadow-sm);
+}
+.identity-submit-row__count{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  min-width:0;
+  padding:11px 13px;
+  border:1px solid var(--color-border);
+  border-radius:10px;
+  background:var(--color-surface);
+  color:var(--color-text-secondary);
+  font-size:12px;
+  font-weight:750;
+}
+.identity-submit-row__count strong{
+  display:grid;
+  place-items:center;
+  flex:none;
+  width:34px;
+  height:34px;
+  border-radius:9px;
+  background:var(--color-primary-light);
+  color:var(--color-primary-dark);
+  font-size:17px;
+  font-variant-numeric:tabular-nums;
+}
+.identity-submit-row__button{
+  width:100%;
+  min-height:48px;
+  padding-inline:18px;
+  border:2px solid color-mix(in srgb,var(--color-primary) 70%,#ffffff);
+  border-radius:11px;
+  box-shadow:0 5px 14px color-mix(in srgb,var(--color-primary) 18%,transparent);
+  font-weight:900;
+}
+.identity-submit-row__button:disabled{
+  opacity:.58;
+  cursor:not-allowed;
+  box-shadow:none;
+}
+.identity-upload-consent a,.account-agreements-legal a,.rental-agreement__read a{
+  color:var(--color-primary);
+  font-weight:850;
+  text-decoration:underline;
+  text-underline-offset:3px;
+}
+.identity-upload-consent a:focus-visible,.account-agreements-legal a:focus-visible,.rental-agreement__read a:focus-visible{
+  outline:2px solid var(--color-primary);
+  outline-offset:3px;
+}
+.account-agreements-panel{min-width:0}
+.account-agreements-list{display:grid;gap:14px;padding:16px}
+.account-agreement-item{display:grid;gap:12px;min-width:0;padding:14px;border:1px solid var(--color-border);border-radius:14px;background:var(--color-surface)}
+.account-agreement-item__meta{display:grid;gap:4px;min-width:0}
+.account-agreement-item__meta strong{color:var(--color-text);font-size:13px}
+.account-agreement-item__meta span,.account-agreement-item__meta small{color:var(--color-text-secondary);font-size:10px;overflow-wrap:anywhere}
+.account-agreements-empty{display:grid;gap:7px;margin:16px;padding:16px;border:1px dashed var(--color-border);border-radius:13px;background:var(--color-surface)}
+.account-agreements-empty strong{color:var(--color-text);font-size:13px}
+.account-agreements-empty p,.account-agreements-legal{color:var(--color-text-secondary);font-size:11px;line-height:1.65}
+.account-agreements-legal{margin:0 16px 16px}
+.rental-agreement__read a{font-size:inherit}
+
+/* Dark theme: readable neutral text on slate surfaces, with green only as an accent. */
+html[data-theme="dark"] .account-panel__header p,
+html[data-theme="dark"] .identity-panel .account-panel__header p,
+html[data-theme="dark"] .identity-upload-card p,
+html[data-theme="dark"] .identity-upload-consent,
+html[data-theme="dark"] .identity-upload-footnote,
+html[data-theme="dark"] .account-agreements-empty p,
+html[data-theme="dark"] .account-agreements-legal{
+  color:#d2dce8!important;
+}
+html[data-theme="dark"] .identity-panel .account-panel__header h2,
+html[data-theme="dark"] .identity-upload-card h3,
+html[data-theme="dark"] .identity-document-choice>strong,
+html[data-theme="dark"] .account-agreement-item__meta strong,
+html[data-theme="dark"] .account-agreements-empty strong{
+  background:none!important;
+  -webkit-text-fill-color:#f4f7fb!important;
+  color:#f4f7fb!important;
+}
+html[data-theme="dark"] .identity-upload-card,
+html[data-theme="dark"] .identity-document-choice,
+html[data-theme="dark"] .identity-submit-row,
+html[data-theme="dark"] .account-agreement-item,
+html[data-theme="dark"] .account-agreements-empty{
+  background:#1c2b40;
+  border-color:#435670;
+}
+html[data-theme="dark"] .identity-upload-card__filename{
+  color:#f1f5f9!important;
+}
+html[data-theme="dark"] .identity-submit-row__count{
+  background:#24364e;
+  border-color:#536984;
+  color:#e1e9f2;
+}
+html[data-theme="dark"] .identity-submit-row__count strong{
+  background:#244a43;
+  color:#b5f2d2;
+}
+html[data-theme="dark"] .identity-submit-row__button{
+  background:#18724e;
+  border-color:#68d6a4;
+  color:#ffffff;
+}
+html[data-theme="dark"] .identity-file-picker{
+  background:#23364d;
+  color:#a6e9c7;
+  border-color:#69c99d;
+}
+html[data-theme="dark"] .identity-document-choice button{
+  background:#23364d;
+  border-color:#536984;
+  color:#f0f5fa;
+}
+html[data-theme="dark"] .identity-document-choice button.is-selected{
+  border-color:#6dd5a4;
+  background:#24483f;
+  color:#d8f8e8;
+}
+html[data-theme="dark"] .identity-setup-message,
+html[data-theme="dark"] .identity-verified-message{
+  background:#21344a;
+  border-color:#536984;
+  color:#e1e9f2;
+}
+html[data-theme="dark"] .rental-agreement__sections,
+html[data-theme="dark"] .rental-agreement__disclosures{
+  background:#1b2a3e;
+  border-color:#465b75;
+}
+html[data-theme="dark"] .rental-agreement__sections h4,
+html[data-theme="dark"] .rental-agreement__disclosures strong{
+  color:#f4f7fb;
+}
+html[data-theme="dark"] .rental-agreement__sections p,
+html[data-theme="dark"] .rental-agreement__disclosures p,
+html[data-theme="dark"] .rental-agreement__footnote{
+  color:#d3deea;
+}
+
+/* Compact account navigation: horizontally scrollable tabs on phones. */
+@media(max-width:760px){
+  .account-page{padding:34px 0 70px}
+  .account-hero{align-items:stretch;flex-direction:column;gap:14px;padding-bottom:20px}
+  .account-hero h1{font-size:clamp(36px,10vw,48px);letter-spacing:-1.5px}
+  .account-hero .button{width:100%;justify-content:center}
+  .account-layout{display:flex;flex-direction:column;gap:13px}
+  .account-sidebar{width:100%;min-width:0;padding:12px;border-radius:15px}
+  .account-profile{display:grid;grid-template-columns:54px minmax(0,1fr);align-items:center;column-gap:12px;padding:8px 5px 12px}
+  .account-profile .account-avatar{grid-row:span 3;margin:0;width:48px;height:48px}
+  .account-profile strong{min-width:0;font-size:13px}
+  .account-profile span{min-width:0;margin-top:1px;font-size:10px}
+  .account-profile .account-link-button{justify-self:start;padding:3px 0}
+  .account-sidebar nav{display:flex;align-items:center;gap:7px;max-width:100%;padding:10px 1px 3px;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:var(--color-primary) var(--color-surface);-webkit-overflow-scrolling:touch}
+  .account-sidebar nav button{flex:0 0 auto;min-height:38px;padding:0 12px;border:1px solid var(--color-border);border-radius:999px;background:var(--color-surface);font-size:10px;white-space:nowrap}
+  .account-sidebar nav button span{display:none}
+  .account-sidebar nav button.is-active{border-color:var(--color-primary);background:var(--color-chip);color:var(--color-text)}
+  .account-main{width:100%;min-width:0}
+  .account-panel{width:100%;min-width:0;border-radius:15px}
+  .account-panel__header{align-items:flex-start;flex-direction:column;gap:9px;padding:15px}
+  .account-panel__header h2{font-size:18px}
+  .account-panel__header p{font-size:12px;line-height:1.55}
+  .identity-submit-row{grid-template-columns:minmax(0,1fr);margin:14px 12px 16px;padding:11px;gap:10px}
+  .identity-submit-row__button{width:100%;min-height:50px}
+  .identity-upload-consent,.identity-upload-footnote{font-size:11px;line-height:1.65}
+  .account-agreements-list{padding:12px}
+  .account-agreement-item{padding:11px}
 }
