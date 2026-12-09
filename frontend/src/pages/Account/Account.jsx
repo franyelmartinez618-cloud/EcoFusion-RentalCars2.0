@@ -192,17 +192,6 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
         }
     };
 
-    useEffect(() => {
-        if (!opened || !agreementData || agreementData.status === "SIGNED") return;
-        const element = sectionsRef.current;
-        setReadAll(!element || element.scrollHeight <= element.clientHeight + 4);
-    }, [opened, agreementData]);
-
-    const markAgreementRead = (event) => {
-        const element = event.currentTarget;
-        setReadAll(element.scrollHeight - element.scrollTop - element.clientHeight <= 24);
-    };
-
     const pointFromEvent = (event) => {
         const rect = event.currentTarget.getBoundingClientRect();
         const x = Math.max(0, Math.min(600, ((event.clientX - rect.left) / rect.width) * 600));
@@ -301,7 +290,7 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
                         <span>{es ? "Total de esta reserva" : "Reservation total"}</span>
                         <strong>{money(agreementData.agreement?.charges?.total, agreementData.agreement?.charges?.currency || "USD")}</strong>
                     </div>
-                    <div className="rental-agreement__sections" ref={sectionsRef} onScroll={markAgreementRead}>
+                    <div className="rental-agreement__sections">
                         {(agreementData.agreement?.sections || []).map((section, index) => (
                             <section key={section.title || index}>
                                 <h4>{section.title}</h4>
@@ -328,6 +317,10 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
                         </div>
                     ) : agreementData.agreement?.legalSetupComplete ? (
                         <form className="rental-agreement__sign-form" onSubmit={sign}>
+                            <label className="rental-agreement__read">
+                                <input type="checkbox" checked={readAll} onChange={(event) => setReadAll(event.target.checked)} />
+                                <span>{es ? "Declaro que he leído el contrato completo y los avisos antes de firmar." : "I confirm that I have read the complete agreement and disclosures before signing."}</span>
+                            </label>
                             <label className="rental-agreement__name">
                                 {es ? "Nombre completo del arrendatario" : "Renter's full name"}
                                 <input value={signerName} onChange={(event) => setSignerName(event.target.value)} maxLength={160} autoComplete="name" required />
@@ -357,7 +350,7 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
                             <button className="button button--primary rental-agreement__submit" type="submit" disabled={signing || !readAll || !intent || !signerName.trim() || !paths.some((path) => /L/.test(path))}>
                                 {signing ? (es ? "Guardando firma…" : "Saving signature…") : (es ? "Firmar contrato de alquiler" : "Sign rental agreement")}
                             </button>
-                            <p className="rental-agreement__footnote">{!readAll ? (es ? "Desplázate hasta el final del contrato para habilitar la firma." : "Scroll to the end of the agreement to enable signing.") : (es ? "Se guardan la versión del contrato, el hash del texto, la firma trazada, la cuenta autenticada y la fecha y hora de aceptación." : "The agreement version, text hash, drawn signature, authenticated account and acceptance timestamp are saved.")}</p>
+                            <p className="rental-agreement__footnote">{!readAll ? (es ? "Marca la declaración de lectura para habilitar la firma." : "Confirm that you have read the agreement to enable signing.") : (es ? "Se guardan la versión del contrato, el hash del texto, la firma trazada, la cuenta autenticada y la fecha y hora de aceptación." : "The agreement version, text hash, drawn signature, authenticated account and acceptance timestamp are saved.")}</p>
                         </form>
                     ) : (
                         <p className="identity-setup-message" role="status">{es ? "La firma está bloqueada hasta que el administrador complete la razón social, el domicilio y el teléfono comercial en Panel administrativo → Contenido del sitio → Contrato." : "Signing is locked until an administrator completes the legal entity name, business address and business phone under Admin → Website content → Rental agreement."}</p>
