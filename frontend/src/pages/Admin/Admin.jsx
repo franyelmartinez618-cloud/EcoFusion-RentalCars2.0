@@ -581,7 +581,7 @@ function Admin() {
     };
 
     const executeCustomerCleanup = async () => {
-        const eligible = (customerCleanupPreview || []).filter((item) => ["delete", "anonymize"].includes(item.status));
+        const eligible = (customerCleanupPreview || []).filter((item) => !item.result && ["delete", "anonymize"].includes(item.status));
         if (!eligible.length) return;
         const ids = eligible.map((item) => item.customerId).join(", ");
         const confirmation = language === "es"
@@ -753,9 +753,9 @@ function Admin() {
                                     protected_admin: language === "es" ? "Administración protegida" : "Admin protected",
                                     email_mismatch: language === "es" ? "Correo no coincide" : "Email mismatch",
                                     not_found: language === "es" ? "No encontrada" : "Not found",
-                                })[item.status] || ({ deleted: language === "es" ? "Eliminada" : "Deleted", anonymized: language === "es" ? "Anonimizada · historial conservado" : "Anonymized · history retained", skipped: language === "es" ? "Sin cambios · protegida" : "Unchanged · protected" })[item.result] || item.result || item.status}</span>
+                                })[item.result ? item.result : item.status] || item.result || item.status}</span>
                             </article>)}
-                            <button type="button" className="admin-button admin-button--danger" onClick={executeCustomerCleanup} disabled={customerCleanupBusy || !customerCleanupPreview.some((item) => ["delete", "anonymize"].includes(item.status))}>
+                            <button type="button" className="admin-button admin-button--danger" onClick={executeCustomerCleanup} disabled={customerCleanupBusy || !customerCleanupPreview.some((item) => !item.result && ["delete", "anonymize"].includes(item.status))}>
                                 {customerCleanupBusy ? (language === "es" ? "Procesando…" : "Processing…") : (language === "es" ? "Ejecutar limpieza segura" : "Run safe cleanup")}
                             </button>
                             <p className="admin-about-template-note">{language === "es" ? "Las cuentas sin reservas se eliminan con sus documentos. Las cuentas con historial pierden el acceso y los documentos privados, pero se conservan sus reservas, pagos y contratos para mantener la integridad de los registros." : "Accounts without reservations are deleted with their identity files. Accounts with rental history lose access and private identity files, while reservations, payments and agreements remain for record integrity."}</p>
