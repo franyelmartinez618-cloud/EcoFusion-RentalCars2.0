@@ -98,6 +98,7 @@ def render_signed_rental_packet_pdf(
         Paragraph(_safe_paragraph(company.get("tradeName") or agreement.get("companyName") or "Frankey RentalsCars"), styles["FrankeyBody"]),
         Paragraph(_safe_paragraph(company.get("businessAddress") or "Domicilio comercial pendiente de configurar"), styles["FrankeyBody"]),
         Paragraph(_safe_paragraph("Teléfono: " + str(company.get("businessPhone") or "pendiente") + " · Correo: " + str(company.get("businessEmail") or "pendiente")), styles["FrankeyBody"]),
+        *([Paragraph(_safe_paragraph("Licencia comercial: " + str(company.get("businessLicenseNumber"))), styles["FrankeyBody"])] if company.get("businessLicenseNumber") else []),
         Paragraph("RESUMEN DE LA RESERVA", styles["FrankeyH1"]),
     ])
     rows = [
