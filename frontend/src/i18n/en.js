@@ -728,7 +728,7 @@ const en = {
         trips: "Trips",
         reservationsCount: "reservations",
         paid: "Paid",
-        lifetimeDemoTotal: "total paid to date",
+        lifetimeDemoTotal: "confirmed total",
         nextReservation: "NEXT RESERVATION",
         noUpcoming: "No upcoming reservation",
         reservationReady: "Your reservation is ready. Payment status is visible in the Payments area.",
@@ -739,7 +739,7 @@ const en = {
         viewAccountTabs: "View account tabs",
         paymentSecurity: "PAYMENT SECURITY",
         squareHandled: "Protected payment checkout",
-        squareDescription: "The checkout uses individual links tied to each reservation. The current mode is a functional demo: it does not collect financial details or process real charges. The official provider integration will be connected here when enabled.",
+        squareDescription: "Payments are handled through secure Square links tied to each reservation. The transaction history updates only after Square confirms the payment.",
         signedInAs: "Signed in as",
         reservationsKicker: "RESERVATIONS",
         bookVehicle: "Book vehicle",
@@ -790,7 +790,7 @@ const en = {
     admin: {
         console: "Admin Console",
         modules: {
-            overview: "Overview", vehicles: "Vehicles", reservations: "Reservations", payments: "Payments", customers: "Customers", reviews: "Ratings & reviews", content: "Site content", locations: "Locations", offers: "Offers", support: "Support", maintenance: "Maintenance", gps: "GPS", database: "Business records", settings: "Settings"
+            overview: "Overview", vehicles: "Vehicles", reservations: "Reservations", payments: "Payments", customers: "Customers", identity: "Identity review", reviews: "Ratings & reviews", content: "Site content", locations: "Locations", offers: "Offers", support: "Support", maintenance: "Maintenance", gps: "GPS", database: "Business records", settings: "Settings"
         },
         manage: "Manage",
         status: "Protected server session",

@@ -4,7 +4,6 @@ import {
     createUserWithEmailAndPassword,
     deleteUser,
     onAuthStateChanged,
-    sendEmailVerification,
     sendPasswordResetEmail,
     signInWithEmailAndPassword,
     getRedirectResult,
@@ -519,18 +518,9 @@ export function AuthProvider({ children }) {
 
             saveRegistrationDraftDetails();
 
-            if (!firebaseAccount.emailVerified) {
-                await sendEmailVerification(firebaseAccount, { url: `${window.location.origin}/sign-in?emailVerified=1` });
-                await signOut(auth);
-                return {
-                    needsVerification: true,
-                    registrationCreated: !resumed,
-                    registrationResumed: resumed,
-                };
-            }
-
-            // A completed customer is rejected by the backend's read-only check.
-            // A provisional or abandoned identity continues its original onboarding.
+            // The FRANKEY email OTP is sent in the next onboarding step.
+            // Firebase remains authenticated so the verified six-digit challenge
+            // can be tied to this exact UID before the customer record is created.
             const draft = await completeGoogleExchange(firebaseAccount, "register");
             return {
                 registrationRequired: true,
@@ -874,27 +864,25 @@ export function AuthProvider({ children }) {
     const startEmailRegistrationVerification = useCallback(async () => {
         const current = auth?.currentUser || firebaseUser;
         if (!current) throw new Error("Inicia sesión de nuevo para verificar tu correo.");
-        await current.reload();
-        if (current.emailVerified) {
-            await current.getIdToken(true);
-            return { alreadyVerified: true };
-        }
-        try {
-            await sendEmailVerification(current, { url: `${window.location.origin}/sign-in?emailVerified=1` });
-            return { linkSent: true };
-        } catch (error) {
-            throw new Error(firebaseError(error, latestTranslations.current), { cause: error });
-        }
+        const idToken = await current.getIdToken(true);
+        return req("/auth/registration/email-code", {
+            method: "POST",
+            body: JSON.stringify({ id_token: idToken }),
+        });
     }, [firebaseUser]);
 
-    const confirmEmailRegistrationVerification = useCallback(async () => {
+    const confirmEmailRegistrationVerification = useCallback(async (code) => {
         const current = auth?.currentUser || firebaseUser;
         if (!current) throw new Error("Inicia sesión de nuevo para verificar tu correo.");
-        await current.reload();
-        if (!current.emailVerified) {
-            throw new Error("Todavía no aparece verificado tu correo. Abre el enlace que te enviamos y vuelve a pulsar este botón.");
+        const cleanCode = String(code || "").trim();
+        if (!/^[0-9]{6}$/.test(cleanCode)) {
+            throw new Error("Introduce el código de seis dígitos que enviamos a tu correo.");
         }
-        await current.getIdToken(true);
+        const idToken = await current.getIdToken(true);
+        await req("/auth/registration/email-code/verify", {
+            method: "POST",
+            body: JSON.stringify({ id_token: idToken, code: cleanCode }),
+        });
 
         if (userRef.current?.registrationDraft) {
             const draft = {

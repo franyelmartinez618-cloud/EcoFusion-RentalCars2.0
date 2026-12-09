@@ -732,7 +732,7 @@ const es = {
         trips: "Viajes",
         reservationsCount: "reservas",
         paid: "Pagado",
-        lifetimeDemoTotal: "total pagado acumulado",
+        lifetimeDemoTotal: "total confirmado",
         nextReservation: "PRÓXIMA RESERVA",
         noUpcoming: "No hay próxima reserva",
         reservationReady: "Tu reserva está lista. El estado del pago aparece en la sección Pagos.",
@@ -743,7 +743,7 @@ const es = {
         viewAccountTabs: "Ver secciones de la cuenta",
         paymentSecurity: "SEGURIDAD DE PAGO",
         squareHandled: "Pasarela de pago protegida",
-        squareDescription: "La pasarela utiliza enlaces individuales ligados a cada reserva. El modo actual es una demostración funcional: no recopila datos financieros ni realiza cobros reales. La integración oficial se conectará aquí cuando esté habilitada.",
+        squareDescription: "Los pagos se gestionan mediante enlaces seguros de Square vinculados a cada reserva. El historial se actualiza únicamente cuando Square confirma la transacción.",
         signedInAs: "Sesión iniciada como",
         reservationsKicker: "RESERVAS",
         bookVehicle: "Reservar vehículo",
@@ -794,7 +794,7 @@ const es = {
     admin: {
         console: "Consola de administración",
         modules: {
-            overview: "Resumen", vehicles: "Vehículos", reservations: "Reservas", payments: "Pagos", customers: "Clientes", reviews: "Valoraciones y reseñas", content: "Contenido del sitio", locations: "Ubicaciones", offers: "Ofertas", support: "Soporte", maintenance: "Mantenimiento", gps: "GPS", database: "Registros del negocio", settings: "Configuración"
+            overview: "Resumen", vehicles: "Vehículos", reservations: "Reservas", payments: "Pagos", customers: "Clientes", identity: "Verificación de identidad", reviews: "Valoraciones y reseñas", content: "Contenido del sitio", locations: "Ubicaciones", offers: "Ofertas", support: "Soporte", maintenance: "Mantenimiento", gps: "GPS", database: "Registros del negocio", settings: "Configuración"
         },
         manage: "Gestionar",
         status: "Almacenamiento local de prototipo",

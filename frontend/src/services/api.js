@@ -63,7 +63,8 @@ function errorFromResponse(response, data) {
 
 export async function api(path, options = {}) {
   const method = (options.method || "GET").toUpperCase();
-  const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+  const isMultipart = typeof FormData !== "undefined" && options.body instanceof FormData;
+  const headers = { ...(isMultipart ? {} : { "Content-Type": "application/json" }), ...(options.headers || {}) };
   if (!["GET", "HEAD", "OPTIONS"].includes(method)) headers["X-CSRF-Token"] = csrf();
 
   const cacheablePublicGet = isSafePublicGet(path, method);
@@ -145,10 +146,17 @@ export const apiClient = {
   },
   createReservation: (payload) => api("/account/reservations", { method: "POST", body: JSON.stringify(payload) }),
   checkout: (reservationId) => api(`/account/reservations/${encodeURIComponent(reservationId)}/checkout`, { method: "POST" }),
-  getDemoCheckout: (token) => api(`/payments/demo/${encodeURIComponent(token)}`),
-  simulateDemoPayment: (token, decision = "APPROVED", method = "card") => api(`/payments/demo/${encodeURIComponent(token)}/simulate`, { method: "POST", body: JSON.stringify({ decision, method }) }),
-  adminCreateDemoCheckout: (reservationId) => api(`/admin/reservations/${encodeURIComponent(reservationId)}/demo-checkout`, { method: "POST", body: JSON.stringify({}) }),
   identityStatus: () => api("/account/identity"),
+  uploadIdentityDocument: (documentType, file, consent) => {
+    const form = new FormData();
+    form.append("document_type", documentType);
+    form.append("consent", consent ? "true" : "false");
+    form.append("file", file);
+    return api("/account/identity/documents", { method: "POST", body: form });
+  },
+  adminIdentityReviews: () => api("/admin/identity/reviews"),
+  adminReviewIdentity: (userId, status, reason = "") => api(`/admin/identity/reviews/${encodeURIComponent(userId)}`, { method: "POST", body: JSON.stringify({ status, reason }) }),
+  adminIdentityDocumentUrl: (documentId) => `${API}/admin/identity/documents/${encodeURIComponent(documentId)}/file`,
   identityStart: () => api("/account/identity/start", { method: "POST", body: JSON.stringify({}) }),
   adminVehicles: () => api("/admin/vehicles"),
   adminReservations: () => api("/admin/reservations"),
