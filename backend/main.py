@@ -52,6 +52,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.mysql import BIGINT, MEDIUMBLOB
 from cryptography.fernet import Fernet, InvalidToken
+from legal_documents import render_signed_rental_packet_pdf
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import (
@@ -1077,6 +1078,43 @@ class RentalAgreement(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
 
+class RentalPrivacyAcknowledgement(Base):
+    __tablename__ = "rental_privacy_acknowledgements"
+    __table_args__ = (UniqueConstraint("reservation_id", "version", name="uq_rental_privacy_reservation_version"),)
+    id: Mapped[int] = mapped_column(DB_BIGINT, primary_key=True, autoincrement=True)
+    reservation_id: Mapped[int] = mapped_column(DB_BIGINT, ForeignKey("reservations.id", ondelete="RESTRICT"), index=True)
+    user_id: Mapped[int] = mapped_column(DB_BIGINT, ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    version: Mapped[str] = mapped_column(String(64))
+    notice_hash: Mapped[str] = mapped_column(String(64))
+    notice_json: Mapped[dict] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(20), default="PENDING", index=True)
+    signer_name: Mapped[str] = mapped_column(String(160), default="")
+    signature_method: Mapped[str] = mapped_column(String(40), default="")
+    signature_intent: Mapped[bool] = mapped_column(Boolean, default=False)
+    signature_paths: Mapped[list] = mapped_column(JSON, default=list)
+    signature_hash: Mapped[str] = mapped_column(String(64), default="")
+    signed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    signer_ip: Mapped[str] = mapped_column(String(64), default="")
+    signer_user_agent: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+
+class RentalAgreementDelivery(Base):
+    __tablename__ = "rental_agreement_deliveries"
+    id: Mapped[int] = mapped_column(DB_BIGINT, primary_key=True, autoincrement=True)
+    agreement_id: Mapped[int] = mapped_column(DB_BIGINT, ForeignKey("rental_agreements.id", ondelete="CASCADE"), unique=True, index=True)
+    user_id: Mapped[int] = mapped_column(DB_BIGINT, ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    recipient: Mapped[str] = mapped_column(String(254), default="")
+    status: Mapped[str] = mapped_column(String(24), default="PENDING", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    provider_message_id: Mapped[str] = mapped_column(String(180), default="")
+    last_error: Mapped[str] = mapped_column(String(500), default="")
+    sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+
 class AdminPushSubscription(Base):
     __tablename__ = "admin_push_subscriptions"
 
@@ -2056,7 +2094,7 @@ def email_delivery_provider() -> str:
     return ""
 
 
-def send_transactional_email(to_email: str, subject: str, html: str, text_body: str = "", *, required: bool = False) -> bool:
+def send_transactional_email(to_email: str, subject: str, html: str, text_body: str = "", *, required: bool = False, attachments: Optional[list[dict]] = None) -> bool:
     """Send one transactional email through Brevo, Sender or Resend, never a marketing list."""
     provider = email_delivery_provider()
     if not provider:
@@ -2070,6 +2108,10 @@ def send_transactional_email(to_email: str, subject: str, html: str, text_body: 
             )
         return False
 
+    if attachments and provider != "brevo":
+        if required:
+            raise HTTPException(503, {"code": "EMAIL_ATTACHMENT_PROVIDER_UNSUPPORTED", "message": "Configura Brevo para enviar el contrato PDF."})
+        return False
     try:
         if provider == "brevo":
             result = httpx.post(
@@ -2085,6 +2127,7 @@ def send_transactional_email(to_email: str, subject: str, html: str, text_body: 
                     "subject": subject[:180],
                     "htmlContent": html,
                     "textContent": text_body[:10000],
+                    **({"attachment": attachments[:2]} if attachments else {}),
                 },
                 timeout=12.0,
             )
@@ -2476,6 +2519,13 @@ class RegistrationEmailCodeVerify(RegistrationEmailCodeRequest):
 class IdentityDocumentReviewPayload(BaseModel):
     status: Literal["verified", "failed"]
     reason: str = Field(default="", max_length=500)
+
+
+class RentalPrivacyNoticeSignPayload(BaseModel):
+    notice_hash: str = Field(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")
+    signer_name: str = Field(min_length=2, max_length=160)
+    signature_intent: bool
+    signature_paths: list[str] = Field(min_length=1, max_length=20)
 
 
 class RentalAgreementSignPayload(BaseModel):
@@ -4865,10 +4915,81 @@ def my_reservations(
 
 
 RENTAL_AGREEMENT_VERSION = "FRANKEY-CA-RENTAL-2026-02"
+RENTAL_PRIVACY_NOTICE_VERSION = "FRANKEY-CA-PRIVACY-2026-12-08"
 
 
 def _agreement_canonical_json(payload: dict) -> str:
     return json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+
+
+def build_rental_privacy_notice_payload(s: DBSession, reservation: Reservation, customer: Customer, user: User, locale: str = "es") -> dict:
+    config_row = s.get(SiteConfiguration, 1)
+    settings = (config_row.settings_json or {}) if config_row else {}
+    company = {
+        "tradeName": str(settings.get("companyName") or "Frankey RentalsCars").strip()[:160],
+        "legalEntityName": str(settings.get("legalEntityName") or "").strip()[:200],
+        "businessAddress": str(settings.get("businessAddress") or "").strip()[:500],
+        "businessPhone": str(settings.get("businessPhone") or "").strip()[:40],
+        "businessEmail": str(settings.get("businessEmail") or "").strip()[:254],
+    }
+    en = str(locale or "es").lower().startswith("en")
+    version = f"{RENTAL_PRIVACY_NOTICE_VERSION}-{'EN' if en else 'ES'}"
+    renter_name = (f"{customer.first_name} {customer.last_name}").strip() or user.name or "Customer"
+    if en:
+        intro = "This notice explains how Frankey RentalsCars processes information connected with your account and vehicle rental. It is provided for review before you sign the rental agreement."
+        sections = [
+            {"title": "1. Information collected", "body": "We may process your name, email, telephone number, account and profile details, date of birth where supplied, driver's licence and identity-document details, reservation dates and locations, vehicle and rental records, payment references and status, customer-service communications, IP address, browser or device information, and security or audit records."},
+            {"title": "2. Identity and eligibility documents", "body": "A driver's licence, state or government identification, or passport data page may be requested to verify identity, driving eligibility and fraud prevention. These documents are restricted to authorized review personnel and stored using encryption controls configured by the service. Do not email identity documents unless a secure process specifically requests them."},
+            {"title": "3. Purposes of processing", "body": "Information is used to create and protect accounts, verify contact details, assess and manage reservations, confirm driver eligibility, prepare rental documents, process or reconcile payments, arrange pickup and return, provide customer support, prevent fraud and abuse, maintain records, and comply with legal obligations."},
+            {"title": "4. Service providers and disclosures", "body": "Information may be processed by technology providers acting for the service, including Firebase for authentication, Cloudflare for delivery and security, Render for hosting, Brevo if transactional email is enabled, Square if payment processing is enabled, and Persona only if identity verification is activated. Providers receive information needed for their role and may operate systems outside California or the United States."},
+            {"title": "5. Sale, sharing and advertising", "body": "Frankey RentalsCars does not sell customer information. Reservation and identity information is not collected for cross-context behavioural advertising. Any future sale, sharing for targeted advertising, or materially different use must be disclosed and handled under applicable law before it begins."},
+            {"title": "6. Retention and security", "body": "Information is kept while needed to manage the account and rental, resolve disputes, maintain security and accounting records, and meet legal or insurance requirements. Records may be retained for applicable limitation periods and then deleted or de-identified where feasible. The service uses access controls and safeguards, but no Internet system can guarantee absolute security."},
+            {"title": "7. Privacy rights", "body": "Where the California Consumer Privacy Act, as amended by the CPRA, applies to the business and the consumer, rights may include requesting access, correction or deletion, learning about disclosures, opting out of sale or sharing, and limiting certain uses of sensitive personal information. The law has scope and exceptions; this notice does not promise rights beyond those that apply. Requests can be directed to the verified business contact shown in your rental paperwork."},
+            {"title": "8. No waiver or marketing consent", "body": "Signing this receipt confirms only that you received and had an opportunity to review this notice. It is not consent to marketing, is not a waiver of privacy rights, does not authorize unrelated processing, and does not replace a separate consent where one is legally required. Marketing preferences remain separate and optional."},
+        ]
+        acknowledgement = "I confirm that I received this privacy notice and had an opportunity to review it before signing the rental agreement. This acknowledgement is not a waiver of rights or consent to marketing."
+        contact = "Privacy contact: use the verified business email or telephone number displayed in the reservation paperwork."
+    else:
+        intro = "Este aviso explica cómo Frankey RentalsCars trata la información relacionada con tu cuenta y el alquiler del vehículo. Se facilita para que puedas revisarlo antes de firmar el contrato de alquiler."
+        sections = [
+            {"title": "1. Información que se recopila", "body": "Podemos tratar tu nombre, correo electrónico, teléfono, datos de cuenta y perfil, fecha de nacimiento cuando se suministre, licencia de conducir y datos de documentos de identidad, fechas y lugares de la reserva, datos del vehículo y del alquiler, referencias y estados de pago, comunicaciones de atención al cliente, dirección IP, información del navegador o dispositivo y registros de seguridad o auditoría."},
+            {"title": "2. Documentos de identidad y elegibilidad", "body": "Podemos solicitar licencia de conducir, identificación estatal u oficial, o la página de datos del pasaporte para verificar identidad, habilitación para conducir y prevenir fraude. El acceso se limita al personal autorizado de revisión y se almacenan mediante controles de cifrado configurados por el servicio. No envíes documentos de identidad por correo electrónico salvo que un procedimiento seguro te lo solicite expresamente."},
+            {"title": "3. Finalidades del tratamiento", "body": "La información se utiliza para crear y proteger cuentas, verificar datos de contacto, evaluar y gestionar reservas, comprobar requisitos del conductor, preparar documentos de alquiler, procesar o conciliar pagos, coordinar recogida y devolución, prestar atención al cliente, prevenir fraude y abuso, mantener registros y cumplir obligaciones legales."},
+            {"title": "4. Proveedores y comunicaciones", "body": "La información puede ser tratada por proveedores tecnológicos que prestan servicios a la plataforma: Firebase para autenticación, Cloudflare para distribución y seguridad, Render para alojamiento, Brevo cuando se habilite el correo transaccional, Square si se activa el procesamiento de pagos y Persona únicamente si se activa la verificación de identidad. Cada proveedor recibe la información necesaria para su función y puede operar sistemas fuera de California o de Estados Unidos."},
+            {"title": "5. Venta, intercambio y publicidad", "body": "Frankey RentalsCars no vende información de clientes. Los datos de reservas e identidad no se recopilan para publicidad conductual entre contextos. Cualquier venta futura, intercambio para publicidad dirigida o uso materialmente diferente deberá divulgarse y gestionarse conforme a la ley aplicable antes de comenzar."},
+            {"title": "6. Conservación y seguridad", "body": "La información se conserva mientras sea necesaria para administrar la cuenta y el alquiler, resolver controversias, mantener registros de seguridad y contabilidad, y cumplir requisitos legales o de seguros. Algunos registros podrán conservarse durante los plazos de prescripción aplicables y después eliminarse o desidentificarse cuando sea viable. El servicio utiliza controles de acceso y medidas de seguridad, pero ningún sistema conectado a Internet puede garantizar seguridad absoluta."},
+            {"title": "7. Derechos de privacidad", "body": "Cuando la California Consumer Privacy Act, modificada por la CPRA, sea aplicable al negocio y al consumidor, los derechos pueden incluir solicitar acceso, corrección o eliminación, conocer determinadas divulgaciones, oponerse a la venta o intercambio y limitar ciertos usos de información personal sensible. La ley tiene umbrales, alcance y excepciones; este aviso no promete derechos que no resulten aplicables. Las solicitudes pueden dirigirse al contacto comercial verificado que aparezca en la documentación de tu reserva."},
+            {"title": "8. Sin renuncia ni consentimiento comercial", "body": "La firma de esta constancia únicamente confirma que recibiste este aviso y tuviste oportunidad de revisarlo. No constituye consentimiento para recibir publicidad, no implica renuncia a derechos de privacidad, no autoriza tratamientos ajenos a las finalidades descritas y no reemplaza un consentimiento separado cuando la ley lo exija. Las preferencias de marketing son independientes y voluntarias."},
+        ]
+        acknowledgement = "Declaro que recibí este aviso de privacidad y tuve oportunidad de revisarlo antes de firmar el contrato de alquiler. Esta constancia no implica renuncia de derechos ni consentimiento para recibir publicidad."
+        contact = "Contacto de privacidad: utiliza el correo o teléfono comercial verificado que figure en la documentación de tu reserva."
+    return {
+        "version": version, "title": "Privacy Notice Receipt" if en else "Constancia de recepción del aviso de privacidad",
+        "locale": "en" if en else "es", "company": company,
+        "renter": {"name": renter_name, "email": customer.email or user.email},
+        "reservationId": reservation.public_id, "intro": intro, "sections": sections,
+        "acknowledgement": acknowledgement, "contact": contact,
+        "important": "This is an acknowledgement of receipt only; it does not create marketing consent or waive legal rights." if en else "Esta es únicamente una constancia de recepción; no crea consentimiento comercial ni supone renuncia a derechos legales.",
+        "legalReferences": [
+            "California Civil Code §§ 1798.100, 1798.105, 1798.106, 1798.110, 1798.115, 1798.120, 1798.121 and 1798.125, where applicable",
+            "California Civil Code §§ 1633.7 and 1633.9 (electronic records and signatures)",
+        ],
+    }
+
+
+def get_or_create_rental_privacy_notice(s: DBSession, reservation: Reservation, customer: Customer, user: User, locale: str = "es") -> RentalPrivacyAcknowledgement:
+    payload = build_rental_privacy_notice_payload(s, reservation, customer, user, locale)
+    row = s.query(RentalPrivacyAcknowledgement).filter_by(reservation_id=reservation.id, user_id=user.id, version=payload["version"]).with_for_update().first()
+    if row and row.status == "SIGNED":
+        return row
+    digest = hashlib.sha256(_agreement_canonical_json(payload).encode("utf-8")).hexdigest()
+    if row is None:
+        row = RentalPrivacyAcknowledgement(reservation_id=reservation.id, user_id=user.id, version=payload["version"], notice_hash=digest, notice_json=payload, status="PENDING")
+        s.add(row)
+    else:
+        row.notice_hash, row.notice_json, row.status, row.updated_at = digest, payload, "PENDING", now()
+    s.flush()
+    return row
 
 
 def build_rental_agreement_payload(s: DBSession, reservation: Reservation, customer: Customer, user: User, vehicle: Vehicle) -> dict:
@@ -4996,8 +5117,121 @@ def get_or_create_rental_agreement(s: DBSession, reservation: Reservation, custo
     return row
 
 
-@app.get("/api/v1/account/reservations/{reservation_id}/agreement")
-def get_rental_agreement(reservation_id: str, request: Request, s: DBSession = Depends(db)):
+@app.get("/api/v1/account/reservations/{reservation_id}/privacy-notice")
+def get_rental_privacy_notice(reservation_id: str, request: Request, locale: str = Query(default="es", pattern="^(es|en)$"), s: DBSession = Depends(db)):
+    _, user = require_auth(request, s, "client")
+    customer = s.query(Customer).filter_by(user_id=user.id).first()
+    if not customer:
+        raise HTTPException(404, "No encontramos el perfil del cliente.")
+    reservation = s.query(Reservation).filter_by(public_id=reservation_id, customer_id=customer.id).first()
+    if not reservation:
+        raise HTTPException(404, "No encontramos esta reserva.")
+    if reservation.status != "CONFIRMED" or user.identity_status != "verified":
+        raise HTTPException(409, "La reserva debe estar aprobada y la identidad verificada antes de continuar.")
+    row = get_or_create_rental_privacy_notice(s, reservation, customer, user, locale)
+    s.commit()
+    return {"status": row.status, "version": row.version, "noticeHash": row.notice_hash, "notice": row.notice_json,
+            "signerName": row.signer_name or (f"{customer.first_name} {customer.last_name}").strip() or user.name,
+            "signedAt": row.signed_at.isoformat() if row.signed_at else None, "signaturePaths": row.signature_paths or [],
+            "signatureHash": row.signature_hash or ""}
+
+
+@app.post("/api/v1/account/reservations/{reservation_id}/privacy-notice/sign")
+def sign_rental_privacy_notice(reservation_id: str, payload: RentalPrivacyNoticeSignPayload, request: Request, s: DBSession = Depends(db)):
+    session, user = require_auth(request, s, "client")
+    require_csrf(request, session)
+    customer = s.query(Customer).filter_by(user_id=user.id).first()
+    if not customer:
+        raise HTTPException(404, "No encontramos el perfil del cliente.")
+    reservation = s.query(Reservation).filter_by(public_id=reservation_id, customer_id=customer.id).with_for_update().first()
+    if not reservation:
+        raise HTTPException(404, "No encontramos esta reserva.")
+    if reservation.status != "CONFIRMED" or user.identity_status != "verified":
+        raise HTTPException(409, "La reserva debe estar aprobada y la identidad verificada antes de firmar.")
+    row = s.query(RentalPrivacyAcknowledgement).filter_by(reservation_id=reservation.id, user_id=user.id).order_by(RentalPrivacyAcknowledgement.created_at.desc()).with_for_update().first()
+    if not row or row.status == "SIGNED":
+        raise HTTPException(409, "Abre y revisa la constancia de privacidad vigente antes de firmarla.")
+    if not payload.signature_intent:
+        raise HTTPException(400, "Debes confirmar que recibiste y revisaste el aviso.")
+    if not payload.signature_paths or any(len(path) > 4096 or not re.fullmatch(r"[MmLlHhVvCcSsQqTtAaZz0-9,.\s+-]+", path) for path in payload.signature_paths):
+        raise HTTPException(422, "Dibuja tu firma en el recuadro antes de continuar.")
+    if not hmac.compare_digest(payload.notice_hash, row.notice_hash):
+        raise HTTPException(409, "El aviso cambió. Vuelve a abrirlo y revisa la versión vigente.")
+    expected_name = " ".join((f"{customer.first_name} {customer.last_name}".strip() or user.name).casefold().split())
+    signer_name = " ".join(payload.signer_name.strip().casefold().split())
+    if len(signer_name) < 2 or signer_name != expected_name:
+        raise HTTPException(422, "Escribe tu nombre completo exactamente como aparece en tu perfil.")
+    clock = now()
+    row.status, row.signer_name, row.signature_method, row.signature_intent = "SIGNED", payload.signer_name.strip()[:160], "drawn_signature_and_explicit_acknowledgement", True
+    row.signature_paths = payload.signature_paths
+    row.signature_hash = hashlib.sha256(_agreement_canonical_json(payload.signature_paths).encode("utf-8")).hexdigest()
+    row.signed_at = clock
+    row.signer_ip = (request.headers.get("CF-Connecting-IP") or (request.client.host if request.client else ""))[:64]
+    row.signer_user_agent = request.headers.get("User-Agent", "")[:300]
+    row.updated_at = clock
+    audit(s, request, user.id, "rental_privacy_notice_acknowledged", "rental_privacy_acknowledgements", row.id, {"reservationId": reservation.public_id, "version": row.version, "noticeHash": row.notice_hash, "signatureHash": row.signature_hash})
+    s.commit()
+    return {"ok": True, "status": row.status, "version": row.version, "noticeHash": row.notice_hash, "signedAt": row.signed_at.isoformat(), "signerName": row.signer_name}
+
+
+def send_signed_rental_agreement_email(s: DBSession, reservation: Reservation, customer: Customer, user: User, agreement: RentalAgreement) -> dict:
+    privacy_ack = s.query(RentalPrivacyAcknowledgement).filter(
+        RentalPrivacyAcknowledgement.reservation_id == reservation.id,
+        RentalPrivacyAcknowledgement.user_id == user.id,
+        RentalPrivacyAcknowledgement.status == "SIGNED",
+    ).order_by(RentalPrivacyAcknowledgement.created_at.desc()).first()
+    if not privacy_ack or agreement.status != "SIGNED":
+        return {"sent": False, "status": "NOT_READY"}
+    delivery = s.query(RentalAgreementDelivery).filter_by(agreement_id=agreement.id).with_for_update().first()
+    if delivery and delivery.status == "SENT" and delivery.sent_at:
+        return {"sent": True, "status": "SENT", "recipient": delivery.recipient}
+    if delivery is None:
+        delivery = RentalAgreementDelivery(agreement_id=agreement.id, user_id=user.id)
+        s.add(delivery)
+        s.flush()
+    recipient = (customer.email or user.email or "").strip().lower()
+    delivery.recipient = recipient
+    delivery.attempts = int(delivery.attempts or 0) + 1
+    delivery.last_error = ""
+    if not recipient:
+        delivery.status, delivery.last_error = "NO_RECIPIENT", "El perfil no tiene un correo electrónico."
+        s.commit()
+        return {"sent": False, "status": delivery.status}
+    if not BREVO_API_KEY or not BREVO_FROM_EMAIL:
+        delivery.status, delivery.last_error = "NOT_CONFIGURED", "Brevo no está configurado como proveedor transaccional en el backend."
+        s.commit()
+        return {"sent": False, "status": delivery.status, "recipient": recipient}
+    privacy_notice, agreement_payload = privacy_ack.notice_json or {}, agreement.agreement_json or {}
+    pdf_bytes = render_signed_rental_packet_pdf(agreement_payload, privacy_notice, privacy_ack, agreement)
+    if len(pdf_bytes) > 4 * 1024 * 1024:
+        delivery.status, delivery.last_error = "FAILED", "El PDF supera el tamaño máximo interno para adjuntos."
+        s.commit()
+        return {"sent": False, "status": delivery.status, "recipient": recipient}
+    safe_id = re.sub(r"[^A-Za-z0-9_-]", "-", reservation.public_id)[:64] or "reservation"
+    attachment = {"name": f"Frankey-Rental-Agreement-{safe_id}.pdf", "content": base64.b64encode(pdf_bytes).decode("ascii")}
+    safe_name = html_lib.escape(str(customer.first_name or user.name or "Cliente")[:100])
+    safe_vehicle = html_lib.escape(str((agreement_payload.get("reservation") or {}).get("vehicle") or "vehículo")[:160])
+    safe_reference = html_lib.escape(str(reservation.public_id)[:64])
+    html = (
+        "<div style='margin:0;padding:32px 12px;background:#f3f6f3;font-family:Arial,sans-serif;color:#17231d'>"
+        "<div style='max-width:620px;margin:auto;background:#fff;border:1px solid #dfe7e1;border-radius:16px;overflow:hidden'>"
+        "<div style='padding:26px 30px;background:#18392c;color:#fff'><div style='font-size:12px;letter-spacing:2px'>FRANKEY RENTALSCARS</div><h1 style='font-size:22px;margin:12px 0 0'>Tu contrato está firmado</h1></div>"
+        "<div style='padding:28px 30px;line-height:1.65'>"
+        f"<p>Hola {safe_name},</p><p>Adjuntamos tu contrato de alquiler y la constancia de recepción del aviso de privacidad del vehículo <strong>{safe_vehicle}</strong>.</p>"
+        f"<p><strong>Reserva:</strong> {safe_reference}</p><p>El PDF contiene el resumen de la reserva, las condiciones, las cláusulas sobre daños y robo y las evidencias de firma electrónica.</p>"
+        "<p>Gracias por elegir Frankey RentalsCars.</p></div><div style='padding:16px 30px;background:#f7f9f7;color:#6b776f;font-size:11px'>Mensaje transaccional relacionado con una reserva. No es publicidad.</div></div></div>"
+    )
+    text_body = f"Hola {customer.first_name or user.name or 'Cliente'},\n\nAdjuntamos tu contrato de alquiler firmado y la constancia de recepción del aviso de privacidad.\nVehículo: {(agreement_payload.get('reservation') or {}).get('vehicle', '')}\nReserva: {reservation.public_id}\n\nConserva el PDF para tus registros.\nFrankey RentalsCars"
+    sent = send_transactional_email(recipient, f"Frankey RentalsCars · Contrato firmado · {reservation.public_id}", html, text_body, attachments=[attachment])
+    if sent:
+        delivery.status, delivery.sent_at, delivery.last_error = "SENT", now(), ""
+    else:
+        delivery.status, delivery.last_error = "FAILED", "Brevo no confirmó la aceptación del mensaje. Revisa el remitente verificado y los registros transaccionales."
+    s.commit()
+    return {"sent": bool(sent), "status": delivery.status, "recipient": recipient, "attempts": delivery.attempts}
+
+
+@app.get("/api/v1/account/reservations/{reservation_id}/agreement")(reservation_id: str, request: Request, s: DBSession = Depends(db)):
     _, user = require_auth(request, s, "client")
     customer = s.query(Customer).filter_by(user_id=user.id).first()
     if not customer:
@@ -5009,6 +5243,14 @@ def get_rental_agreement(reservation_id: str, request: Request, s: DBSession = D
         raise HTTPException(409, "El contrato estará disponible cuando la solicitud haya sido aprobada.")
     if user.identity_status != "verified":
         raise HTTPException(409, "La identidad debe estar aprobada antes de firmar el contrato.")
+    privacy_ack = s.query(RentalPrivacyAcknowledgement).filter(
+        RentalPrivacyAcknowledgement.reservation_id == reservation.id,
+        RentalPrivacyAcknowledgement.user_id == user.id,
+        RentalPrivacyAcknowledgement.status == "SIGNED",
+        RentalPrivacyAcknowledgement.version.like(f"{RENTAL_PRIVACY_NOTICE_VERSION}-%"),
+    ).order_by(RentalPrivacyAcknowledgement.created_at.desc()).first()
+    if not privacy_ack:
+        raise HTTPException(409, {"code": "PRIVACY_NOTICE_REQUIRED", "message": "Primero revisa y firma la constancia de recepción del aviso de privacidad."})
     vehicle = s.get(Vehicle, reservation.vehicle_id)
     if not vehicle:
         raise HTTPException(404, "No encontramos el vehículo de esta reserva.")
@@ -5038,6 +5280,14 @@ def sign_rental_agreement(reservation_id: str, payload: RentalAgreementSignPaylo
         raise HTTPException(404, "No encontramos esta reserva.")
     if reservation.status != "CONFIRMED" or user.identity_status != "verified":
         raise HTTPException(409, "La reserva debe estar aprobada y la identidad verificada antes de firmar.")
+    privacy_ack = s.query(RentalPrivacyAcknowledgement).filter(
+        RentalPrivacyAcknowledgement.reservation_id == reservation.id,
+        RentalPrivacyAcknowledgement.user_id == user.id,
+        RentalPrivacyAcknowledgement.status == "SIGNED",
+        RentalPrivacyAcknowledgement.version.like(f"{RENTAL_PRIVACY_NOTICE_VERSION}-%"),
+    ).order_by(RentalPrivacyAcknowledgement.created_at.desc()).first()
+    if not privacy_ack:
+        raise HTTPException(409, "Primero revisa y firma la constancia de recepción del aviso de privacidad.")
     row = s.query(RentalAgreement).filter_by(reservation_id=reservation.id, user_id=user.id).with_for_update().first()
     if not row:
         raise HTTPException(409, "Abre y revisa el contrato completo antes de firmarlo.")
@@ -5074,7 +5324,52 @@ def sign_rental_agreement(reservation_id: str, payload: RentalAgreementSignPaylo
         "signatureMethod": row.signature_method, "signatureHash": row.signature_hash,
     })
     s.commit()
-    return {"ok": True, "status": row.status, "version": row.version, "agreementHash": row.agreement_hash, "signedAt": row.signed_at.isoformat(), "signerName": row.signer_name}
+    delivery = send_signed_rental_agreement_email(s, reservation, customer, user, row)
+    s.refresh(row)
+    return {"ok": True, "status": row.status, "version": row.version, "agreementHash": row.agreement_hash,
+            "signedAt": row.signed_at.isoformat(), "signerName": row.signer_name, "emailDelivery": delivery}
+
+
+@app.get("/api/v1/account/reservations/{reservation_id}/agreement/pdf")
+def download_signed_rental_agreement_pdf(reservation_id: str, request: Request, s: DBSession = Depends(db)):
+    _, user = require_auth(request, s, "client")
+    customer = s.query(Customer).filter_by(user_id=user.id).first()
+    if not customer:
+        raise HTTPException(404, "No encontramos el perfil del cliente.")
+    reservation = s.query(Reservation).filter_by(public_id=reservation_id, customer_id=customer.id).first()
+    if not reservation:
+        raise HTTPException(404, "No encontramos esta reserva.")
+    agreement = s.query(RentalAgreement).filter_by(reservation_id=reservation.id, user_id=user.id, status="SIGNED").first()
+    privacy_ack = s.query(RentalPrivacyAcknowledgement).filter(
+        RentalPrivacyAcknowledgement.reservation_id == reservation.id,
+        RentalPrivacyAcknowledgement.user_id == user.id,
+        RentalPrivacyAcknowledgement.status == "SIGNED",
+    ).order_by(RentalPrivacyAcknowledgement.created_at.desc()).first()
+    if not agreement or not privacy_ack:
+        raise HTTPException(409, "El contrato y el aviso de privacidad deben estar firmados para descargar la copia.")
+    pdf_bytes = render_signed_rental_packet_pdf(agreement.agreement_json or {}, privacy_ack.notice_json or {}, privacy_ack, agreement)
+    safe_id = re.sub(r"[^A-Za-z0-9_-]", "-", reservation.public_id)[:64] or "reservation"
+    return Response(content=pdf_bytes, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="Frankey-Rental-Agreement-{safe_id}.pdf"',
+        "Cache-Control": "private, no-store, max-age=0", "Pragma": "no-cache",
+    })
+
+
+@app.post("/api/v1/account/reservations/{reservation_id}/agreement/email")
+def resend_signed_rental_agreement_email(reservation_id: str, request: Request, s: DBSession = Depends(db)):
+    session, user = require_auth(request, s, "client")
+    require_csrf(request, session)
+    customer = s.query(Customer).filter_by(user_id=user.id).first()
+    if not customer:
+        raise HTTPException(404, "No encontramos el perfil del cliente.")
+    reservation = s.query(Reservation).filter_by(public_id=reservation_id, customer_id=customer.id).first()
+    if not reservation:
+        raise HTTPException(404, "No encontramos esta reserva.")
+    agreement = s.query(RentalAgreement).filter_by(reservation_id=reservation.id, user_id=user.id, status="SIGNED").first()
+    if not agreement:
+        raise HTTPException(409, "Primero debe estar firmado el contrato de alquiler.")
+    delivery = send_signed_rental_agreement_email(s, reservation, customer, user, agreement)
+    return {"ok": True, "emailDelivery": delivery}
 
 
 @app.get("/api/v1/account/payments")
