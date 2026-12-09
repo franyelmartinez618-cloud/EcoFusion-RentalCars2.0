@@ -892,7 +892,7 @@ export function AuthProvider({ children }) {
         if (mode === "firebase-link") {
             await reload(current);
             if (!current.emailVerified) {
-                throw new Error("Aún no vemos la verificación de Firebase. Abre el enlace del correo en este mismo navegador y vuelve a pulsar «Ya verifiqué mi correo».");
+                throw new Error("Aún no vemos la verificación del correo. Abre el enlace del mensaje en este mismo navegador y vuelve a pulsar «Ya confirmé mi correo».");
             }
             await current.getIdToken(true);
         } else {
