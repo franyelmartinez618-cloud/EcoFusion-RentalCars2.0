@@ -2057,7 +2057,7 @@ def email_delivery_provider() -> str:
 
 
 def send_transactional_email(to_email: str, subject: str, html: str, text_body: str = "", *, required: bool = False) -> bool:
-    """Send one transactional email through Sender or Resend, never a marketing list."""
+    """Send one transactional email through Brevo, Sender or Resend, never a marketing list."""
     provider = email_delivery_provider()
     if not provider:
         if required:
