@@ -153,6 +153,9 @@ MAX_ADMIN_ACCOUNTS = 5
 SENDER_API_TOKEN = os.getenv("SENDER_API_TOKEN", "").strip()
 SENDER_FROM_EMAIL = os.getenv("SENDER_FROM_EMAIL", "").strip()
 SENDER_FROM_NAME = os.getenv("SENDER_FROM_NAME", "Frankey RentalsCars").strip() or "Frankey RentalsCars"
+RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()
+RESEND_FROM_EMAIL = os.getenv("RESEND_FROM_EMAIL", "").strip()
+RESEND_FROM_NAME = os.getenv("RESEND_FROM_NAME", "Frankey RentalsCars").strip() or "Frankey RentalsCars"
 ADMIN_NOTIFICATION_EMAILS = [
     item.strip().lower()
     for item in os.getenv("ADMIN_NOTIFICATION_EMAILS", "").split(",")
@@ -2040,46 +2043,74 @@ def notify_admins(s, kind, title, message, link=""):
 
 
 
+def email_delivery_provider() -> str:
+    if SENDER_API_TOKEN and SENDER_FROM_EMAIL:
+        return "sender"
+    if RESEND_API_KEY and RESEND_FROM_EMAIL:
+        return "resend"
+    return ""
+
+
 def send_transactional_email(to_email: str, subject: str, html: str, text_body: str = "", *, required: bool = False) -> bool:
-    """Send one transactional email through Sender. Marketing lists are never used."""
-    if not SENDER_API_TOKEN or not SENDER_FROM_EMAIL:
+    """Send one transactional email through Sender or Resend, never a marketing list."""
+    provider = email_delivery_provider()
+    if not provider:
         if required:
             raise HTTPException(
                 503,
                 {
                     "code": "EMAIL_PROVIDER_NOT_CONFIGURED",
-                    "message": "La verificación por correo todavía no está habilitada. Usa SMS o contacta con soporte.",
+                    "message": "El correo transaccional necesita una API key y un remitente verificado en Sender o Resend.",
                 },
             )
         return False
 
     try:
-        result = httpx.post(
-            "https://api.sender.net/v2/message/send",
-            headers={
-                "Accept": "application/json",
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {SENDER_API_TOKEN}",
-            },
-            json={
-                "from": {"email": SENDER_FROM_EMAIL, "name": SENDER_FROM_NAME},
-                "to": {"email": to_email},
-                "subject": subject[:180],
-                "html": html,
-                "text": text_body[:10000],
-            },
-            timeout=12.0,
-        )
+        if provider == "sender":
+            result = httpx.post(
+                "https://api.sender.net/v2/message/send",
+                headers={
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {SENDER_API_TOKEN}",
+                },
+                json={
+                    "from": {"email": SENDER_FROM_EMAIL, "name": SENDER_FROM_NAME},
+                    "to": {"email": to_email},
+                    "subject": subject[:180],
+                    "html": html,
+                    "text": text_body[:10000],
+                },
+                timeout=12.0,
+            )
+        else:
+            result = httpx.post(
+                "https://api.resend.com/emails",
+                headers={
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {RESEND_API_KEY}",
+                    "User-Agent": "Frankey-RentalsCars/1.0",
+                },
+                json={
+                    "from": f"{RESEND_FROM_NAME} <{RESEND_FROM_EMAIL}>",
+                    "to": [to_email],
+                    "subject": subject[:180],
+                    "html": html,
+                    "text": text_body[:10000],
+                },
+                timeout=12.0,
+            )
         result.raise_for_status()
         return True
     except Exception as exc:
-        logger.warning("Transactional email delivery failed (%s)", type(exc).__name__)
+        logger.warning("Transactional email delivery via %s failed (%s)", provider, type(exc).__name__)
         if required:
             raise HTTPException(
                 502,
                 {
                     "code": "EMAIL_DELIVERY_FAILED",
-                    "message": "No pudimos enviar el código. Revisa el correo o inténtalo de nuevo.",
+                    "message": "El proveedor de correo rechazó el mensaje. Comprueba la API key, el remitente verificado y los registros del proveedor.",
                 },
             ) from exc
         return False
@@ -3066,7 +3097,7 @@ def exchange_firebase(
 
 @app.get("/api/v1/auth/registration/options")
 def registration_options():
-    return {"emailCodeEnabled": bool(SENDER_API_TOKEN and SENDER_FROM_EMAIL), "emailCodeLength": 6, "emailCodeExpirySeconds": 600}
+    return {"emailCodeEnabled": bool(email_delivery_provider()), "emailLinkVerificationAvailable": True, "emailCodeLength": 6, "emailCodeExpirySeconds": 600}
 
 
 @app.post("/api/v1/auth/registration/email-code")
@@ -3267,20 +3298,21 @@ def complete_customer_registration(
     else:
         if not email:
             raise HTTPException(403, "No pudimos identificar el correo de esta cuenta.")
-        email_challenge = (
-            s.query(RegistrationEmailCode)
-            .filter_by(firebase_uid=uid, email=email)
-            .with_for_update()
-            .first()
-        )
-        if not email_challenge or not email_challenge.verified_at or email_challenge.expires_at <= now():
-            raise HTTPException(
-                403,
-                {
-                    "code": "EMAIL_CODE_NOT_VERIFIED",
-                    "message": "Introduce el código de seis dígitos enviado a tu correo antes de continuar.",
-                },
+        if not email_verified:
+            email_challenge = (
+                s.query(RegistrationEmailCode)
+                .filter_by(firebase_uid=uid, email=email)
+                .with_for_update()
+                .first()
             )
+            if not email_challenge or not email_challenge.verified_at or email_challenge.expires_at <= now():
+                raise HTTPException(
+                    403,
+                    {
+                        "code": "EMAIL_CODE_NOT_VERIFIED",
+                        "message": "Verifica el correo con el enlace de Firebase o con el código enviado antes de continuar.",
+                    },
+                )
         phone = submitted_phone[:40]
 
     if payload.privacy_version != PRIVACY_VERSION or payload.terms_version != TERMS_VERSION:
@@ -4231,7 +4263,8 @@ def admin_security(
 
     return {
         "recoveryEmail": recovery_binding.email if recovery_binding else "",
-        "emailDeliveryConfigured": bool(SENDER_API_TOKEN and SENDER_FROM_EMAIL),
+        "emailDeliveryConfigured": bool(email_delivery_provider()),
+        "emailDeliveryProvider": email_delivery_provider() or "not_configured",
         "sessionTtlSeconds": ADMIN_SESSION_TTL,
         "csrf": True,
         "parameterizedSql": True,
