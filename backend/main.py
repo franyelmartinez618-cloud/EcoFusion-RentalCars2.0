@@ -5231,7 +5231,8 @@ def send_signed_rental_agreement_email(s: DBSession, reservation: Reservation, c
     return {"sent": bool(sent), "status": delivery.status, "recipient": recipient, "attempts": delivery.attempts}
 
 
-@app.get("/api/v1/account/reservations/{reservation_id}/agreement")(reservation_id: str, request: Request, s: DBSession = Depends(db)):
+@app.get("/api/v1/account/reservations/{reservation_id}/agreement")
+def get_rental_agreement(reservation_id: str, request: Request, s: DBSession = Depends(db)):
     _, user = require_auth(request, s, "client")
     customer = s.query(Customer).filter_by(user_id=user.id).first()
     if not customer:
