@@ -134,14 +134,16 @@ TERMS_VERSION = os.getenv("TERMS_VERSION", "2026-09-16").strip() or "2026-09-16"
 MAX_BODY_BYTES = 1024 * 1024
 MAX_IDENTITY_DOCUMENT_BYTES = 10 * 1024 * 1024
 IDENTITY_DOCUMENT_ENCRYPTION_KEY = os.getenv("IDENTITY_DOCUMENT_ENCRYPTION_KEY", "").strip()
-IDENTITY_DOCUMENT_UPLOAD_TYPES = {"driver_license", "driver_license_front", "government_id", "government_id_front", "government_id_back", "passport"}
+IDENTITY_DOCUMENT_UPLOAD_TYPES = {"driver_license", "driver_license_front", "driver_license_back", "government_id", "government_id_front", "government_id_back", "passport"}
 
 
 def identity_documents_are_complete(document_types: set[str]) -> bool:
-    """Require license plus both ID-card sides or a passport data page."""
-    has_license = bool({"driver_license", "driver_license_front"} & document_types)
+    """Require both license sides plus an ID card (both sides) or passport data page."""
+    has_license_front = bool({"driver_license", "driver_license_front"} & document_types)
+    has_license_back = "driver_license_back" in document_types
     has_id_card = {"government_id_front", "government_id_back"}.issubset(document_types)
-    return has_license and (has_id_card or "passport" in document_types)
+    has_passport = "passport" in document_types
+    return has_license_front and has_license_back and (has_id_card or has_passport)
 IDENTITY_DOCUMENT_BLOB = LargeBinary().with_variant(MEDIUMBLOB(), "mysql")
 
 ADMIN_SESSION_TTL = max(900, min(SESSION_TTL, int(os.getenv("ADMIN_SESSION_TTL_SECONDS", "900"))))
@@ -6079,7 +6081,9 @@ def identity_status(request: Request, s: DBSession = Depends(db)):
     uploaded_types = {row.document_type for row in rows if row.encrypted_content}
     missing_documents = []
     if not ({"driver_license", "driver_license_front"} & uploaded_types):
-        missing_documents.append("driver_license")
+        missing_documents.append("driver_license_front")
+    if "driver_license_back" not in uploaded_types:
+        missing_documents.append("driver_license_back")
     has_card = {"government_id_front", "government_id_back"}.issubset(uploaded_types)
     has_passport = "passport" in uploaded_types
     if not has_card and not has_passport:
@@ -6205,7 +6209,7 @@ def admin_review_identity(user_id: int, payload: IdentityDocumentReviewPayload, 
     documents = s.query(IdentityDocument).filter_by(user_id=user.id).with_for_update().all()
     uploaded_types = {row.document_type for row in documents if row.encrypted_content}
     if payload.status == "verified" and not identity_documents_are_complete(uploaded_types):
-        raise HTTPException(409, "Para aprobar, el cliente debe cargar el frente de su licencia y una identificación completa (frente y reverso) o la página de datos del pasaporte.")
+        raise HTTPException(409, "Para aprobar, el cliente debe cargar el frente y el reverso de su licencia, más una identificación completa (frente y reverso) o la página de datos del pasaporte.")
     reason = payload.reason.strip()[:500]
     if payload.status == "failed" and len(reason) < 5:
         raise HTTPException(422, "Indica el motivo del rechazo para que el cliente pueda corregir sus documentos.")
