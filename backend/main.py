@@ -4817,6 +4817,12 @@ def build_rental_agreement_payload(s: DBSession, reservation: Reservation, custo
     config_row = s.get(SiteConfiguration, 1)
     company_settings = (config_row.settings_json or {}) if config_row else {}
     company_name = str(company_settings.get("companyName") or "FRANKEY RentalsCars").strip()[:160]
+    legal_entity_name = str(company_settings.get("legalEntityName") or "").strip()[:200]
+    business_address = str(company_settings.get("businessAddress") or "").strip()[:500]
+    business_phone = str(company_settings.get("businessPhone") or "").strip()[:40]
+    business_email = str(company_settings.get("businessEmail") or "").strip()[:254]
+    business_license_number = str(company_settings.get("businessLicenseNumber") or "").strip()[:100]
+    legal_setup_complete = bool(legal_entity_name and business_address and business_phone)
     additional_policy = str(company_settings.get("defaultRentalPolicy") or "").strip()
     pickup_location = s.get(Location, reservation.pickup_location_id) if reservation.pickup_location_id else None
     return_location = s.get(Location, reservation.return_location_id) if reservation.return_location_id else None
@@ -4825,6 +4831,15 @@ def build_rental_agreement_payload(s: DBSession, reservation: Reservation, custo
     return {
         "version": RENTAL_AGREEMENT_VERSION,
         "companyName": company_name,
+        "company": {
+            "tradeName": company_name,
+            "legalEntityName": legal_entity_name,
+            "businessAddress": business_address,
+            "businessPhone": business_phone,
+            "businessEmail": business_email,
+            "businessLicenseNumber": business_license_number,
+        },
+        "legalSetupComplete": legal_setup_complete,
         "reservation": {
             "id": reservation.public_id,
             "status": reservation.status,
@@ -4846,7 +4861,7 @@ def build_rental_agreement_payload(s: DBSession, reservation: Reservation, custo
         "sections": [
             {
                 "title": "1. Partes, vehículo y período",
-                "body": f"{company_name} y {renter_name} registran esta solicitud para el vehículo {vehicle.name}. El período, los puntos de recogida y devolución y el importe son los que aparecen en el resumen individual de esta reserva. Los horarios se interpretan en la zona horaria local de California.",
+                "body": f"{legal_entity_name or company_name}, que opera bajo el nombre comercial {company_name}, y {renter_name} registran esta solicitud para el vehículo {vehicle.name}. Domicilio comercial: {business_address or 'pendiente de completar'}. Contacto: {business_phone or 'pendiente de completar'}; {business_email}. El período, los puntos de recogida y devolución y el importe son los que aparecen en el resumen individual de esta reserva. Los horarios se interpretan en la zona horaria local de California.",
             },
             {
                 "title": "2. Requisitos del conductor y conductores autorizados",
@@ -4970,6 +4985,8 @@ def sign_rental_agreement(reservation_id: str, payload: RentalAgreementSignPaylo
         raise HTTPException(409, "Abre y revisa el contrato completo antes de firmarlo.")
     if row.status == "SIGNED":
         raise HTTPException(409, "Este contrato ya está firmado.")
+    if not (row.agreement_json or {}).get("legalSetupComplete"):
+        raise HTTPException(409, "El administrador debe completar la razón social, el domicilio y el teléfono comercial antes de habilitar la firma.")
     if not payload.signature_intent:
         raise HTTPException(400, "Debes confirmar expresamente que deseas firmar electrónicamente.")
     if not payload.signature_paths or any(
@@ -6730,7 +6747,7 @@ def update_admin_site_configuration(payload: SiteConfigurationPatch, request: Re
     sess, user = require_auth(request, s, "admin")
     require_csrf(request, sess)
     allowed_content = {"heroImageUrl", "heroMediaType", "featuredImageUrl", "aboutImageUrl", "aboutMediaType", "californiaImageUrl", "offerImageUrls", "copy"}
-    allowed_settings = {"companyName", "country", "currency", "lightPrimary", "lightNeonGreen", "darkPrimary", "darkNeonPurple", "defaultRentalPolicy"}
+    allowed_settings = {"companyName", "country", "currency", "lightPrimary", "lightNeonGreen", "darkPrimary", "darkNeonPurple", "defaultRentalPolicy", "legalEntityName", "businessAddress", "businessPhone", "businessEmail", "businessLicenseNumber"}
     content = dict(payload.content or {})
     settings = dict(payload.settings or {})
     if payload.content is not None and set(content) - allowed_content:
@@ -6761,8 +6778,13 @@ def update_admin_site_configuration(payload: SiteConfigurationPatch, request: Re
     for key in {"lightPrimary", "lightNeonGreen", "darkPrimary", "darkNeonPurple"}:
         if key in settings and not re.fullmatch(r"#[0-9a-fA-F]{6}", str(settings[key])):
             raise HTTPException(422, f"Invalid color for {key}")
-    if "defaultRentalPolicy" in settings and (not isinstance(settings["defaultRentalPolicy"], str) or len(settings["defaultRentalPolicy"]) > 1000):
+    if "defaultRentalPolicy" in settings and (not isinstance(settings["defaultRentalPolicy"], str) or len(settings["defaultRentalPolicy"]) > 3000):
         raise HTTPException(422, "Rental policy is too long")
+    for key, limit in (("legalEntityName", 200), ("businessAddress", 500), ("businessPhone", 40), ("businessLicenseNumber", 100)):
+        if key in settings and (not isinstance(settings[key], str) or len(settings[key].strip()) > limit):
+            raise HTTPException(422, f"Invalid value for {key}")
+    if "businessEmail" in settings and (not isinstance(settings["businessEmail"], str) or len(settings["businessEmail"].strip()) > 254 or (settings["businessEmail"].strip() and not re.fullmatch(r"[^@\\s]+@[^@\\s]+\\.[^@\\s]+", settings["businessEmail"].strip()))):
+        raise HTTPException(422, "Invalid business email")
     row = s.query(SiteConfiguration).filter(SiteConfiguration.id == 1).with_for_update().first()
     if not row:
         row = SiteConfiguration(id=1, content_json={}, settings_json={})
