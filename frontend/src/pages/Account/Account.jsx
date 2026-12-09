@@ -283,6 +283,14 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
                         <strong>{agreementData.version}</strong>
                         <button type="button" className="rental-agreement__print" onClick={() => window.print()}>{es ? "Imprimir / guardar copia" : "Print / save a copy"}</button>
                     </div>
+                    <div className="rental-agreement__company">
+                        <strong>{es ? "Arrendador" : "Rental company"}</strong>
+                        <span>{agreementData.agreement?.company?.legalEntityName || (es ? "Razón social pendiente de configurar" : "Legal entity not configured")}</span>
+                        <small>{agreementData.agreement?.company?.tradeName}</small>
+                        <span>{agreementData.agreement?.company?.businessAddress}</span>
+                        <span>{agreementData.agreement?.company?.businessPhone} {agreementData.agreement?.company?.businessEmail ? " · " + agreementData.agreement.company.businessEmail : ""}</span>
+                        {agreementData.agreement?.company?.businessLicenseNumber && <small>{es ? "Licencia comercial" : "Business license"}: {agreementData.agreement.company.businessLicenseNumber}</small>}
+                    </div>
                     <div className="rental-agreement__summary">
                         <div><span>{es ? "Arrendatario" : "Renter"}</span><strong>{agreementData.agreement?.renter?.name}</strong></div>
                         <div><span>{es ? "Vehículo" : "Vehicle"}</span><strong>{agreementData.agreement?.reservation?.vehicle}</strong></div>
@@ -318,7 +326,7 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
                                 </svg>
                             )}
                         </div>
-                    ) : (
+                    ) : agreementData.agreement?.legalSetupComplete ? (
                         <form className="rental-agreement__sign-form" onSubmit={sign}>
                             <label className="rental-agreement__name">
                                 {es ? "Nombre completo del arrendatario" : "Renter's full name"}
@@ -351,6 +359,8 @@ function RentalAgreementCard({ reservation, language, onSigned }) {
                             </button>
                             <p className="rental-agreement__footnote">{!readAll ? (es ? "Desplázate hasta el final del contrato para habilitar la firma." : "Scroll to the end of the agreement to enable signing.") : (es ? "Se guardan la versión del contrato, el hash del texto, la firma trazada, la cuenta autenticada y la fecha y hora de aceptación." : "The agreement version, text hash, drawn signature, authenticated account and acceptance timestamp are saved.")}</p>
                         </form>
+                    ) : (
+                        <p className="identity-setup-message" role="status">{es ? "La firma está bloqueada hasta que el administrador complete la razón social, el domicilio y el teléfono comercial en Panel administrativo → Contenido del sitio → Contrato." : "Signing is locked until an administrator completes the legal entity name, business address and business phone under Admin → Website content → Rental agreement."}</p>
                     )}
                 </div>
             )}
