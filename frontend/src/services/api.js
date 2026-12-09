@@ -41,19 +41,24 @@ function errorFromResponse(response, data) {
   const detailMessage = typeof detail === "string" ? detail : detail?.message;
   const code = detail?.code || data?.code || "";
   const internalDetail = /sql|database|mysql|sqlite|postgres|traceback|exception|stack|internal server|not configured|connection|constraint|table|column|firebase|square|persona|webhook|redis|backend|api/i;
-  const message = response.status >= 500 || (detailMessage && internalDetail.test(detailMessage))
-    ? "No pudimos completar la operación. Inténtalo de nuevo más tarde."
-    : response.status === 429
-      ? "Has realizado demasiadas solicitudes. Espera un momento y vuelve a intentarlo."
-      : response.status === 401
-        ? "Tu sesión no está activa. Inicia sesión para continuar."
-        : ["ACCOUNT_EXISTS", "EMAIL_NOT_VERIFIED", "PHONE_NOT_VERIFIED", "CONSENT_VERSION_MISMATCH", "REGISTRATION_REQUIRED", "RECOVERY_EMAIL_NOT_LINKED"].includes(code) && detailMessage
-          ? detailMessage
-          : response.status === 403
-            ? "No tienes permiso para realizar esta acción."
-            : response.status === 404
-              ? "No encontramos el recurso solicitado."
-              : detailMessage || "No se pudo completar la solicitud.";
+  const providerMessage = {
+    EMAIL_PROVIDER_NOT_CONFIGURED: "El correo de recuperación todavía no puede enviar códigos: falta configurar el proveedor de correo en Render (SENDER_API_TOKEN y SENDER_FROM_EMAIL).",
+    EMAIL_DELIVERY_FAILED: "El proveedor de correo rechazó el envío. Revisa el remitente verificado y la configuración de Sender en Render.",
+  }[code];
+  const message = providerMessage
+    || (response.status >= 500 || (detailMessage && internalDetail.test(detailMessage))
+      ? "No pudimos completar la operación. Inténtalo de nuevo más tarde."
+      : response.status === 429
+        ? "Has realizado demasiadas solicitudes. Espera un momento y vuelve a intentarlo."
+        : response.status === 401
+          ? "Tu sesión no está activa. Inicia sesión para continuar."
+          : ["ACCOUNT_EXISTS", "EMAIL_NOT_VERIFIED", "PHONE_NOT_VERIFIED", "CONSENT_VERSION_MISMATCH", "REGISTRATION_REQUIRED", "RECOVERY_EMAIL_NOT_LINKED"].includes(code) && detailMessage
+            ? detailMessage
+            : response.status === 403
+              ? "No tienes permiso para realizar esta acción."
+              : response.status === 404
+                ? "No encontramos el recurso solicitado."
+                : detailMessage || "No se pudo completar la solicitud.");
   const error = new Error(message);
   error.status = response.status;
   error.code = code;
@@ -146,6 +151,8 @@ export const apiClient = {
   },
   createReservation: (payload) => api("/account/reservations", { method: "POST", body: JSON.stringify(payload) }),
   checkout: (reservationId) => api(`/account/reservations/${encodeURIComponent(reservationId)}/checkout`, { method: "POST" }),
+  rentalAgreement: (reservationId) => api(`/account/reservations/${encodeURIComponent(reservationId)}/agreement`),
+  signRentalAgreement: (reservationId, payload) => api(`/account/reservations/${encodeURIComponent(reservationId)}/agreement/sign`, { method: "POST", body: JSON.stringify(payload) }),
   identityStatus: () => api("/account/identity"),
   uploadIdentityDocument: (documentType, file, consent) => {
     const form = new FormData();
