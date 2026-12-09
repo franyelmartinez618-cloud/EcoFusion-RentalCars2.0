@@ -626,7 +626,8 @@ function Agreements({ reservations, language = "es" }) {
                     <strong>{es ? "Todavía no hay contratos disponibles para firmar" : "No agreements are ready to sign yet"}</strong>
                     <p>{reservations.length === 0
                         ? (es ? "Cuando tengas una reserva confirmada, su contrato aparecerá aquí automáticamente." : "When you have a confirmed reservation, its agreement will appear here automatically.")
-                        : (es ? "Tus reservas todavía no están confirmadas. El contrato aparecerá aquí cuando una reserva sea aprobada." : "Your reservations are not confirmed yet. The agreement will appear here once a reservation is approved.")}</p>
+                        : (es ? "Tu solicitud todavía está pendiente. El equipo debe aprobar la reserva; después abre Mis reservas para revisar el aviso de privacidad, dibujar la firma de recepción y firmar el contrato." : "Your request is still pending. The team must approve the reservation; then open My reservations to review the privacy notice, draw the acknowledgement signature and sign the agreement.")}</p>
+                    {reservations.length > 0 && <Link to="/account?tab=reservations" className="button button--primary">{es ? "Ver mis reservas y pasos" : "View my reservations and steps"} →</Link>}
                 </div>
             ) : (
                 <div className="account-agreements-list">
