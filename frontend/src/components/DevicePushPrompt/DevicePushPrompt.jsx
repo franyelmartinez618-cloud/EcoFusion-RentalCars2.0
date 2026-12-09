@@ -39,10 +39,18 @@ export default function DevicePushPrompt({ language = "es", compact = false }) {
                 return;
             }
 
-            const registration = await navigator.serviceWorker.register("/push-sw.js");
-            let subscription = await registration.pushManager.getSubscription();
+            const registration = await navigator.serviceWorker.register("/push-sw.js", { scope: "/" });
+            await registration.update().catch(() => undefined);
+            const readyRegistration = await navigator.serviceWorker.ready;
+            const activeRegistration = readyRegistration.scope === registration.scope ? readyRegistration : registration;
+            if (!activeRegistration.active) {
+                throw new Error(es
+                    ? "El servicio de notificaciones aún se está activando. Recarga la página e inténtalo de nuevo."
+                    : "The notification service is still activating. Reload the page and try again.");
+            }
+            let subscription = await activeRegistration.pushManager.getSubscription();
             if (!subscription) {
-                subscription = await registration.pushManager.subscribe({
+                subscription = await activeRegistration.pushManager.subscribe({
                     userVisibleOnly: true,
                     applicationServerKey: decodeApplicationServerKey(config.publicKey),
                 });
