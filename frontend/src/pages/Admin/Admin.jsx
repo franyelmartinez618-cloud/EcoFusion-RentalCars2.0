@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from "react";
-import { vehicles as seedVehicles } from "../../data";
+import { useEffect, useState } from "react";
 import { useApp } from "../../context/AppContext";
 import { useAppData } from "../../context/AppDataContext";
 import { useAuth } from "../../context/AuthContext";
@@ -11,8 +10,6 @@ import AdminVehicleEditor from "../../components/AdminVehicleEditor/AdminVehicle
 
 import NotificationInbox from "../../components/NotificationInbox/NotificationInbox";
 import "./Admin.css";
-
-const PUBLIC_SITE_URL = "https://frankey-rentalscars.frankeyrcs.workers.dev/";
 
 const moduleDefs = [
     ["overview", "◫"], ["vehicles", "▣"], ["reservations", "□"], ["customers", "♙"], ["identity", "✓"], ["payments", "$"],
@@ -466,7 +463,6 @@ function Admin() {
     const [customerCleanupBusy, setCustomerCleanupBusy] = useState(false);
     const [customerCleanupError, setCustomerCleanupError] = useState("");
     const [currentTime] = useState(() => Date.now());
-    const seedStarted = useRef(false);
     const flash = (message) => {
         setToast(message);
         window.clearTimeout(window.__efToast);
@@ -530,43 +526,6 @@ function Admin() {
         setServerReady(successful > 0);
         setRemoteErrors(errors);
 
-        // Persist the six vehicles already displayed by the public catalogue into the real database,
-        // but only when the backend is reachable and has no vehicle records yet.
-        if (results[0].status === "fulfilled" && Array.isArray(results[0].value) && results[0].value.length === 0 && !seedStarted.current) {
-            seedStarted.current = true;
-            const imports = seedVehicles.map((vehicle) => {
-                let imageUrl = vehicle.imageUrl || "";
-                if (!imageUrl && vehicle.image) {
-                    try { imageUrl = new URL(vehicle.image, PUBLIC_SITE_URL).href; } catch { imageUrl = ""; }
-                }
-                return apiClient.adminCreateVehicle({
-                    name: vehicle.name,
-                    slug: vehicle.slug,
-                    category: vehicle.category || "",
-                    transmission: vehicle.transmission || "",
-                    fuel: "",
-                    seats: Number(vehicle.seats),
-                    price_per_day: Number(vehicle.price),
-                    location: "",
-                    status: "HIDDEN",
-                    image_url: imageUrl,
-                    metadata_json: {
-                        categoryLabel: vehicle.categoryLabel || "",
-                        color: vehicle.color || "",
-                        luggage: vehicle.luggage ?? null,
-                        efficiency: vehicle.efficiency || "",
-                        description: "",
-                        features: [],
-                        gallery: [],
-                    },
-                });
-            });
-            const seedResults = await Promise.allSettled(imports);
-            const importedCount = seedResults.filter((result) => result.status === "fulfilled").length;
-            const refreshedVehicles = await apiClient.adminVehicles();
-            setRemote((current) => ({ ...current, vehicles: refreshedVehicles || [] }));
-            if (importedCount) flash(language === "es" ? "Catálogo sincronizado con la base de datos." : "Vehicle catalogue synchronized with the database.");
-        }
         return { successful, errors };
     };
 
