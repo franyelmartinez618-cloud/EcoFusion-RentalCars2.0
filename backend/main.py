@@ -2183,7 +2183,24 @@ def send_transactional_email(to_email: str, subject: str, html: str, text_body: 
         result.raise_for_status()
         return True
     except Exception as exc:
-        logger.warning("Transactional email delivery via %s failed (%s)", provider, type(exc).__name__)
+        response = getattr(exc, "response", None)
+        status_code = getattr(response, "status_code", None)
+        provider_code = ""
+        if response is not None:
+            try:
+                error_payload = response.json()
+                raw_code = error_payload.get("code") or error_payload.get("error") or ""
+                if isinstance(raw_code, str):
+                    provider_code = re.sub(r"[^A-Za-z0-9_.-]", "", raw_code)[:80]
+            except (ValueError, TypeError, AttributeError):
+                provider_code = ""
+        logger.warning(
+            "Transactional email delivery via %s failed (type=%s status=%s provider_code=%s)",
+            provider,
+            type(exc).__name__,
+            status_code if status_code is not None else "n/a",
+            provider_code or "n/a",
+        )
         if required:
             raise HTTPException(
                 502,
