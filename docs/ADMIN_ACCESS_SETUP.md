@@ -46,3 +46,12 @@ Se cambiará la contraseña y se rotará el código de recuperación; las sesion
 - Las rutas `/api/v1/admin/*` requieren una sesión con credencial administrativa dedicada.
 
 En producción, usa HTTPS, limita el acceso al servidor y a la base de datos, configura rate limiting en el proxy y guarda copias de seguridad seguras. El rate limit en memoria del proceso es solo una capa adicional.
+
+
+## Variables de bootstrap en Render
+
+En Render pueden aparecer estas variables vacías: `ADMIN_BOOTSTRAP_ON_START`, `ADMIN_BOOTSTRAP_TOKEN`, `ADMIN_BOOTSTRAP_USERNAME`, `ADMIN_BOOTSTRAP_PASSWORD` y `ADMIN_BOOTSTRAP_RECOVERY_CODE`. **Es normal dejarlas vacías cuando la cuenta administrativa ya existe en la base de datos.** No contienen ni muestran la contraseña de acceso actual.
+
+El backend solo ejecuta la creación automática al iniciar cuando `ADMIN_BOOTSTRAP_ON_START` tiene exactamente el valor `1`. Para ese procedimiento excepcional también exige un token privado, un nombre de usuario válido, una contraseña de al menos 14 caracteres y un código de recuperación. Activarlo con datos incompletos detiene el arranque por seguridad. No rellenes esos campos con valores inventados ni los confundas con el usuario y la contraseña habituales del panel.
+
+Para el uso normal, deja el bootstrap desactivado. La contraseña y el código vigentes no pueden recuperarse desde Render porque la base de datos conserva sus hashes; cuando sea necesario restablecer el acceso, usa el procedimiento controlado de consola descrito en el paso 5.
