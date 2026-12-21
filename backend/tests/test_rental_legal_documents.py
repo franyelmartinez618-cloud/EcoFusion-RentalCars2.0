@@ -74,24 +74,27 @@ class SignedRentalPacketPdfTests(unittest.TestCase):
 
 
 class ResendSignedPdfDeliveryTests(unittest.TestCase):
+    def test_email_provider_requires_resend_api_key_and_verified_sender(self):
+        original_key = main.RESEND_API_KEY
+        original_sender = main.RESEND_FROM_EMAIL
+        self.addCleanup(lambda: setattr(main, "RESEND_API_KEY", original_key))
+        self.addCleanup(lambda: setattr(main, "RESEND_FROM_EMAIL", original_sender))
+        main.RESEND_API_KEY = ""
+        main.RESEND_FROM_EMAIL = "verified@example.test"
+        self.assertEqual(main.email_delivery_provider(), "")
+        main.RESEND_API_KEY = "test-resend-key"
+        self.assertEqual(main.email_delivery_provider(), "resend")
+
     def test_resend_receives_base64_pdf_attachment(self):
         original = {
             "RESEND_API_KEY": main.RESEND_API_KEY,
             "RESEND_FROM_EMAIL": main.RESEND_FROM_EMAIL,
             "RESEND_FROM_NAME": main.RESEND_FROM_NAME,
-            "BREVO_API_KEY": main.BREVO_API_KEY,
-            "BREVO_FROM_EMAIL": main.BREVO_FROM_EMAIL,
-            "SENDER_API_TOKEN": main.SENDER_API_TOKEN,
-            "SENDER_FROM_EMAIL": main.SENDER_FROM_EMAIL,
         }
         self.addCleanup(lambda: [setattr(main, key, value) for key, value in original.items()])
         main.RESEND_API_KEY = "test-resend-key"
         main.RESEND_FROM_EMAIL = "contracts@example.test"
         main.RESEND_FROM_NAME = "Frankey RentalsCars"
-        main.BREVO_API_KEY = ""
-        main.BREVO_FROM_EMAIL = ""
-        main.SENDER_API_TOKEN = ""
-        main.SENDER_FROM_EMAIL = ""
 
         response = Mock()
         response.raise_for_status.return_value = None
