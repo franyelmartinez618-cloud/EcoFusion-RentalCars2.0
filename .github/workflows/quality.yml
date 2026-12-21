@@ -67,7 +67,6 @@ jobs:
           src/components/DevicePushPrompt/DevicePushPrompt.jsx
           src/components/NotificationInbox/NotificationInbox.jsx
           src/components/LocationAutocomplete/LocationAutocomplete.jsx
-          src/components/AdminNotificationConsent/AdminNotificationConsent.jsx
           src/components/AdminSecuritySettings/AdminSecuritySettings.jsx
           src/components/AdminVehicleEditor/AdminVehicleEditor.jsx
           src/components/NotificationBell/NotificationBell.jsx
@@ -94,6 +93,14 @@ jobs:
       - name: Verify the independent admin entry was emitted
         working-directory: frontend
         run: test -s dist-admin/admin.html
+      - name: Verify admin notifications stay in-app without device prompts
+        working-directory: frontend
+        run: |
+          grep -q 'NotificationInbox' src/pages/Admin/Admin.jsx
+          if grep -R -n 'AdminNotificationConsent' src; then
+            echo "::error::The device notification consent prompt is still referenced in the frontend."
+            exit 1
+          fi
       - name: Validate the public Worker configuration
         working-directory: frontend
         run: npx wrangler deploy --dry-run --config wrangler.jsonc
