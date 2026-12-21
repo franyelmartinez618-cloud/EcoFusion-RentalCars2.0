@@ -3,7 +3,6 @@ import { useApp } from "../../context/AppContext";
 import { useAppData } from "../../context/AppDataContext";
 import { useAuth } from "../../context/AuthContext";
 import { apiClient } from "../../services/api";
-import AdminNotificationConsent from "../../components/AdminNotificationConsent/AdminNotificationConsent";
 import MediaEmbed from "../../components/MediaEmbed/MediaEmbed";
 import AdminSecuritySettings from "../../components/AdminSecuritySettings/AdminSecuritySettings";
 import AdminVehicleEditor from "../../components/AdminVehicleEditor/AdminVehicleEditor";
@@ -476,7 +475,7 @@ function Admin() {
         const expire = async () => {
             if (signedOut) return;
             signedOut = true;
-            try { try { sessionStorage.removeItem("frankey-admin-device-push:session:" + String(user?.id || "admin")); } catch { /* Optional storage. */ } await logout(); } finally { window.location.replace(destination()); }
+            try { await logout(); } finally { window.location.replace(destination()); }
         };
         const recordActivity = () => {
             window.clearTimeout(idleTimer);
@@ -663,7 +662,6 @@ function Admin() {
     };
 
     return <div className="admin-app">
-        <AdminNotificationConsent user={user} language={language} />
         <aside className="admin-sidebar">
             <div className="admin-brand" aria-label="Frankey RentalsCars — Panel administrativo"><img className="admin-brand__mark-image" src="/frankey-logo-mark.webp" alt="" aria-hidden="true" /><span className="admin-brand__label">Panel administrativo</span></div>
             <nav>{moduleDefs.map(([key, icon]) => <button key={key} className={active === key ? "is-active" : ""} type="button" onClick={() => setActive(key)}><span>{icon}</span>{titles[key] || (key === "notifications" ? (language === "es" ? "Notificaciones" : "Notifications") : key)}</button>)}</nav>
@@ -679,7 +677,7 @@ function Admin() {
                     </div>
                     <button type="button" className="admin-control admin-refresh-control" onClick={() => refreshRemote()} title={language === "es" ? "Actualizar datos" : "Refresh data"}>↻</button>
                     <span className="admin-user">{user?.email}</span>
-                    <button type="button" className="admin-logout" onClick={async () => { try { sessionStorage.removeItem("frankey-admin-device-push:session:" + String(user?.id || "admin")); } catch { /* Optional storage. */ } await logout(); window.location.href = (window.__ECOFUSION_ADMIN_STANDALONE__ === true || window.__FRANKEY_ADMIN_STANDALONE__ === true) ? "/" : (window.__ECOFUSION_ADMIN_BASE__ || "/admin/login"); }}>{t.common.signOut}</button>
+                    <button type="button" className="admin-logout" onClick={async () => { await logout(); window.location.href = (window.__ECOFUSION_ADMIN_STANDALONE__ === true || window.__FRANKEY_ADMIN_STANDALONE__ === true) ? "/" : (window.__ECOFUSION_ADMIN_BASE__ || "/admin/login"); }}>{t.common.signOut}</button>
                 </div>
             </header>
             <div className="admin-content">
