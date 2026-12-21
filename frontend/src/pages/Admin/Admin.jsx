@@ -11,8 +11,8 @@ import NotificationInbox from "../../components/NotificationInbox/NotificationIn
 import "./Admin.css";
 
 const moduleDefs = [
-    ["overview", "◫"], ["vehicles", "▣"], ["reservations", "□"], ["customers", "♙"], ["identity", "✓"], ["payments", "$"],
-    ["reviews", "★"], ["content", "▤"], ["support", "?"], ["maintenance", "⚙"], ["security", "⌑"], ["notifications", "◉"],
+    ["overview", "📚"], ["vehicles", "🚗"], ["reservations", "🗓️"], ["customers", "👥"], ["identity", "🪪"], ["payments", "💳"],
+    ["reviews", "⭐"], ["content", "📖"], ["support", "🎧"], ["maintenance", "🛠️"], ["security", "🔐"], ["notifications", "🔔"],
 ];
 
 const collectionFields = {
@@ -418,26 +418,39 @@ function IdentityReviewManager({ rows = [], language, onChanged }) {
                         const types = new Set((user.documents || []).map((item) => item.documentType));
                         const hasLicense = (types.has("driver_license") || types.has("driver_license_front")) && types.has("driver_license_back");
                         const complete = hasLicense && ((types.has("government_id_front") && types.has("government_id_back")) || types.has("passport"));
-                        return <article className="admin-identity-card" key={user.userId}>
-                            <div className="admin-identity-card__header">
-                                <div><strong>{user.name || (es ? "Cliente" : "Customer")}</strong><span>{user.email || "—"} · {user.phone || (es ? "Sin teléfono" : "No phone")}</span></div>
-                                <span className={"admin-vehicle-status admin-vehicle-status--" + String(user.identityStatus || "pending").toLowerCase()}>{statusLabel(user.identityStatus)}</span>
+                        const statusValue = String(user.identityStatus || "pending").toLowerCase();
+                        const documentCount = (user.documents || []).length;
+                        return <details className="admin-identity-card" key={user.userId} open={statusValue !== "verified"}>
+                            <summary className="admin-identity-card__summary">
+                                <div className="admin-identity-card__header">
+                                    <div>
+                                        <strong>{user.name || (es ? "Cliente" : "Customer")}</strong>
+                                        <span>{user.email || "—"} · {user.phone || (es ? "Sin teléfono" : "No phone")}</span>
+                                        <small>{documentCount} {es ? "documentos recibidos" : "documents received"}</small>
+                                    </div>
+                                    <span className={"admin-vehicle-status admin-vehicle-status--" + statusValue}>{statusLabel(user.identityStatus)}</span>
+                                </div>
+                                <span className="admin-identity-card__chevron" aria-hidden="true">⌄</span>
+                            </summary>
+                            <div className="admin-identity-card__body">
+                                <div className="admin-identity-documents">
+                                    {user.documents.map((document) => <div className="admin-identity-document" key={document.id}>
+                                        <div><strong>{documentName(document.documentType)}</strong><span>{document.fileName} · {(Number(document.fileSize || 0) / (1024 * 1024)).toFixed(2)} MB</span><small>{statusLabel(document.status)}</small></div>
+                                        {document.hasFile && <a href={apiClient.adminIdentityDocumentUrl(document.id)} target="_blank" rel="noopener noreferrer">{es ? "Abrir archivo" : "Open file"} ↗</a>}
+                                    </div>)}
+                                </div>
+                                {statusValue !== "verified" && <>
+                                    <label className="admin-identity-reason">{es ? "Motivo de rechazo (obligatorio para rechazar)" : "Rejection reason (required to reject)"}
+                                        <textarea rows={2} maxLength={500} value={reasons[user.userId] || ""} onChange={(event) => setReasons((current) => ({ ...current, [user.userId]: event.target.value }))} />
+                                    </label>
+                                    <div className="admin-identity-actions">
+                                        <button type="button" className="admin-button admin-button--primary" disabled={busy === String(user.userId) || !complete} onClick={() => review(user, "verified")}>{busy === String(user.userId) ? (es ? "Guardando…" : "Saving…") : (es ? "Aprobar identidad" : "Approve identity")}</button>
+                                        <button type="button" className="admin-button admin-button--danger" disabled={busy === String(user.userId) || !complete || String(reasons[user.userId] || "").trim().length < 5} onClick={() => review(user, "failed")}>{es ? "Rechazar y solicitar corrección" : "Reject and request changes"}</button>
+                                        {!complete && <small>{es ? "Falta la licencia o una cara de la identificación. Sube el frente y reverso de la cédula/ID, o la página de datos del pasaporte." : "The license or part of the ID is missing. Upload both ID-card sides or the passport biographical page."}</small>}
+                                    </div>
+                                </>}
                             </div>
-                            <div className="admin-identity-documents">
-                                {user.documents.map((document) => <div className="admin-identity-document" key={document.id}>
-                                    <div><strong>{documentName(document.documentType)}</strong><span>{document.fileName} · {(Number(document.fileSize || 0) / (1024 * 1024)).toFixed(2)} MB</span><small>{statusLabel(document.status)}</small></div>
-                                    {document.hasFile && <a href={apiClient.adminIdentityDocumentUrl(document.id)} target="_blank" rel="noopener noreferrer">{es ? "Abrir archivo" : "Open file"} ↗</a>}
-                                </div>)}
-                            </div>
-                            <label className="admin-identity-reason">{es ? "Motivo de rechazo (obligatorio para rechazar)" : "Rejection reason (required to reject)"}
-                                <textarea rows={2} maxLength={500} value={reasons[user.userId] || ""} onChange={(event) => setReasons((current) => ({ ...current, [user.userId]: event.target.value }))} />
-                            </label>
-                            <div className="admin-identity-actions">
-                                <button type="button" className="admin-button admin-button--primary" disabled={busy === String(user.userId) || !complete} onClick={() => review(user, "verified")}>{busy === String(user.userId) ? (es ? "Guardando…" : "Saving…") : (es ? "Aprobar identidad" : "Approve identity")}</button>
-                                <button type="button" className="admin-button admin-button--danger" disabled={busy === String(user.userId) || !complete || String(reasons[user.userId] || "").trim().length < 5} onClick={() => review(user, "failed")}>{es ? "Rechazar y solicitar corrección" : "Reject and request changes"}</button>
-                                {!complete && <small>{es ? "Falta la licencia o una cara de la identificación. Sube el frente y reverso de la cédula/ID, o la página de datos del pasaporte." : "The license or part of the ID is missing. Upload both ID-card sides or the passport biographical page."}</small>}
-                            </div>
-                        </article>;
+                        </details>;
                     })}
                 </div>}
         </div>
@@ -458,9 +471,6 @@ function Admin() {
     });
     const [editor, setEditor] = useState(null);
     const [toast, setToast] = useState("");
-    const [customerCleanupPreview, setCustomerCleanupPreview] = useState(null);
-    const [customerCleanupBusy, setCustomerCleanupBusy] = useState(false);
-    const [customerCleanupError, setCustomerCleanupError] = useState("");
     const [currentTime] = useState(() => Date.now());
     const flash = (message) => {
         setToast(message);
@@ -526,45 +536,6 @@ function Admin() {
         setRemoteErrors(errors);
 
         return { successful, errors };
-    };
-
-    const loadCustomerCleanupPreview = async () => {
-        setCustomerCleanupBusy(true);
-        setCustomerCleanupError("");
-        try {
-            const result = await apiClient.adminCustomerCleanupPreview();
-            setCustomerCleanupPreview(Array.isArray(result) ? result : []);
-        } catch (error) {
-            setCustomerCleanupError(error.message || (language === "es" ? "No se pudo consultar la limpieza." : "Could not load the cleanup preview."));
-        } finally {
-            setCustomerCleanupBusy(false);
-        }
-    };
-
-    const executeCustomerCleanup = async () => {
-        const eligible = (customerCleanupPreview || []).filter((item) => !item.result && ["delete", "anonymize"].includes(item.status));
-        if (!eligible.length) return;
-        const ids = eligible.map((item) => item.customerId).join(", ");
-        const confirmation = language === "es"
-            ? `Se procesarán las cuentas ${ids}. Las cuentas con historial de reservas se anonimizarán y conservarán pagos y contratos. ¿Deseas continuar?`
-            : `Accounts ${ids} will be processed. Accounts with rental history will be anonymized while payments and agreements are retained. Continue?`;
-        if (!window.confirm(confirmation)) return;
-        setCustomerCleanupBusy(true);
-        setCustomerCleanupError("");
-        try {
-            const result = await apiClient.adminCleanupCustomerRecords();
-            setCustomerCleanupPreview(result?.results || []);
-            const deleted = (result?.results || []).filter((item) => item.result === "deleted").length;
-            const anonymized = (result?.results || []).filter((item) => item.result === "anonymized").length;
-            flash(language === "es"
-                ? `Limpieza terminada: ${deleted} eliminada(s), ${anonymized} anonimizada(s). Las cuentas protegidas se conservaron.`
-                : `Cleanup complete: ${deleted} deleted, ${anonymized} anonymized. Protected accounts were kept.`);
-            await refreshRemote();
-        } catch (error) {
-            setCustomerCleanupError(error.message || (language === "es" ? "No se pudo completar la limpieza." : "The cleanup could not be completed."));
-        } finally {
-            setCustomerCleanupBusy(false);
-        }
     };
 
     useEffect(() => {
@@ -664,7 +635,7 @@ function Admin() {
     return <div className="admin-app">
         <aside className="admin-sidebar">
             <div className="admin-brand" aria-label="Frankey RentalsCars — Panel administrativo"><img className="admin-brand__mark-image" src="/frankey-logo-mark.webp" alt="" aria-hidden="true" /><span className="admin-brand__label">Panel administrativo</span></div>
-            <nav>{moduleDefs.map(([key, icon]) => <button key={key} className={active === key ? "is-active" : ""} type="button" onClick={() => setActive(key)}><span>{icon}</span>{titles[key] || (key === "notifications" ? (language === "es" ? "Notificaciones" : "Notifications") : key)}</button>)}</nav>
+            <nav>{moduleDefs.map(([key, icon]) => <button key={key} className={active === key ? "is-active" : ""} type="button" onClick={() => setActive(key)}><span className="admin-nav-icon" aria-hidden="true">{icon}</span>{titles[key] || (key === "notifications" ? (language === "es" ? "Notificaciones" : "Notifications") : key)}</button>)}</nav>
         </aside>
         <main className="admin-main">
             <header className="admin-topbar">
@@ -693,37 +664,6 @@ function Admin() {
                 {active === "reservations" && <CRUDTable t={t} title={titles.reservations} rows={collections.reservations} type="reservations" onEdit={(row) => openEditor("reservations", row)} allowEdit allowDelete={false} />}
                 {active === "customers" && <section className="admin-panel admin-customers-module">
                     <div className="admin-panel__header"><div><span className="admin-kicker">{language === "es" ? "CUENTAS DE CLIENTES" : "CUSTOMER ACCOUNTS"}</span><h2>{titles.customers}</h2><p>{language === "es" ? "Consulta las cuentas de clientes. Las cuentas administrativas se excluyen de este listado y los documentos se revisan en Verificación de identidad." : "Review customer accounts. Administrator accounts are excluded from this list; identity files are reviewed in Identity verification."}</p></div></div>
-                    <section className="admin-customer-cleanup">
-                        <div className="admin-customer-cleanup__intro">
-                            <div><strong>{language === "es" ? "Limpieza de cuentas solicitadas" : "Requested account cleanup"}</strong><p>{language === "es" ? "Revisa los IDs 71409, 30001 y 1 junto con el correo guardado, el rol y el historial antes de tomar acción. Una cuenta de administrador nunca se elimina." : "Review IDs 71409, 30001 and 1, matching emails, role and rental history before taking action. Administrator accounts are never deleted."}</p></div>
-                            <button type="button" className="admin-button" onClick={loadCustomerCleanupPreview} disabled={customerCleanupBusy}>{customerCleanupBusy ? (language === "es" ? "Consultando…" : "Checking…") : (language === "es" ? "Revisar cuentas" : "Review accounts")}</button>
-                        </div>
-                        {customerCleanupError && <p className="admin-security-error" role="alert">{customerCleanupError}</p>}
-                        {customerCleanupPreview && <div className="admin-customer-cleanup__results">
-                            {customerCleanupPreview.map((item) => <article className="admin-customer-cleanup__row" key={item.customerId}>
-                                <div><strong>ID {item.customerId}</strong><span>{item.email || item.expectedEmail}</span><small>{item.reason}</small></div>
-                                <div className="admin-customer-cleanup__counts">
-                                    <span>{language === "es" ? "Documentos" : "Documents"}: {item.documents ?? 0}</span>
-                                    <span>{language === "es" ? "Reservas" : "Reservations"}: {item.reservations ?? 0}</span>
-                                    <span>{language === "es" ? "Pagos" : "Payments"}: {item.payments ?? 0}</span>
-                                </div>
-                                <span className={`admin-cleanup-status admin-cleanup-status--${item.status || item.result || "unknown"}`}>{({
-                                    delete: language === "es" ? "Lista para eliminar" : "Ready to delete",
-                                    anonymize: language === "es" ? "Conservar historial · anonimizar" : "Keep history · anonymize",
-                                    protected_admin: language === "es" ? "Administración protegida" : "Admin protected",
-                                    email_mismatch: language === "es" ? "Correo no coincide" : "Email mismatch",
-                                    not_found: language === "es" ? "No encontrada" : "Not found",
-                                    deleted: language === "es" ? "Eliminada" : "Deleted",
-                                    anonymized: language === "es" ? "Anonimizada · historial conservado" : "Anonymized · history retained",
-                                    skipped: language === "es" ? "Sin cambios · protegida" : "Unchanged · protected",
-                                })[item.result ? item.result : item.status] || item.result || item.status}</span>
-                            </article>)}
-                            <button type="button" className="admin-button admin-button--danger" onClick={executeCustomerCleanup} disabled={customerCleanupBusy || !customerCleanupPreview.some((item) => !item.result && ["delete", "anonymize"].includes(item.status))}>
-                                {customerCleanupBusy ? (language === "es" ? "Procesando…" : "Processing…") : (language === "es" ? "Ejecutar limpieza segura" : "Run safe cleanup")}
-                            </button>
-                            <p className="admin-about-template-note">{language === "es" ? "Las cuentas sin reservas se eliminan con sus documentos. Las cuentas con historial pierden el acceso y los documentos privados, pero se conservan sus reservas, pagos y contratos para mantener la integridad de los registros." : "Accounts without reservations are deleted with their identity files. Accounts with rental history lose access and private identity files, while reservations, payments and agreements remain for record integrity."}</p>
-                        </div>}
-                    </section>
                     <CRUDTable t={t} title={titles.customers} rows={collections.customers} type="customers" allowEdit={false} allowDelete={false} language={language} />
                 </section>}
                 {active === "identity" && <IdentityReviewManager rows={remote.identityReviews} language={language} onChanged={async () => { await refreshRemote(); flash(language === "es" ? "Verificación actualizada." : "Verification updated."); }} />}

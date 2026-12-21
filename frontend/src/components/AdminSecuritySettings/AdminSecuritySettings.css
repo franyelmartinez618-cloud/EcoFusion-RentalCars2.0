@@ -27,3 +27,71 @@ html[data-theme="dark"] .admin-security-provider-warning{border-color:#856b3f;ba
 .admin-security-provider-warning p{font-size:11px;line-height:1.6}
 .admin-security-provider-warning a{display:inline-flex;margin-top:10px;color:inherit;font-size:11px;font-weight:900;text-decoration:underline;text-underline-offset:3px}
 html[data-theme="dark"] .admin-security-provider-warning{border-color:#5b718d;background:#20334a;color:#e6eef7}
+
+
+.admin-security-layout{max-width:1180px}
+.admin-security-layout>.admin-panel{min-width:0}
+.admin-security-layout .admin-panel__header{align-items:flex-start}
+.admin-security-layout .admin-panel__header>.security-status{margin:17px 20px 0 0}
+.admin-security-body{min-width:0}
+.admin-security-hint{margin-top:9px;font-size:10px;line-height:1.6;color:var(--color-text-secondary);overflow-wrap:anywhere}
+.admin-integration-links{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:12px}
+.admin-integration-links a{
+  color:var(--color-primary);font-size:11px;font-weight:850;text-decoration:underline;
+  text-underline-offset:3px;overflow-wrap:anywhere
+}
+.admin-integrations{display:grid;gap:12px;padding:18px}
+.admin-integration-card{
+  min-width:0;padding:16px;border:1px solid var(--color-border);border-radius:14px;
+  background:var(--color-card);display:grid;gap:12px
+}
+.admin-integration-card>header{
+  display:flex;align-items:flex-start;justify-content:space-between;gap:14px;min-width:0
+}
+.admin-integration-card>header>div{display:flex;align-items:flex-start;gap:11px;min-width:0}
+.admin-integration-card h3{margin:0;color:var(--color-text);font-size:14px;line-height:1.35}
+.admin-integration-card header p{margin-top:4px;color:var(--color-text-secondary);font-size:11px;line-height:1.5}
+.admin-integration-icon{
+  display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;
+  border:1px solid var(--color-border);border-radius:11px;background:var(--color-surface);
+  color:var(--color-primary);font-size:19px
+}
+.admin-integration-card details{border-top:1px solid var(--color-border);padding-top:10px}
+.admin-integration-card details>summary{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  min-height:34px;color:var(--color-primary);font-size:11px;font-weight:900;cursor:pointer;list-style:none
+}
+.admin-integration-card details>summary::-webkit-details-marker{display:none}
+.admin-integration-card details>summary::after{content:"＋";font-size:17px;font-weight:500}
+.admin-integration-card details[open]>summary::after{content:"−"}
+.admin-integration-card ol{display:grid;gap:8px;margin:12px 0;padding-left:20px;color:var(--color-text-secondary);font-size:11px;line-height:1.6}
+.admin-integration-card li{padding-left:2px;overflow-wrap:anywhere}
+.admin-integration-card pre{
+  display:block;max-width:100%;margin:10px 0 0;padding:11px 13px;overflow-x:auto;
+  border:1px solid var(--color-border);border-radius:9px;background:var(--color-surface);
+  color:var(--color-text);font:600 10px/1.75 ui-monospace,SFMono-Regular,Consolas,monospace;
+  white-space:pre-wrap;overflow-wrap:anywhere
+}
+.admin-integration-substatus{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap}
+.admin-integration-substatus>span{display:inline-flex;align-items:center;gap:6px;color:var(--color-text-secondary);font-size:10px}
+.admin-integration-substatus>span>strong{color:var(--color-text)}
+.admin-integration-endpoint{display:grid;gap:6px;margin-top:10px;padding:10px 12px;border:1px solid var(--color-border);border-radius:9px;background:var(--color-surface)}
+.admin-integration-endpoint strong{color:var(--color-text-secondary);font-size:10px}
+.admin-integration-endpoint code{color:var(--color-text);font-size:10px;line-height:1.5;overflow-wrap:anywhere;white-space:normal}
+.admin-integration-safety-note{
+  margin:0 18px 18px;padding:12px 14px;border:1px solid var(--color-border);
+  border-radius:10px;background:var(--color-surface);color:var(--color-text-secondary);
+  font-size:11px;line-height:1.6
+}
+@media(max-width:650px){
+  .admin-integrations{padding:12px}
+  .admin-integration-card{padding:13px}
+  .admin-integration-card>header{align-items:flex-start}
+  .admin-integration-card>header>.security-status{flex:none}
+  .admin-integration-substatus{align-items:flex-start;flex-direction:column}
+  .admin-integration-safety-note{margin-inline:12px}
+  .admin-security-layout .admin-panel__header>.security-status{margin:0}
+}
+@media(prefers-reduced-motion:reduce){
+  .admin-integration-card *{scroll-behavior:auto}
+}
