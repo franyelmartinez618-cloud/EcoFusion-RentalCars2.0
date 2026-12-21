@@ -232,7 +232,7 @@ function getInitialData() {
 // The standalone admin portal skips customer-only requests and loads only what its screens need.
 export function AppDataProvider({ children, adminMode = false }) {
     const [data, setData] = useState(getInitialData);
-    const [serverData, setServerData] = useState({ vehicles: [], locations: [], reservations: [], payments: [], customers: [], invoices: [], reviews: [] });
+    const [serverData, setServerData] = useState({ vehicles: [], vehiclesLoaded: false, locations: [], reservations: [], payments: [], customers: [], invoices: [], reviews: [] });
     const { user: authUser, loading: authLoading } = useAuth();
 
     const refreshServerData = async () => {
@@ -250,6 +250,7 @@ export function AppDataProvider({ children, adminMode = false }) {
             vehicles: publicResults[0].status === "fulfilled" && Array.isArray(publicResults[0].value)
                 ? publicResults[0].value.map(normalizeRemoteVehicle)
                 : [],
+            vehiclesLoaded: publicResults[0].status === "fulfilled" && Array.isArray(publicResults[0].value),
             locations: publicResults[1].status === "fulfilled" && Array.isArray(publicResults[1].value)
                 ? publicResults[1].value
                 : [],
@@ -307,7 +308,8 @@ export function AppDataProvider({ children, adminMode = false }) {
 
     const value = useMemo(() => ({
         data,
-        vehicles: adminMode ? data.vehicles : (serverData.vehicles.length ? serverData.vehicles : (data.vehicles.length ? data.vehicles : seedVehicles.map(normalizeVehicle))),
+        // Production inventory must come from the server; local seed cars are development-only examples.
+        vehicles: adminMode ? data.vehicles : (serverData.vehiclesLoaded ? serverData.vehicles : (import.meta.env.PROD ? [] : (data.vehicles.length ? data.vehicles : seedVehicles.map(normalizeVehicle)))),
         reviews: adminMode ? data.reviews : serverData.reviews,
         content: data.content,
         locations: adminMode ? data.locations : (serverData.locations.length ? serverData.locations : data.locations),
