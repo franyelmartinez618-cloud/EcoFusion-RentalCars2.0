@@ -555,3 +555,11 @@ html[data-theme="dark"] .identity-notice-at-collection p{
 @media(max-width:650px){
   .identity-notice-at-collection{padding:12px;font-size:11px}
 }
+
+
+/* High-contrast account CTA in both Frankey themes. */
+.account-book-another{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:46px;padding:0 18px;border:1px solid color-mix(in srgb,var(--color-primary) 72%,var(--color-border));border-radius:12px;background:var(--color-primary);color:#07150c!important;font-size:12px;font-weight:950;text-decoration:none;box-shadow:0 8px 18px color-mix(in srgb,var(--color-primary) 22%,transparent);transition:transform .18s ease,box-shadow .18s ease,filter .18s ease}
+.account-book-another:hover{transform:translateY(-1px);filter:brightness(1.04);box-shadow:0 11px 22px color-mix(in srgb,var(--color-primary) 30%,transparent)}
+.account-book-another:focus-visible{outline:3px solid color-mix(in srgb,var(--color-primary) 52%,transparent);outline-offset:3px}
+@media(max-width:850px){.account-hero .account-book-another{width:100%}}
+@media(prefers-reduced-motion:reduce){.account-book-another{transition:none}.account-book-another:hover{transform:none}}
