@@ -5485,7 +5485,7 @@ def my_payments(
         )
         .filter(
             Reservation.customer_id == c.id,
-            Payment.provider == "square",
+            Payment.provider.in_(["square", "demo"]),
         )
         .order_by(
             Payment.created_at.desc()
@@ -5985,11 +5985,13 @@ def account_payment_options(
 ):
     require_auth(request, s, "client")
     square_ready = bool(SQUARE_TOKEN and SQUARE_LOCATION_ID and SQUARE_WEBHOOK_KEY and SQUARE_WEBHOOK_URL)
+    demo_mode = PAYMENT_MODE == "demo"
     return {
-        "mode": "square",
-        "provider": "square",
+        "mode": PAYMENT_MODE,
+        "provider": "frankey_demo" if demo_mode else "square",
+        "demoMode": demo_mode,
         "squareConfigured": square_ready,
-        "onlinePaymentAvailable": PAYMENT_MODE == "square" and square_ready,
+        "onlinePaymentAvailable": demo_mode or (PAYMENT_MODE == "square" and square_ready),
     }
 
 
@@ -7367,7 +7369,7 @@ def admin_payments(
             Customer.id
             == Reservation.customer_id,
         )
-        .filter(Payment.provider == "square")
+        .filter(Payment.provider.in_(["square", "demo"]))
         .order_by(
             Payment.created_at.desc()
         )

@@ -560,13 +560,15 @@ function Reservations({ t, reservations, payments = [], language = "es", payment
                 const status = String(r.status || "").toUpperCase();
                 const payment = payments.find((item) => String(item.reservation) === String(r.id));
                 const paymentStatus = String(payment?.status || "").toUpperCase();
-                const paymentCompleted = paymentStatus === "PAID";
+                const paymentCompleted = ["PAID", "DEMO_PAID"].includes(paymentStatus);
                 const agreementStatus = signedIds.includes(r.id) ? "SIGNED" : String(r.agreementStatus || "NOT_STARTED").toUpperCase();
                 const canPay = status === "CONFIRMED" && agreementStatus === "SIGNED" && paymentAvailable && !paymentCompleted;
                 const dateRange = r.dates || [formatDate(r.pickupAt), formatDate(r.returnAt)].filter(Boolean).join(" – ");
                 return <article className="account-list-row account-reservation-row" key={r.id}>
                     <div><strong>{r.vehicle}</strong><span>{r.id} · {dateRange}</span></div>
-                    <div className="account-reservation-row__total"><strong>{money(r.total, r.currency)}</strong><span className={statusClass(r.status)}>{status.replaceAll("_", " ")}</span>{paymentCompleted && <small>{es ? "Pago confirmado por Square" : "Payment confirmed by Square"}</small>}</div>
+                    <div className="account-reservation-row__total"><strong>{money(r.total, r.currency)}</strong><span className={statusClass(r.status)}>{status.replaceAll("_", " ")}</span>{paymentCompleted && <small>{paymentStatus === "DEMO_PAID" || payment?.provider === "demo"
+                        ? (es ? "Pago de prueba completado · sin cobro real" : "Test payment completed · no real charge")
+                        : (es ? "Pago confirmado por Square" : "Payment confirmed by Square")}</small>}</div>
                     <div className="account-reservation-row__actions">
                         {status === "CONFIRMED" && (
                             <>
