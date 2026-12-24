@@ -117,9 +117,17 @@ function Vehicles() {
                     </div>
 
                     {!filtered.length && availabilityStatus !== "loading" && availabilityStatus !== "error" && (
-                        <div className="vehicles-empty">
-                            <strong>{t.vehiclesPage.noMatch}</strong>
-                            <button type="button" onClick={() => { setCategory("all"); setSearch(""); setTransmission("all"); setFuel("all"); setMaxPrice(300); }}>{t.vehiclesPage.clearFilters}</button>
+                        <div className="vehicles-empty" role="status">
+                            <strong>{vehicles.length === 0
+                                ? (language === "es" ? "Estamos preparando nuestra flota para ti." : "We are preparing our fleet for you.")
+                                : (hasBookingSearch
+                                    ? (language === "es" ? "No hay vehículos disponibles para esas fechas." : "No vehicles are available for those dates.")
+                                    : (language === "es" ? "No encontramos vehículos con esos criterios." : "No vehicles match those search criteria."))}</strong>
+                            <p>{vehicles.length === 0
+                                ? (language === "es" ? "Vuelve pronto para descubrir los vehículos disponibles de Frankey RentalsCars." : "Check back soon to discover the vehicles available from Frankey RentalsCars.")
+                                : (hasBookingSearch
+                                    ? (language === "es" ? "Prueba con otras fechas u horarios para encontrar opciones disponibles." : "Try different dates or times to find available options.")
+                                    : (language === "es" ? "Prueba con otra búsqueda o selecciona diferentes características." : "Try another search or choose different vehicle features."))}</p>
                         </div>
                     )}
                 </div>

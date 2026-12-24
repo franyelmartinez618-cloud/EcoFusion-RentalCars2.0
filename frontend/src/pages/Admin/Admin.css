@@ -834,3 +834,28 @@ html[data-theme="dark"] .admin-vehicle-delete{border-color:#8a3b48!important;bac
 @media(prefers-reduced-motion:reduce){
   .admin-identity-card__chevron{transition:none}
 }
+
+
+/* Quick publish/hide actions for vehicle cards. */
+.admin-vehicle-row__actions{align-items:center;gap:7px}
+.admin-vehicle-row__actions button{min-height:34px;padding:0 11px;border:1px solid var(--color-border);border-radius:9px;background:var(--color-input);color:var(--color-text);font-size:10px;font-weight:850;white-space:nowrap}
+.admin-vehicle-publish{border-color:#8ac8a4!important;background:#e9f8ef!important;color:#176b3e!important}
+.admin-vehicle-hide{border-color:#b9c8d7!important;background:#edf3f8!important;color:#435a70!important}
+html[data-theme="dark"] .admin-vehicle-publish{border-color:#397d5d!important;background:#1e3c34!important;color:#a7ebc4!important}
+html[data-theme="dark"] .admin-vehicle-hide{border-color:#52647b!important;background:#28394f!important;color:#d1dbea!important}
+.admin-vehicle-row__actions button:disabled{opacity:.6;cursor:wait}
+.admin-vehicle-row__actions button:focus-visible{outline:2px solid var(--color-primary);outline-offset:2px}
+
+
+/* Red unread counter attached only to the admin Notifications navigation item. */
+.admin-sidebar nav button{position:relative}
+.admin-sidebar nav button .admin-nav-badge{
+  display:inline-grid;place-items:center;flex:0 0 auto;min-width:20px;height:20px;
+  margin-left:auto;padding:0 5px;border:1px solid rgba(255,255,255,.28);
+  border-radius:999px;background:#d92d43;color:#fff!important;
+  font-size:10px;font-weight:950;line-height:1;font-variant-numeric:tabular-nums;
+  box-shadow:0 2px 7px rgba(174,25,48,.25)
+}
+@media(max-width:900px){
+  .admin-sidebar nav button .admin-nav-badge{min-width:19px;height:19px;margin-left:3px;font-size:9px}
+}

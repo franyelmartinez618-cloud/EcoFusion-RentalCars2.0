@@ -212,6 +212,7 @@ export const apiClient = {
   adminInvoices: () => api("/admin/invoices"),
   adminCreateVehicle: (payload) => api("/admin/vehicles", { method: "POST", body: JSON.stringify(payload) }),
   adminUpdateVehicle: (id, payload) => api(`/admin/vehicles/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  adminUpdateVehicleStatus: (id, status) => api(`/admin/vehicles/${encodeURIComponent(id)}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
   adminDeleteVehicle: (id) => api(`/admin/vehicles/${encodeURIComponent(id)}`, { method: "DELETE" }),
   updateProfile: (name, phone = "", dateOfBirth = "") => api("/auth/profile", { method: "PATCH", body: JSON.stringify({ name, phone, date_of_birth: dateOfBirth || null }) }),
   consent: (payload) => api("/auth/consent", { method: "POST", body: JSON.stringify(payload) }),

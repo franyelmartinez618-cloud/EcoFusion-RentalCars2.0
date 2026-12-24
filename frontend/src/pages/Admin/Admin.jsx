@@ -28,8 +28,9 @@ const collectionFields = {
 function labelize(value) { return value.replace(/([A-Z])/g, " $1").replace(/[_.]/g, " ").replace(/^./, (c) => c.toUpperCase()); }
 function valueType(field) { return ["price", "pricePerDay", "total", "rating", "reservations", "seats", "luggage", "year", "mileage", "stock", "vehicleId", "offerDiscountPercent"].includes(field) ? "number" : field === "date" ? "date" : ["startAt", "endAt"].includes(field) ? "datetime-local" : "text"; }
 
-function CRUDTable({ t, title, rows = [], type, onAdd, onEdit, onDelete, allowDelete = true, allowEdit = true, language = "es" }) {
+function CRUDTable({ t, title, rows = [], type, onAdd, onEdit, onDelete, onStatusChange, allowDelete = true, allowEdit = true, language = "es" }) {
     const [query, setQuery] = useState("");
+    const [statusBusy, setStatusBusy] = useState("");
     const fields = collectionFields[type] || Object.keys(rows[0] || { id: "", status: "", notes: "" });
     const es = language === "es";
     const identityStatusLabels = es
@@ -91,6 +92,18 @@ function CRUDTable({ t, title, rows = [], type, onAdd, onEdit, onDelete, allowDe
                             </div>
                         </div>
                         <div className="admin-vehicle-row__actions">
+                            {onStatusChange && status !== "DELETED" && <button
+                                type="button"
+                                className={status === "ACTIVE" ? "admin-vehicle-hide" : "admin-vehicle-publish"}
+                                disabled={statusBusy === String(row.id)}
+                                onClick={async () => {
+                                    setStatusBusy(String(row.id));
+                                    try { await onStatusChange(row, status === "ACTIVE" ? "HIDDEN" : "ACTIVE"); }
+                                    finally { setStatusBusy(""); }
+                                }}
+                            >{statusBusy === String(row.id)
+                                ? (es ? "Guardando…" : "Saving…")
+                                : (status === "ACTIVE" ? (es ? "Ocultar" : "Hide") : (es ? "Publicar" : "Publish"))}</button>}
                             {allowEdit && <button type="button" className="admin-vehicle-edit" onClick={() => onEdit(row)}>{t.common.edit}</button>}
                             {allowDelete && <button type="button" className="admin-vehicle-delete" onClick={() => onDelete(row.id)}>{t.common.delete}</button>}
                         </div>
@@ -465,6 +478,7 @@ function Admin() {
     const [remote, setRemote] = useState({ vehicles: [], reservations: [], customers: [], payments: [], invoices: [], inquiries: [], maintenance: [], reviews: [], identityReviews: [] });
     const [serverReady, setServerReady] = useState(false);
     const [remoteErrors, setRemoteErrors] = useState([]);
+    const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
     const [active, setActive] = useState(() => {
         const requested = new URLSearchParams(window.location.search).get("section") || "overview";
         return moduleDefs.some(([key]) => key === requested) ? requested : "overview";
@@ -537,6 +551,24 @@ function Admin() {
 
         return { successful, errors };
     };
+
+    useEffect(() => {
+        let active = true;
+        const refreshUnreadCount = async () => {
+            try {
+                const result = await apiClient.notifications();
+                if (active) setUnreadNotificationCount(Math.max(0, Number(result?.unreadCount || 0)));
+            } catch {
+                // Keep the last known count visible when a transient request fails.
+            }
+        };
+        void refreshUnreadCount();
+        const timer = window.setInterval(refreshUnreadCount, 15000);
+        return () => {
+            active = false;
+            window.clearInterval(timer);
+        };
+    }, []);
 
     useEffect(() => {
         void Promise.resolve().then(() => refreshRemote()).catch(() => { setServerReady(false); setRemoteErrors(["dashboard"]); });
@@ -617,7 +649,22 @@ function Admin() {
         }
     };
 
+    const updateVehicleStatus = async (row, status) => {
+        try {
+            await apiClient.adminUpdateVehicleStatus(Number(row.id), status);
+            await refreshRemote();
+            flash(language === "es"
+                ? (status === "ACTIVE" ? "Vehículo publicado en la web." : "Vehículo ocultado de la web.")
+                : (status === "ACTIVE" ? "Vehicle published on the website." : "Vehicle hidden from the website."));
+        } catch (error) {
+            flash(error.message || (language === "es" ? "No se pudo cambiar la publicación del vehículo." : "Could not change vehicle publication."));
+        }
+    };
+
     const remove = async (type, id) => {
+        if (type === "vehicles" && !window.confirm(language === "es"
+            ? "¿Eliminar este vehículo? Dejará de aparecer en la web, pero se conservará el historial de reservas."
+            : "Delete this vehicle? It will disappear from the website, while reservation history is preserved.")) return;
         try {
             if (type === "vehicles" && Number.isFinite(Number(id))) {
                 await apiClient.adminDeleteVehicle(Number(id));
@@ -635,7 +682,7 @@ function Admin() {
     return <div className="admin-app">
         <aside className="admin-sidebar">
             <div className="admin-brand" aria-label="Frankey RentalsCars — Panel administrativo"><img className="admin-brand__mark-image" src="/frankey-logo-mark.webp" alt="" aria-hidden="true" /><span className="admin-brand__label">Panel administrativo</span></div>
-            <nav>{moduleDefs.map(([key, icon]) => <button key={key} className={active === key ? "is-active" : ""} type="button" onClick={() => setActive(key)}><span className="admin-nav-icon" aria-hidden="true">{icon}</span>{titles[key] || (key === "notifications" ? (language === "es" ? "Notificaciones" : "Notifications") : key)}</button>)}</nav>
+            <nav>{moduleDefs.map(([key, icon]) => <button key={key} className={active === key ? "is-active" : ""} type="button" onClick={() => setActive(key)}><span className="admin-nav-icon" aria-hidden="true">{icon}</span>{titles[key] || (key === "notifications" ? (language === "es" ? "Notificaciones" : "Notifications") : key)}{key === "notifications" && unreadNotificationCount > 0 && <span className="admin-nav-badge" aria-label={language === "es" ? `${unreadNotificationCount} sin leer` : `${unreadNotificationCount} unread`}>{unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}</span>}</button>)}</nav>
         </aside>
         <main className="admin-main">
             <header className="admin-topbar">
@@ -659,7 +706,7 @@ function Admin() {
                 {!serverReady && <div className="admin-module-warning" role="status">{language === "es" ? "Conectando con los datos del negocio…" : "Connecting to business data…"}</div>}
                 {active === "overview" && <Overview t={t} remote={remote} remoteErrors={remoteErrors} onModule={setActive} language={language} now={currentTime} />}
                 {active === "vehicles" && <section className="admin-vehicles-module">
-                    <CRUDTable t={t} title={titles.vehicles} rows={collections.vehicles} type="vehicles" onAdd={() => openEditor("vehicles")} onEdit={(row) => openEditor("vehicles", row)} onDelete={(id) => remove("vehicles", id)} allowEdit allowDelete language={language} />
+                    <CRUDTable t={t} title={titles.vehicles} rows={collections.vehicles} type="vehicles" onAdd={() => openEditor("vehicles")} onEdit={(row) => openEditor("vehicles", row)} onStatusChange={updateVehicleStatus} onDelete={(id) => remove("vehicles", id)} allowEdit allowDelete language={language} />
                 </section>}
                 {active === "reservations" && <CRUDTable t={t} title={titles.reservations} rows={collections.reservations} type="reservations" onEdit={(row) => openEditor("reservations", row)} allowEdit allowDelete={false} />}
                 {active === "customers" && <section className="admin-panel admin-customers-module">
@@ -668,7 +715,7 @@ function Admin() {
                 </section>}
                 {active === "identity" && <IdentityReviewManager rows={remote.identityReviews} language={language} onChanged={async () => { await refreshRemote(); flash(language === "es" ? "Verificación actualizada." : "Verification updated."); }} />}
                 {active === "payments" && <PaymentsManager t={t} rows={collections.payments} reservations={collections.reservations} language={language} />}
-                {active === "notifications" && <NotificationInbox language={language} />}
+                {active === "notifications" && <NotificationInbox language={language} onUnreadChange={setUnreadNotificationCount} />}
                 {active === "security" && <AdminSecuritySettings language={language} flash={flash} />}
 
                 {active === "reviews" && <section className="admin-panel"><div className="admin-panel__header"><div><span className="admin-kicker">{language === "es" ? "OPINIONES DE CLIENTES" : "CUSTOMER REVIEWS"}</span><h2>{language === "es" ? "Revisión antes de publicar" : "Moderate before publishing"}</h2><p>{language === "es" ? "Las valoraciones pendientes no aparecen en la web hasta que las publiques." : "Pending reviews stay private until you publish them."}</p></div></div><CRUDTable t={t} title={titles.reviews} rows={collections.reviews} type="reviews" onEdit={(row) => openEditor("reviews", row)} allowEdit allowDelete={false}/></section>}
