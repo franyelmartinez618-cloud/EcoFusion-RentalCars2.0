@@ -478,6 +478,7 @@ function Admin() {
     const [remote, setRemote] = useState({ vehicles: [], reservations: [], customers: [], payments: [], invoices: [], inquiries: [], maintenance: [], reviews: [], identityReviews: [] });
     const [serverReady, setServerReady] = useState(false);
     const [remoteErrors, setRemoteErrors] = useState([]);
+    const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
     const [active, setActive] = useState(() => {
         const requested = new URLSearchParams(window.location.search).get("section") || "overview";
         return moduleDefs.some(([key]) => key === requested) ? requested : "overview";
@@ -550,6 +551,24 @@ function Admin() {
 
         return { successful, errors };
     };
+
+    useEffect(() => {
+        let active = true;
+        const refreshUnreadCount = async () => {
+            try {
+                const result = await apiClient.notifications();
+                if (active) setUnreadNotificationCount(Math.max(0, Number(result?.unreadCount || 0)));
+            } catch {
+                // Keep the last known count visible when a transient request fails.
+            }
+        };
+        void refreshUnreadCount();
+        const timer = window.setInterval(refreshUnreadCount, 15000);
+        return () => {
+            active = false;
+            window.clearInterval(timer);
+        };
+    }, []);
 
     useEffect(() => {
         void Promise.resolve().then(() => refreshRemote()).catch(() => { setServerReady(false); setRemoteErrors(["dashboard"]); });
@@ -663,7 +682,7 @@ function Admin() {
     return <div className="admin-app">
         <aside className="admin-sidebar">
             <div className="admin-brand" aria-label="Frankey RentalsCars — Panel administrativo"><img className="admin-brand__mark-image" src="/frankey-logo-mark.webp" alt="" aria-hidden="true" /><span className="admin-brand__label">Panel administrativo</span></div>
-            <nav>{moduleDefs.map(([key, icon]) => <button key={key} className={active === key ? "is-active" : ""} type="button" onClick={() => setActive(key)}><span className="admin-nav-icon" aria-hidden="true">{icon}</span>{titles[key] || (key === "notifications" ? (language === "es" ? "Notificaciones" : "Notifications") : key)}</button>)}</nav>
+            <nav>{moduleDefs.map(([key, icon]) => <button key={key} className={active === key ? "is-active" : ""} type="button" onClick={() => setActive(key)}><span className="admin-nav-icon" aria-hidden="true">{icon}</span>{titles[key] || (key === "notifications" ? (language === "es" ? "Notificaciones" : "Notifications") : key)}{key === "notifications" && unreadNotificationCount > 0 && <span className="admin-nav-badge" aria-label={language === "es" ? `${unreadNotificationCount} sin leer` : `${unreadNotificationCount} unread`}>{unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}</span>}</button>)}</nav>
         </aside>
         <main className="admin-main">
             <header className="admin-topbar">
@@ -696,7 +715,7 @@ function Admin() {
                 </section>}
                 {active === "identity" && <IdentityReviewManager rows={remote.identityReviews} language={language} onChanged={async () => { await refreshRemote(); flash(language === "es" ? "Verificación actualizada." : "Verification updated."); }} />}
                 {active === "payments" && <PaymentsManager t={t} rows={collections.payments} reservations={collections.reservations} language={language} />}
-                {active === "notifications" && <NotificationInbox language={language} />}
+                {active === "notifications" && <NotificationInbox language={language} onUnreadChange={setUnreadNotificationCount} />}
                 {active === "security" && <AdminSecuritySettings language={language} flash={flash} />}
 
                 {active === "reviews" && <section className="admin-panel"><div className="admin-panel__header"><div><span className="admin-kicker">{language === "es" ? "OPINIONES DE CLIENTES" : "CUSTOMER REVIEWS"}</span><h2>{language === "es" ? "Revisión antes de publicar" : "Moderate before publishing"}</h2><p>{language === "es" ? "Las valoraciones pendientes no aparecen en la web hasta que las publiques." : "Pending reviews stay private until you publish them."}</p></div></div><CRUDTable t={t} title={titles.reviews} rows={collections.reviews} type="reviews" onEdit={(row) => openEditor("reviews", row)} allowEdit allowDelete={false}/></section>}
