@@ -225,6 +225,7 @@ PERSONA_WEBHOOK_SECRET</pre>
                             : (es ? "Recomendado sin dominio propio: conecta el Gmail del negocio mediante un Apps Script privado. No necesita DNS, servidor SMTP ni comprar un dominio." : "Recommended without your own domain: connect the business Gmail account through a private Apps Script. No DNS, SMTP server, or purchased domain is needed.")}</p>
                         {!emailReady && <div className="admin-integration-links">
                             <ExternalLink href="https://script.google.com/home/projects/create">{es ? "Crear remitente Gmail privado" : "Create private Gmail sender"}</ExternalLink>
+                            <ExternalLink href="https://github.com/franyelmartinez618-cloud/EcoFusion-RentalCars2.0/blob/main/docs/GMAIL_APPS_SCRIPT_MAILER.md">{es ? "Guía paso a paso" : "Step-by-step guide"}</ExternalLink>
                             <ExternalLink href="https://github.com/franyelmartinez618-cloud/EcoFusion-RentalCars2.0/tree/main/backend/scripts/google_apps_script_mailer">{es ? "Abrir código del remitente" : "Open mailer source"}</ExternalLink>
                             <ExternalLink href={RENDER_ENV_URL}>Render · Environment</ExternalLink>
                         </div>}
