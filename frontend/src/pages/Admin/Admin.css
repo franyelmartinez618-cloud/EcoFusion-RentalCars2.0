@@ -845,3 +845,17 @@ html[data-theme="dark"] .admin-vehicle-publish{border-color:#397d5d!important;ba
 html[data-theme="dark"] .admin-vehicle-hide{border-color:#52647b!important;background:#28394f!important;color:#d1dbea!important}
 .admin-vehicle-row__actions button:disabled{opacity:.6;cursor:wait}
 .admin-vehicle-row__actions button:focus-visible{outline:2px solid var(--color-primary);outline-offset:2px}
+
+
+/* Red unread counter attached only to the admin Notifications navigation item. */
+.admin-sidebar nav button{position:relative}
+.admin-sidebar nav button .admin-nav-badge{
+  display:inline-grid;place-items:center;flex:0 0 auto;min-width:20px;height:20px;
+  margin-left:auto;padding:0 5px;border:1px solid rgba(255,255,255,.28);
+  border-radius:999px;background:#d92d43;color:#fff!important;
+  font-size:10px;font-weight:950;line-height:1;font-variant-numeric:tabular-nums;
+  box-shadow:0 2px 7px rgba(174,25,48,.25)
+}
+@media(max-width:900px){
+  .admin-sidebar nav button .admin-nav-badge{min-width:19px;height:19px;margin-left:3px;font-size:9px}
+}
