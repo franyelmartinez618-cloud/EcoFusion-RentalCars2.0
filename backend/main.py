@@ -154,6 +154,8 @@ MAX_ADMIN_ACCOUNTS = 5
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()
 RESEND_FROM_EMAIL = os.getenv("RESEND_FROM_EMAIL", "").strip()
 RESEND_FROM_NAME = os.getenv("RESEND_FROM_NAME", "Frankey RentalsCars").strip() or "Frankey RentalsCars"
+GOOGLE_APPS_SCRIPT_MAILER_URL = os.getenv("GOOGLE_APPS_SCRIPT_MAILER_URL", "").strip()
+GOOGLE_APPS_SCRIPT_MAILER_SECRET = os.getenv("GOOGLE_APPS_SCRIPT_MAILER_SECRET", "").strip()
 ADMIN_NOTIFICATION_EMAILS = [
     item.strip().lower()
     for item in os.getenv("ADMIN_NOTIFICATION_EMAILS", "").split(",")
@@ -2079,8 +2081,12 @@ def notify_admins(s, kind, title, message, link=""):
 
 
 def email_delivery_provider() -> str:
-    """Render hosts this API; transactional messages are sent through Resend over HTTPS."""
-    return "resend" if RESEND_API_KEY and RESEND_FROM_EMAIL else ""
+    """Choose a private Gmail Apps Script relay first, then Resend over HTTPS."""
+    if GOOGLE_APPS_SCRIPT_MAILER_URL and GOOGLE_APPS_SCRIPT_MAILER_SECRET:
+        return "google_apps_script"
+    if RESEND_API_KEY and RESEND_FROM_EMAIL:
+        return "resend"
+    return ""
 
 
 def send_transactional_email(
@@ -2092,20 +2098,55 @@ def send_transactional_email(
     required: bool = False,
     attachments: Optional[list[dict]] = None,
 ) -> bool:
-    """Send transactional email through Resend's HTTPS API; never through SMTP."""
-    if not email_delivery_provider():
+    """Send via a private Gmail Apps Script relay or Resend HTTPS API, never SMTP."""
+    provider = email_delivery_provider()
+    if not provider:
         if required:
             raise HTTPException(
                 503,
                 {
                     "code": "EMAIL_PROVIDER_NOT_CONFIGURED",
-                    "message": "El correo transaccional aún no está conectado. Configura RESEND_API_KEY y un remitente verificado en Render.",
+                    "message": "El correo aún no está conectado. Configura el remitente Gmail privado o Resend en Render.",
                 },
             )
         return False
 
     try:
-        result = httpx.post(
+        if provider == "google_apps_script":
+            response = httpx.post(
+                GOOGLE_APPS_SCRIPT_MAILER_URL,
+                headers={
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "User-Agent": "Frankey-RentalsCars/1.0",
+                },
+                json={
+                    "secret": GOOGLE_APPS_SCRIPT_MAILER_SECRET,
+                    "to": to_email,
+                    "subject": subject[:180],
+                    "html": html,
+                    "text": text_body[:10000],
+                    "fromName": "Frankey RentalsCars",
+                    **({
+                        "attachments": [
+                            {
+                                "filename": str(item.get("filename") or item.get("name") or "document.pdf")[:180],
+                                "content": item.get("content", ""),
+                            }
+                            for item in attachments[:2]
+                        ]
+                    } if attachments else {}),
+                },
+                timeout=20.0,
+                follow_redirects=True,
+            )
+            response.raise_for_status()
+            payload = response.json()
+            if not isinstance(payload, dict) or payload.get("ok") is not True:
+                raise ValueError("Google Apps Script mail relay rejected the request")
+            return True
+
+        response = httpx.post(
             "https://api.resend.com/emails",
             headers={
                 "Accept": "application/json",
@@ -2131,32 +2172,34 @@ def send_transactional_email(
             },
             timeout=12.0,
         )
-        result.raise_for_status()
+        response.raise_for_status()
         return True
     except Exception as exc:
-        response = getattr(exc, "response", None)
-        status_code = getattr(response, "status_code", None)
+        response_obj = getattr(exc, "response", None)
+        status_code = getattr(response_obj, "status_code", None)
         provider_code = ""
-        if response is not None:
+        if response_obj is not None:
             try:
-                error_payload = response.json()
+                error_payload = response_obj.json()
                 raw_code = error_payload.get("code") or error_payload.get("error") or ""
                 if isinstance(raw_code, str):
                     provider_code = re.sub(r"[^A-Za-z0-9_.-]", "", raw_code)[:80]
             except (ValueError, TypeError, AttributeError):
                 provider_code = ""
         logger.warning(
-            "Transactional email delivery via Resend failed (type=%s status=%s provider_code=%s)",
+            "Transactional email delivery via %s failed (type=%s status=%s provider_code=%s)",
+            provider,
             type(exc).__name__,
             status_code if status_code is not None else "n/a",
             provider_code or "n/a",
         )
         if required:
+            provider_label = "Gmail privado" if provider == "google_apps_script" else "Resend"
             raise HTTPException(
                 502,
                 {
                     "code": "EMAIL_DELIVERY_FAILED",
-                    "message": "Resend rechazó el mensaje. Comprueba la API key, el remitente verificado y los registros de Resend.",
+                    "message": f"{provider_label} no aceptó el mensaje. Revisa la URL del remitente, su secreto y los registros del servicio.",
                 },
             ) from exc
         return False
