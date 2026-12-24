@@ -20,7 +20,7 @@ export default function NotificationInbox({ language = "es", onUnreadChange }) {
         } catch (err) {
             setError(err.message || (es ? "No se pudieron cargar tus notificaciones." : "Notifications could not be loaded."));
         }
-    }, [es]);
+    }, [es, onUnreadChange]);
 
     useEffect(() => {
         const initial = window.setTimeout(() => { void refresh(); }, 0);
