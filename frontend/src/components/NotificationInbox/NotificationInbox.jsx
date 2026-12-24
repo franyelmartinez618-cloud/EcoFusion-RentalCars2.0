@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "../../services/api";
 import "./NotificationInbox.css";
 
-export default function NotificationInbox({ language = "es" }) {
+export default function NotificationInbox({ language = "es", onUnreadChange }) {
     const es = language === "es";
     const [items, setItems] = useState([]);
     const [unread, setUnread] = useState(0);
@@ -13,7 +13,9 @@ export default function NotificationInbox({ language = "es" }) {
         try {
             const result = await apiClient.notifications();
             setItems(Array.isArray(result?.items) ? result.items : []);
-            setUnread(Number(result?.unreadCount || 0));
+            const nextUnread = Math.max(0, Number(result?.unreadCount || 0));
+            setUnread(nextUnread);
+            onUnreadChange?.(nextUnread);
             setError("");
         } catch (err) {
             setError(err.message || (es ? "No se pudieron cargar tus notificaciones." : "Notifications could not be loaded."));
@@ -33,7 +35,11 @@ export default function NotificationInbox({ language = "es" }) {
         try {
             await apiClient.markNotificationRead(id);
             setItems((current) => current.map((item) => item.id === id ? { ...item, isRead: true } : item));
-            setUnread((current) => Math.max(0, current - 1));
+            setUnread((current) => {
+                const nextUnread = Math.max(0, current - 1);
+                onUnreadChange?.(nextUnread);
+                return nextUnread;
+            });
         } catch (err) {
             setError(err.message || (es ? "No se pudo actualizar la notificación." : "Could not update notification."));
         }
@@ -45,6 +51,7 @@ export default function NotificationInbox({ language = "es" }) {
             await apiClient.markAllNotificationsRead();
             setItems((current) => current.map((item) => ({ ...item, isRead: true })));
             setUnread(0);
+            onUnreadChange?.(0);
         } catch (err) {
             setError(err.message || (es ? "No se pudieron marcar como leídas." : "Could not mark as read."));
         } finally {
