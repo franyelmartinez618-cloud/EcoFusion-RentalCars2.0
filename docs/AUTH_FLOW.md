@@ -32,3 +32,12 @@
 - Configure `ADMIN_NOTIFICATION_EMAILS` when the administrator should also receive transactional email alerts. Keep the VAPID variables empty unless browser push is deliberately enabled as a separate, tested feature.
 - The backend caps provisioned local admin credentials at five. Provision additional seats only through the trusted environment bootstrap; never expose admin account creation publicly.
 - Cloudflare edge limits protect the public API, customer authentication, contact form, booking creation and the standalone admin API before requests reach the backend.
+
+
+## Private Gmail mail relay
+
+- When no sending domain is available, the application can send transactional messages through a private Google Apps Script web app owned by the operator's Gmail account.
+- The script source and least-privilege manifest are in `backend/scripts/google_apps_script_mailer/`.
+- Configure `GOOGLE_APPS_SCRIPT_MAILER_URL` and `GOOGLE_APPS_SCRIPT_MAILER_SECRET` in Render. The secret is stored in Apps Script Project Properties and Render only; it must never be committed or shared.
+- Deploy the web app to execute as its owner and allow access to anyone; every POST is authenticated with the high-entropy secret. The relay uses MailApp, not SMTP, and can attach the signed rental PDF.
+- Consumer Gmail Apps Script sending quota is limited (currently 100 recipients/day) and can change. This is intended for low-volume testing and small operation, not bulk mail.
