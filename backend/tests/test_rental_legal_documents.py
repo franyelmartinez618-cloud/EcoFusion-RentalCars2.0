@@ -74,6 +74,20 @@ class SignedRentalPacketPdfTests(unittest.TestCase):
 
 
 class ResendSignedPdfDeliveryTests(unittest.TestCase):
+    def test_private_gmail_relay_takes_priority_when_configured(self):
+        original = {
+            "GOOGLE_APPS_SCRIPT_MAILER_URL": main.GOOGLE_APPS_SCRIPT_MAILER_URL,
+            "GOOGLE_APPS_SCRIPT_MAILER_SECRET": main.GOOGLE_APPS_SCRIPT_MAILER_SECRET,
+            "RESEND_API_KEY": main.RESEND_API_KEY,
+            "RESEND_FROM_EMAIL": main.RESEND_FROM_EMAIL,
+        }
+        self.addCleanup(lambda: [setattr(main, key, value) for key, value in original.items()])
+        main.RESEND_API_KEY = "resend-test-key"
+        main.RESEND_FROM_EMAIL = "verified@example.test"
+        main.GOOGLE_APPS_SCRIPT_MAILER_URL = "https://script.google.com/macros/s/test/exec"
+        main.GOOGLE_APPS_SCRIPT_MAILER_SECRET = "private-test-secret"
+        self.assertEqual(main.email_delivery_provider(), "google_apps_script")
+
     def test_email_provider_requires_resend_api_key_and_verified_sender(self):
         original_key = main.RESEND_API_KEY
         original_sender = main.RESEND_FROM_EMAIL
@@ -90,11 +104,15 @@ class ResendSignedPdfDeliveryTests(unittest.TestCase):
             "RESEND_API_KEY": main.RESEND_API_KEY,
             "RESEND_FROM_EMAIL": main.RESEND_FROM_EMAIL,
             "RESEND_FROM_NAME": main.RESEND_FROM_NAME,
+            "GOOGLE_APPS_SCRIPT_MAILER_URL": main.GOOGLE_APPS_SCRIPT_MAILER_URL,
+            "GOOGLE_APPS_SCRIPT_MAILER_SECRET": main.GOOGLE_APPS_SCRIPT_MAILER_SECRET,
         }
         self.addCleanup(lambda: [setattr(main, key, value) for key, value in original.items()])
         main.RESEND_API_KEY = "test-resend-key"
         main.RESEND_FROM_EMAIL = "contracts@example.test"
         main.RESEND_FROM_NAME = "Frankey RentalsCars"
+        main.GOOGLE_APPS_SCRIPT_MAILER_URL = ""
+        main.GOOGLE_APPS_SCRIPT_MAILER_SECRET = ""
 
         response = Mock()
         response.raise_for_status.return_value = None
