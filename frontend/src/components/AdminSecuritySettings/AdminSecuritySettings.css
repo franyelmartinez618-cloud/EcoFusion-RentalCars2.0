@@ -95,3 +95,19 @@ html[data-theme="dark"] .admin-security-provider-warning{border-color:#5b718d;ba
 @media(prefers-reduced-motion:reduce){
   .admin-integration-card *{scroll-behavior:auto}
 }
+
+
+/* Short, test-first payment and identity integration cards. */
+.admin-integrations--simple{gap:10px;padding:16px}
+.admin-integrations--simple .admin-integration-card{gap:10px;padding:15px}
+.admin-integration-plain{color:var(--color-text-secondary);font-size:11px;line-height:1.65;overflow-wrap:anywhere}
+.admin-integration-ready{margin:0;padding:9px 11px;border:1px solid #86c9a4;border-radius:9px;background:#eaf8ef;color:#176b3e;font-size:10px;font-weight:800}
+html[data-theme="dark"] .admin-integration-ready{border-color:#397d5d;background:#1e3c34;color:#a7ebc4}
+.admin-integrations--simple .admin-integration-card details{margin-top:2px}
+.admin-integrations--simple .admin-integration-card details>summary{min-height:32px}
+.admin-integrations--simple .admin-integration-card pre{margin-top:8px}
+.admin-integrations--simple .admin-integration-card .admin-integration-endpoint{margin-top:8px}
+@media(max-width:650px){
+  .admin-integrations--simple{padding:12px}
+  .admin-integrations--simple .admin-integration-card{padding:13px}
+}
