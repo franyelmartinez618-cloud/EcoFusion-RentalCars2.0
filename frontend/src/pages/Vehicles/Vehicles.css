@@ -68,3 +68,5 @@
     grid-auto-rows: auto;
     gap: clamp(16px, 1.8vw, 24px);
 }
+
+.vehicles-empty p{max-width:520px;margin:0 auto;color:var(--color-text-secondary);font-size:12px;line-height:1.65}
