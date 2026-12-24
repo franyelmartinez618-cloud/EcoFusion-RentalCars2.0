@@ -28,8 +28,9 @@ const collectionFields = {
 function labelize(value) { return value.replace(/([A-Z])/g, " $1").replace(/[_.]/g, " ").replace(/^./, (c) => c.toUpperCase()); }
 function valueType(field) { return ["price", "pricePerDay", "total", "rating", "reservations", "seats", "luggage", "year", "mileage", "stock", "vehicleId", "offerDiscountPercent"].includes(field) ? "number" : field === "date" ? "date" : ["startAt", "endAt"].includes(field) ? "datetime-local" : "text"; }
 
-function CRUDTable({ t, title, rows = [], type, onAdd, onEdit, onDelete, allowDelete = true, allowEdit = true, language = "es" }) {
+function CRUDTable({ t, title, rows = [], type, onAdd, onEdit, onDelete, onStatusChange, allowDelete = true, allowEdit = true, language = "es" }) {
     const [query, setQuery] = useState("");
+    const [statusBusy, setStatusBusy] = useState("");
     const fields = collectionFields[type] || Object.keys(rows[0] || { id: "", status: "", notes: "" });
     const es = language === "es";
     const identityStatusLabels = es
@@ -91,6 +92,18 @@ function CRUDTable({ t, title, rows = [], type, onAdd, onEdit, onDelete, allowDe
                             </div>
                         </div>
                         <div className="admin-vehicle-row__actions">
+                            {onStatusChange && status !== "DELETED" && <button
+                                type="button"
+                                className={status === "ACTIVE" ? "admin-vehicle-hide" : "admin-vehicle-publish"}
+                                disabled={statusBusy === String(row.id)}
+                                onClick={async () => {
+                                    setStatusBusy(String(row.id));
+                                    try { await onStatusChange(row, status === "ACTIVE" ? "HIDDEN" : "ACTIVE"); }
+                                    finally { setStatusBusy(""); }
+                                }}
+                            >{statusBusy === String(row.id)
+                                ? (es ? "Guardando…" : "Saving…")
+                                : (status === "ACTIVE" ? (es ? "Ocultar" : "Hide") : (es ? "Publicar" : "Publish"))}</button>}
                             {allowEdit && <button type="button" className="admin-vehicle-edit" onClick={() => onEdit(row)}>{t.common.edit}</button>}
                             {allowDelete && <button type="button" className="admin-vehicle-delete" onClick={() => onDelete(row.id)}>{t.common.delete}</button>}
                         </div>
@@ -617,7 +630,22 @@ function Admin() {
         }
     };
 
+    const updateVehicleStatus = async (row, status) => {
+        try {
+            await apiClient.adminUpdateVehicleStatus(Number(row.id), status);
+            await refreshRemote();
+            flash(language === "es"
+                ? (status === "ACTIVE" ? "Vehículo publicado en la web." : "Vehículo ocultado de la web.")
+                : (status === "ACTIVE" ? "Vehicle published on the website." : "Vehicle hidden from the website."));
+        } catch (error) {
+            flash(error.message || (language === "es" ? "No se pudo cambiar la publicación del vehículo." : "Could not change vehicle publication."));
+        }
+    };
+
     const remove = async (type, id) => {
+        if (type === "vehicles" && !window.confirm(language === "es"
+            ? "¿Eliminar este vehículo? Dejará de aparecer en la web, pero se conservará el historial de reservas."
+            : "Delete this vehicle? It will disappear from the website, while reservation history is preserved.")) return;
         try {
             if (type === "vehicles" && Number.isFinite(Number(id))) {
                 await apiClient.adminDeleteVehicle(Number(id));
@@ -659,7 +687,7 @@ function Admin() {
                 {!serverReady && <div className="admin-module-warning" role="status">{language === "es" ? "Conectando con los datos del negocio…" : "Connecting to business data…"}</div>}
                 {active === "overview" && <Overview t={t} remote={remote} remoteErrors={remoteErrors} onModule={setActive} language={language} now={currentTime} />}
                 {active === "vehicles" && <section className="admin-vehicles-module">
-                    <CRUDTable t={t} title={titles.vehicles} rows={collections.vehicles} type="vehicles" onAdd={() => openEditor("vehicles")} onEdit={(row) => openEditor("vehicles", row)} onDelete={(id) => remove("vehicles", id)} allowEdit allowDelete language={language} />
+                    <CRUDTable t={t} title={titles.vehicles} rows={collections.vehicles} type="vehicles" onAdd={() => openEditor("vehicles")} onEdit={(row) => openEditor("vehicles", row)} onStatusChange={updateVehicleStatus} onDelete={(id) => remove("vehicles", id)} allowEdit allowDelete language={language} />
                 </section>}
                 {active === "reservations" && <CRUDTable t={t} title={titles.reservations} rows={collections.reservations} type="reservations" onEdit={(row) => openEditor("reservations", row)} allowEdit allowDelete={false} />}
                 {active === "customers" && <section className="admin-panel admin-customers-module">
