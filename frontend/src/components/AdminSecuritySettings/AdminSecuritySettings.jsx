@@ -84,7 +84,8 @@ export default function AdminSecuritySettings({ language = "es", flash }) {
         ? <span className="security-status is-ready">{readyLabel || (es ? "Configurado" : "Configured")}</span>
         : <span className="security-status is-pending">{pendingLabel || (es ? "Pendiente" : "Pending")}</span>;
 
-    const emailReady = Boolean(settings?.emailDeliveryConfigured && settings?.emailDeliveryProvider === "resend");
+    const emailProvider = String(settings?.emailDeliveryProvider || "not_configured");
+    const emailReady = Boolean(settings?.emailDeliveryConfigured && ["google_apps_script", "resend"].includes(emailProvider));
     const demoMode = settings?.paymentMode === "demo";
     const squareApiReady = Boolean(settings?.squareConfigured);
     const squareWebhookReady = Boolean(settings?.squareWebhookConfigured);
@@ -218,13 +219,21 @@ PERSONA_WEBHOOK_SECRET</pre>
                             {status(emailReady)}
                         </header>
                         <p className="admin-integration-plain">{emailReady
-                            ? (es ? "Resend está disponible para enviar correos transaccionales." : "Resend is available for transactional email.")
-                            : (es ? "El backend usa Resend por HTTPS. Añade RESEND_API_KEY y RESEND_FROM_EMAIL en Render; el remitente debe estar verificado." : "The backend uses Resend over HTTPS. Add RESEND_API_KEY and RESEND_FROM_EMAIL in Render; the sender must be verified.")}</p>
+                            ? (emailProvider === "google_apps_script"
+                                ? (es ? "El remitente privado de Gmail está conectado." : "The private Gmail sender is connected.")
+                                : (es ? "Resend está disponible para enviar correos transaccionales." : "Resend is available for transactional email."))
+                            : (es ? "Recomendado sin dominio propio: conecta el Gmail del negocio mediante un Apps Script privado. No necesita DNS, servidor SMTP ni comprar un dominio." : "Recommended without your own domain: connect the business Gmail account through a private Apps Script. No DNS, SMTP server, or purchased domain is needed.")}</p>
                         {!emailReady && <div className="admin-integration-links">
-                            <ExternalLink href="https://resend.com/api-keys">{es ? "Crear API key" : "Create API key"}</ExternalLink>
-                            <ExternalLink href="https://resend.com/domains">{es ? "Verificar remitente" : "Verify sender"}</ExternalLink>
+                            <ExternalLink href="https://script.google.com/home/projects/create">{es ? "Crear remitente Gmail privado" : "Create private Gmail sender"}</ExternalLink>
+                            <ExternalLink href="https://github.com/franyelmartinez618-cloud/EcoFusion-RentalCars2.0/tree/main/backend/scripts/google_apps_script_mailer">{es ? "Abrir código del remitente" : "Open mailer source"}</ExternalLink>
                             <ExternalLink href={RENDER_ENV_URL}>Render · Environment</ExternalLink>
                         </div>}
+                        {!emailReady && <details>
+                            <summary>{es ? "Los dos datos que se agregan a Render" : "The two values to add in Render"}</summary>
+                            <pre>GOOGLE_APPS_SCRIPT_MAILER_URL
+GOOGLE_APPS_SCRIPT_MAILER_SECRET</pre>
+                            <p className="admin-integration-plain">{es ? "El secreto se genera dentro del proyecto Apps Script y se copia directamente a Render. No lo envíes por aquí ni lo subas a GitHub." : "Generate the secret inside the Apps Script project and copy it directly into Render. Do not send it here or commit it to GitHub."}</p>
+                        </details>}
                     </article>
                 </div>
             </section>
@@ -235,7 +244,7 @@ PERSONA_WEBHOOK_SECRET</pre>
                 </div>
                 <div className="admin-security-status-list">
                     <div><span>{es ? "Correo de recuperación vinculado" : "Recovery email linked"}</span>{status(Boolean(settings?.recoveryEmail))}</div>
-                    <div><span>{es ? "Correo transaccional Resend" : "Resend transactional email"}</span>{status(emailReady)}</div>
+                    <div><span>{es ? "Correo transaccional" : "Transactional email"}</span>{status(emailReady, emailProvider === "google_apps_script" ? "Gmail privado" : (es ? "Conectado" : "Connected"))}</div>
                     <div><span>{es ? "Sesión administrativa" : "Administrator session"}</span>{status(Boolean(settings?.sessionTtlSeconds && settings.sessionTtlSeconds <= 900))}</div>
                     <div><span>{es ? "Pagos de prueba sin cobro" : "No-charge test payments"}</span>{status(demoMode, es ? "Activo" : "Active")}</div>
                     <div><span>{es ? "Square Sandbox externo" : "External Square Sandbox"}</span>{status(squareReady, es ? "Conectado" : "Connected", es ? "Opcional" : "Optional")}</div>
