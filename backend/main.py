@@ -2639,6 +2639,10 @@ class VehicleIn(BaseModel):
     image_url: str = ""
     metadata_json: dict = {}
 
+class VehicleStatusPatch(BaseModel):
+    status: Literal["ACTIVE", "HIDDEN", "MAINTENANCE"]
+
+
 
 class ReservationIn(BaseModel):
     vehicle_id: int = Field(gt=0)
@@ -4325,6 +4329,7 @@ def admin_security(
         "parameterizedSql": True,
         "trustedHosts": TRUSTED_HOSTS,
         "corsOrigin": FRONTEND_ORIGIN,
+        "paymentMode": PAYMENT_MODE,
         "squareConfigured": bool(SQUARE_TOKEN and SQUARE_LOCATION_ID),
         "squareWebhookConfigured": bool(SQUARE_WEBHOOK_KEY and SQUARE_WEBHOOK_URL),
         "squareEnvironment": "production" if SQUARE_ENV == "production" else "sandbox",
@@ -4653,7 +4658,7 @@ def update_admin_location(location_id: int, payload: LocationAdminPayload, reque
 @app.get("/api/v1/admin/vehicles")
 def admin_list_vehicles(request: Request, s: DBSession = Depends(db)):
     require_auth(request, s, "admin")
-    rows = s.query(Vehicle).order_by(Vehicle.id.desc()).all()
+    rows = s.query(Vehicle).filter(Vehicle.status != "DELETED").order_by(Vehicle.id.desc()).all()
     return [{
         "id": v.id,
         "publicId": v.public_id,
@@ -4783,6 +4788,36 @@ def update_vehicle(
     return {
         "ok": True,
     }
+
+
+@app.patch("/api/v1/admin/vehicles/{vehicle_id}/status")
+def update_vehicle_status(
+    vehicle_id: int,
+    payload: VehicleStatusPatch,
+    request: Request,
+    s: DBSession = Depends(db),
+):
+    session, admin_user = require_auth(request, s, "admin")
+    require_csrf(request, session)
+    vehicle = s.query(Vehicle).filter(
+        Vehicle.id == vehicle_id,
+        Vehicle.status != "DELETED",
+    ).with_for_update().first()
+    if not vehicle:
+        raise HTTPException(404, "Vehicle not found")
+    previous_status = vehicle.status
+    vehicle.status = payload.status
+    audit(
+        s,
+        request,
+        admin_user.id,
+        "vehicle_status_changed",
+        "vehicles",
+        vehicle.id,
+        {"from": previous_status, "to": payload.status},
+    )
+    s.commit()
+    return {"ok": True, "id": vehicle.id, "status": vehicle.status}
 
 
 @app.delete("/api/v1/admin/vehicles/{vehicle_id}")
