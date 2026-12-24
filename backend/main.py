@@ -4366,7 +4366,7 @@ def admin_security(
         "recoveryEmail": recovery_binding.email if recovery_binding else "",
         "emailDeliveryConfigured": bool(email_provider),
         "emailDeliveryProvider": email_provider or "not_configured",
-        "emailSenderConfigured": bool(RESEND_FROM_EMAIL),
+        "emailSenderConfigured": bool(GOOGLE_APPS_SCRIPT_MAILER_URL or RESEND_FROM_EMAIL),
         "sessionTtlSeconds": ADMIN_SESSION_TTL,
         "csrf": True,
         "parameterizedSql": True,
