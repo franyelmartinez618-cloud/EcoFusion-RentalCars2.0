@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { apiClient } from "../../services/api";
 import "./AdminVehicleEditor.css";
 
 function slugify(value) {
@@ -37,7 +38,38 @@ export default function AdminVehicleEditor({ row, onCancel, onSave, language = "
         offerDiscountPercent: row.offerDiscountPercent ?? 0,
     }));
     const [nameTouched, setNameTouched] = useState(Boolean(row.slug));
+    const [uploading, setUploading] = useState(false);
+    const [uploadError, setUploadError] = useState("");
     const set = (key, value) => setDraft((current) => ({ ...current, [key]: value }));
+    const uploadVehicleImages = async (files, target) => {
+        const available = target === "gallery" ? Math.max(0, 12 - draft.gallery.length) : 1;
+        const selectedFiles = Array.from(files || []).slice(0, available);
+        if (!selectedFiles.length) return;
+        setUploading(true);
+        setUploadError("");
+        try {
+            const uploaded = [];
+            for (const file of selectedFiles) {
+                if (file.size > 8 * 1024 * 1024) {
+                    throw new Error(es ? "Cada imagen debe pesar 8 MB o menos." : "Each image must be 8 MB or smaller.");
+                }
+                const result = await apiClient.adminUploadVehicleImage(file);
+                if (!result?.url || !String(result.url).toLowerCase().startsWith("https://")) {
+                    throw new Error(es ? "El almacenamiento no devolvió una URL segura." : "Storage did not return a secure image URL.");
+                }
+                uploaded.push(result.url);
+            }
+            if (target === "main") {
+                set("imageUrl", uploaded[0]);
+            } else {
+                setDraft((current) => ({ ...current, gallery: [...current.gallery, ...uploaded].slice(0, 12) }));
+            }
+        } catch (error) {
+            setUploadError(error.message || (es ? "No se pudo subir la fotografía." : "The photo could not be uploaded."));
+        } finally {
+            setUploading(false);
+        }
+    };
     const featuresText = useMemo(() => draft.features.join("\n"), [draft.features]);
     const galleryText = useMemo(() => draft.gallery.join("\n"), [draft.gallery]);
     const imageUrl = String(draft.imageUrl || "").trim();
@@ -167,16 +199,25 @@ export default function AdminVehicleEditor({ row, onCancel, onSave, language = "
                                         : <div className="admin-vehicle-image-empty"><span>▧</span><strong>{es ? "Vista previa de imagen" : "Image preview"}</strong><small>{es ? "Añade una URL https para mostrar la fotografía." : "Add an https URL to preview the photo."}</small></div>}
                                 </div>
                                 <div className="admin-vehicle-media-fields">
+                                    <label>{es ? "Subir imagen principal desde el equipo" : "Upload main image from this device"}
+                                        <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" disabled={uploading} onChange={(event) => { void uploadVehicleImages(event.target.files, "main"); event.target.value = ""; }} />
+                                        <small>{es ? "Máximo 8 MB. También puedes pegar una URL HTTPS debajo." : "Up to 8 MB. You can also paste an HTTPS URL below."}</small>
+                                    </label>
                                     <label>{es ? "Imagen principal (URL segura https)" : "Main image (secure https URL)"}
                                         <input type="url" value={draft.imageUrl} onChange={(event) => set("imageUrl", event.target.value)} placeholder="https://…" />
+                                    </label>
+                                    <label>{es ? "Subir fotos adicionales" : "Upload additional photos"}
+                                        <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple disabled={uploading || draft.gallery.length >= 12} onChange={(event) => { void uploadVehicleImages(event.target.files, "gallery"); event.target.value = ""; }} />
+                                        <small>{es ? "Hasta 12 fotos en la galería." : "Up to 12 gallery photos."}</small>
                                     </label>
                                     <label>{es ? "Galería (una URL https por línea)" : "Gallery (one https URL per line)"}
                                         <textarea rows={5} value={galleryText} onChange={(event) => set("gallery", event.target.value.split(/[\n,]/).map((item) => item.trim()).filter(Boolean))} placeholder={"https://…\nhttps://…"} />
                                     </label>
+                                    {uploadError && <p className="admin-vehicle-upload-error" role="alert">{uploadError}</p>}
                                     <div className="admin-vehicle-upload-note">
-                                        <strong>{es ? "Formatos recomendados" : "Recommended formats"}</strong>
-                                        <span>PNG · JPG · JPEG · WebP · AVIF</span>
-                                        <small>{es ? "La carga directa desde el equipo estará disponible cuando se active Cloudflare R2. Por ahora puedes vincular imágenes mediante URL; R2 todavía no está habilitado en esta cuenta." : "Direct device upload will be available after Cloudflare R2 is enabled. For now, link images by URL; R2 is not enabled on this account yet."}</small>
+                                        <strong>{uploading ? (es ? "Subiendo fotografías…" : "Uploading photos…") : (es ? "Formatos admitidos" : "Supported formats")}</strong>
+                                        <span>JPG · PNG · WebP · AVIF</span>
+                                        <small>{es ? "La carga desde el equipo utiliza el almacenamiento privado de FRANKEY y publica las imágenes mediante el Worker. Requiere que R2 esté configurado; las URL HTTPS siguen disponibles." : "Device uploads use FRANKEY storage and deliver images through the Worker. R2 must be configured first; HTTPS image URLs remain available."}</small>
                                     </div>
                                 </div>
                                 <div className="admin-vehicle-offer">
@@ -196,7 +237,7 @@ export default function AdminVehicleEditor({ row, onCancel, onSave, language = "
                             {tab !== "basic" && <button type="button" className="admin-button admin-button--secondary" onClick={() => setTab(tab === "media" ? "specs" : "basic")}>{es ? "Anterior" : "Previous"}</button>}
                             {tab !== "media"
                                 ? <button type="button" className="admin-button admin-button--primary" onClick={() => setTab(tab === "basic" ? "specs" : "media")}>{es ? "Continuar" : "Continue"} →</button>
-                                : <button type="submit" className="admin-button admin-button--primary" disabled={!draft.name.trim() || !Number.isFinite(Number(draft.pricePerDay))}>{es ? "Guardar vehículo" : "Save vehicle"}</button>}
+                                : <button type="submit" className="admin-button admin-button--primary" disabled={uploading || !draft.name.trim() || !Number.isFinite(Number(draft.pricePerDay))}>{es ? "Guardar vehículo" : "Save vehicle"}</button>}
                         </div>
                     </footer>
                 </form>
