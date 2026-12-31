@@ -3,7 +3,10 @@ import { apiClient } from "../../services/api";
 import "./LocationAutocomplete.css";
 
 function createPlacesSessionToken() {
-    return window.crypto.randomUUID().replace(/-/g, "");
+    if (window.crypto?.randomUUID) return window.crypto.randomUUID().replace(/-/g, "");
+    const bytes = new Uint8Array(16);
+    window.crypto.getRandomValues(bytes);
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function normalize(value) {
