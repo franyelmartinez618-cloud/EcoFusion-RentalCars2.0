@@ -80,10 +80,52 @@ function isPublicAdminPath(pathname) {
     || path.startsWith("/login/");
 }
 
+async function serveVehicleMedia(request, env, pathname) {
+  if (!["GET", "HEAD"].includes(request.method)) {
+    return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
+  }
+  let key = "";
+  try {
+    key = decodeURIComponent(pathname.slice("/media/".length));
+  } catch {
+    return notFound();
+  }
+  if (!key.startsWith("vehicles/") || !/^[a-f0-9]{32}\.(?:jpg|png|webp|avif)$/i.test(key.slice("vehicles/".length))) {
+    return notFound();
+  }
+  if (!env.VEHICLE_MEDIA) {
+    return withSecurityHeaders(new Response("Media storage is not configured", { status: 503 }), { noStore: true });
+  }
+
+  const cache = caches.default;
+  const cacheKey = new Request(new URL(request.url).toString(), { method: "GET" });
+  if (request.method === "GET") {
+    const cached = await cache.match(cacheKey);
+    if (cached) return withSecurityHeaders(cached);
+  }
+
+  const object = await env.VEHICLE_MEDIA.get(key);
+  if (!object) return notFound();
+  const headers = new Headers();
+  object.writeHttpMetadata(headers);
+  headers.set("Cache-Control", "public, max-age=31536000, immutable");
+  headers.set("ETag", object.httpEtag);
+  headers.set("X-Content-Type-Options", "nosniff");
+  const response = new Response(request.method === "HEAD" ? null : object.body, { status: 200, headers });
+  if (request.method === "GET") {
+    try { await cache.put(cacheKey, response.clone()); } catch {}
+  }
+  return withSecurityHeaders(response);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const pathname = url.pathname;
+
+    if (pathname.startsWith("/media/")) {
+      return serveVehicleMedia(request, env, pathname);
+    }
 
     // Keep API calls on the backend; server-side session and role guards remain authoritative.
     if (pathname.startsWith("/api/")) {
