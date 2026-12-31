@@ -2545,6 +2545,14 @@ class LocationResolvePayload(BaseModel):
     place_id: str = Field(min_length=10, max_length=256)
 
 
+class LocationAddressResolvePayload(BaseModel):
+    address: str = Field(min_length=12, max_length=170)
+
+
+class LocationAddressTokenResolvePayload(BaseModel):
+    address_token: str = Field(min_length=8, max_length=240, pattern=r"^[A-Za-z0-9_-]+$")
+
+
 class ContactInquiryCreate(BaseModel):
     name: str = Field(min_length=2, max_length=160)
     email: str = Field(default="", max_length=254)
@@ -4576,6 +4584,116 @@ def resolve_california_location(payload: LocationResolvePayload):
     return verify_california_google_place(payload.place_id)
 
 
+def encode_census_address_token(address: str) -> str:
+    cleaned = " ".join(str(address or "").strip().split())
+    if len(cleaned) < 12 or len(cleaned) > 170:
+        raise ValueError("Address length is outside the supported range.")
+    token = base64.urlsafe_b64encode(cleaned.encode("utf-8")).decode("ascii").rstrip("=")
+    if len(token) > 240:
+        raise ValueError("Address is too long to retain safely in a reservation.")
+    return token
+
+
+def decode_census_address_token(token: str) -> str:
+    raw = str(token or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{8,240}", raw):
+        raise ValueError("Invalid Census address token.")
+    try:
+        padding = "=" * (-len(raw) % 4)
+        address = base64.urlsafe_b64decode(raw + padding).decode("utf-8")
+    except Exception as exc:
+        raise ValueError("Invalid Census address token.") from exc
+    if len(address) < 12 or len(address) > 170:
+        raise ValueError("Invalid Census address token.")
+    return address
+
+
+def verify_california_census_address(address: str) -> dict:
+    """Geocode a complete street address and reject matches outside California."""
+    cleaned = " ".join(str(address or "").strip().split())
+    if len(cleaned) < 12 or len(cleaned) > 170:
+        raise HTTPException(422, "Escribe una dirección completa con número, calle y ciudad.")
+
+    try:
+        response = httpx.get(
+            "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress",
+            params={
+                "address": cleaned,
+                "benchmark": "Public_AR_Current",
+                "format": "json",
+            },
+            timeout=8,
+        )
+        if response.status_code >= 300:
+            raise HTTPException(502, "El servicio de direcciones no respondió correctamente.")
+        matches = response.json().get("result", {}).get("addressMatches") or []
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("Census address lookup failed (%s)", type(exc).__name__)
+        raise HTTPException(502, "No pudimos validar la dirección. Inténtalo nuevamente.") from exc
+
+    selected = None
+    for candidate in matches[:5]:
+        components = candidate.get("addressComponents") or {}
+        coordinates = candidate.get("coordinates") or {}
+        try:
+            longitude = float(coordinates.get("x"))
+            latitude = float(coordinates.get("y"))
+        except (TypeError, ValueError):
+            continue
+        if (
+            str(components.get("state") or "").upper() == "CA"
+            and 32.50 <= latitude <= 42.02
+            and -124.50 <= longitude <= -114.10
+        ):
+            selected = candidate
+            break
+
+    if not selected:
+        raise HTTPException(
+            422,
+            "No encontramos una coincidencia verificable dentro de California. Revisa el número, la calle, la ciudad y el ZIP.",
+        )
+
+    try:
+        token = encode_census_address_token(cleaned)
+    except ValueError as exc:
+        raise HTTPException(422, "La dirección es demasiado larga. Simplifícala e inténtalo otra vez.") from exc
+
+    components = selected.get("addressComponents") or {}
+    matched_address = str(selected.get("matchedAddress") or cleaned).strip()
+    city = str(components.get("city") or "").strip().title()
+    return {
+        "id": f"census:{token}",
+        "placeId": token,
+        "name": matched_address,
+        "city": city,
+        "region": "California",
+        "countryCode": "US",
+        "address": matched_address,
+        "timezone": "America/Los_Angeles",
+        "active": True,
+        "source": "census",
+    }
+
+
+def verify_census_address_token(token: str) -> dict:
+    try:
+        address = decode_census_address_token(token)
+    except ValueError as exc:
+        raise HTTPException(422, "La dirección seleccionada ya no es válida. Selecciónala nuevamente.") from exc
+    return verify_california_census_address(address)
+
+
+@app.post("/api/v1/locations/resolve-address")
+def resolve_california_address(payload: LocationAddressResolvePayload):
+    return verify_california_census_address(payload.address)
+
+
+@app.post("/api/v1/locations/resolve-address-token")
+def resolve_california_address_token(payload: LocationAddressTokenResolvePayload):
+    return verify_census_address_token(payload.address_token)
 
 
 @app.get("/api/v1/admin/locations")
@@ -5621,12 +5739,17 @@ def create_reservation(
         if not return_location:
             raise HTTPException(422, "Return location is not available in California.")
 
-    # Revalidate Google Place IDs at booking time. Only the IDs are saved;
-    # names and formatted addresses returned by Google remain transient.
+    # Revalidate external address selections at booking time. Google Place IDs
+    # and encoded Census address tokens are the only external location values saved.
+    def verify_booking_location(value: str):
+        if str(value).startswith("census_"):
+            return verify_census_address_token(str(value)[7:])
+        return verify_california_google_place(value)
+
     if pickup_place_id:
-        verify_california_google_place(pickup_place_id)
+        verify_booking_location(pickup_place_id)
     if return_place_id:
-        verify_california_google_place(return_place_id)
+        verify_booking_location(return_place_id)
 
     # Lock the selected vehicle row until this booking transaction commits.
     # This serializes competing reservations for the same vehicle on MySQL/TiDB.
