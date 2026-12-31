@@ -2,6 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { apiClient } from "../../services/api";
 import "./LocationAutocomplete.css";
 
+function createPlacesSessionToken() {
+    return window.crypto.randomUUID().replace(/-/g, "");
+}
+
 function normalize(value) {
     return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 }
@@ -53,6 +57,7 @@ export default function LocationAutocomplete({
     const [loading, setLoading] = useState(false);
     const [activeIndex, setActiveIndex] = useState(0);
     const [error, setError] = useState("");
+    const [placesSessionToken, setPlacesSessionToken] = useState(createPlacesSessionToken);
     const selected = locations.find((location) => String(location.id) === String(value));
 
     const localMatches = useMemo(() => {
@@ -98,7 +103,7 @@ export default function LocationAutocomplete({
             setRemote([]);
             setError("");
             try {
-                const result = await apiClient.searchCaliforniaLocations(query.trim());
+                const result = await apiClient.searchCaliforniaLocations(query.trim(), placesSessionToken);
                 if (active) {
                     setRemote(Array.isArray(result?.suggestions) ? result.suggestions : []);
                     setGoogleConfigured(Boolean(result?.configured));
@@ -116,7 +121,7 @@ export default function LocationAutocomplete({
             active = false;
             window.clearTimeout(timer);
         };
-    }, [query, open, localMatches.length, es]);
+    }, [query, open, localMatches.length, es, placesSessionToken]);
 
     const chooseLocal = (location) => {
         onChange(String(location.id));
@@ -124,19 +129,21 @@ export default function LocationAutocomplete({
         setOpen(false);
         setActiveIndex(0);
         setError("");
+        setPlacesSessionToken(createPlacesSessionToken());
     };
 
     const chooseRemote = async (place) => {
         setLoading(true);
         setError("");
         try {
-            const location = await apiClient.resolveCaliforniaLocation(place.placeId);
+            const location = await apiClient.resolveCaliforniaLocation(place.placeId, placesSessionToken);
             onResolved?.(location);
             onChange(String(location.id));
             setQuery(displayLocation(location));
             setOpen(false);
             setRemote([]);
             setActiveIndex(0);
+            setPlacesSessionToken(createPlacesSessionToken());
         } catch (requestError) {
             setError(requestError.message || (es ? "No pudimos validar esa dirección. Prueba con otra." : "We could not verify that address. Try another."));
         } finally {
@@ -183,6 +190,7 @@ export default function LocationAutocomplete({
                     onFocus={() => {
                         if (!disabled) {
                             setQuery("");
+                            setPlacesSessionToken(createPlacesSessionToken());
                             setOpen(true);
                         }
                     }}
