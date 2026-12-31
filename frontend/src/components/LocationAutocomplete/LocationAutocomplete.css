@@ -38,3 +38,10 @@
 .location-autocomplete__address-action:hover{filter:brightness(1.05)}
 .location-autocomplete__address-action:focus-visible{outline:3px solid color-mix(in srgb,var(--color-primary) 28%,transparent);outline-offset:2px}
 .location-autocomplete__address-action:disabled{opacity:.6;cursor:wait}
+
+/* Touch-friendly autocomplete on phones: prevent iOS zoom and keep the list usable. */
+@media (max-width: 560px) {
+  .location-autocomplete__control > input { min-height: 50px; font-size: 16px; }
+  .location-autocomplete__options { max-height: min(48svh, 360px); overscroll-behavior: contain; }
+  .location-autocomplete__options button { min-height: 54px; }
+}
