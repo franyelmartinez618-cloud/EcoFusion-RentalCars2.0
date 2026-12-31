@@ -1538,23 +1538,10 @@ def ensure_california_service_areas():
 ensure_california_service_areas()
 
 
-def hide_default_sample_vehicles():
-    sample_slugs = (
-        "toyota-prius", "toyota-rav4", "toyota-corolla",
-        "toyota-camry", "toyota-highlander", "toyota-sienna",
-    )
-    with SessionLocal() as session:
-        rows = session.query(Vehicle).filter(
-            Vehicle.slug.in_(sample_slugs),
-            Vehicle.status == "ACTIVE",
-        ).all()
-        for vehicle in rows:
-            vehicle.status = "HIDDEN"
-        if rows:
-            session.commit()
-
-
-hide_default_sample_vehicles()
+# Keep inventory publication under explicit administrator control.
+# Do not hide vehicles by matching demo slugs during backend startup: production
+# vehicles may legitimately use the same Toyota slugs, and Render can restart
+# or wake the service at any time.
 
 
 def bootstrap_admin_from_environment():
