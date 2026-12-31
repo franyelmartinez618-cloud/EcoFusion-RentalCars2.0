@@ -33,3 +33,11 @@
 .location-autocomplete__item-copy small{font-size:9px;line-height:1.35;overflow-wrap:anywhere}
 .location-autocomplete__tag{flex:0 0 auto;padding:4px 6px;border:1px solid var(--color-border);border-radius:6px;background:var(--color-chip);color:var(--color-text-secondary);font-size:8px;font-weight:950;letter-spacing:.04em}
 .location-autocomplete__tag.is-airport{border-color:#b4e6c9;background:#e2f7ec;color:#147643}
+
+
+/* Touch-friendly autocomplete on phones: prevent iOS zoom and keep the list usable. */
+@media (max-width: 560px) {
+  .location-autocomplete__control > input { min-height: 50px; font-size: 16px; }
+  .location-autocomplete__options { max-height: min(48svh, 360px); overscroll-behavior: contain; }
+  .location-autocomplete__options button { min-height: 54px; }
+}
