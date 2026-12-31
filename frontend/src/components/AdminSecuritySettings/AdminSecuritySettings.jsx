@@ -85,7 +85,7 @@ export default function AdminSecuritySettings({ language = "es", flash }) {
         : <span className="security-status is-pending">{pendingLabel || (es ? "Pendiente" : "Pending")}</span>;
 
     const emailProvider = String(settings?.emailDeliveryProvider || "not_configured");
-    const emailReady = Boolean(settings?.emailDeliveryConfigured && ["google_apps_script", "resend"].includes(emailProvider));
+    const emailReady = Boolean(settings?.emailDeliveryConfigured && emailProvider === "resend");
     const demoMode = settings?.paymentMode === "demo";
     const squareApiReady = Boolean(settings?.squareConfigured);
     const squareWebhookReady = Boolean(settings?.squareWebhookConfigured);
@@ -114,11 +114,11 @@ export default function AdminSecuritySettings({ language = "es", flash }) {
                         <div className="admin-security-provider-warning" role="status">
                             <strong>{es ? "El correo todavía no está conectado" : "Email is not connected yet"}</strong>
                             <p>{es
-                                ? "Conecta el Gmail que utilizará FRANKEY mediante su Apps Script privado. La autorización se realiza una sola vez en tu cuenta Google; Render solo recibe la URL y la clave privada del servicio. No necesitas SMTP, DNS ni comprar un dominio."
-                                : "Connect the Gmail account FRANKEY will use through its private Apps Script. Authorize it once in your Google account; Render only receives the service URL and private key. No SMTP, DNS, or purchased domain is needed."}</p>
+                                ? "FRANKEY enviará los códigos y contratos mediante Resend. Para enviar a clientes, primero verifica en Resend un dominio que controles y configura su dirección remitente. Después agrega la clave de envío y el correo remitente en Render."
+                                : "FRANKEY will send codes and agreements through Resend. To email customers, first verify a domain you control in Resend and configure its sender address. Then add the sending key and sender email in Render."}</p>
                             <div className="admin-integration-links">
-                                <ExternalLink href="https://script.google.com/home/projects/create">{es ? "Crear remitente Gmail privado" : "Create private Gmail sender"}</ExternalLink>
-                                <ExternalLink href="https://github.com/franyelmartinez618-cloud/EcoFusion-RentalCars2.0/blob/main/docs/GMAIL_APPS_SCRIPT_MAILER.md">{es ? "Guía paso a paso" : "Step-by-step guide"}</ExternalLink>
+                                <ExternalLink href="https://resend.com/domains">{es ? "Verificar dominio en Resend" : "Verify a domain in Resend"}</ExternalLink>
+                                <ExternalLink href="https://resend.com/api-keys">{es ? "Crear clave de envío" : "Create a sending key"}</ExternalLink>
                                 <ExternalLink href={RENDER_ENV_URL}>Render · Environment</ExternalLink>
                             </div>
                         </div>
@@ -219,21 +219,20 @@ PERSONA_WEBHOOK_SECRET</pre>
                             {status(emailReady)}
                         </header>
                         <p className="admin-integration-plain">{emailReady
-                            ? (emailProvider === "google_apps_script"
-                                ? (es ? "El remitente privado de Gmail está conectado." : "The private Gmail sender is connected.")
-                                : (es ? "Resend está disponible para enviar correos transaccionales." : "Resend is available for transactional email."))
-                            : (es ? "Recomendado sin dominio propio: conecta el Gmail del negocio mediante un Apps Script privado. No necesita DNS, servidor SMTP ni comprar un dominio." : "Recommended without your own domain: connect the business Gmail account through a private Apps Script. No DNS, SMTP server, or purchased domain is needed.")}</p>
+                            ? (es ? "Resend está conectado para códigos, notificaciones y contratos firmados." : "Resend is connected for codes, notifications, and signed agreements.")
+                            : (es ? "Conecta Resend con un dominio verificado para enviar mensajes a clientes. El remitente de prueba de Resend solo sirve para pruebas de tu propia cuenta." : "Connect Resend with a verified domain to email customers. Resend's test sender is only for testing with your own account.")}</p>
                         {!emailReady && <div className="admin-integration-links">
-                            <ExternalLink href="https://script.google.com/home/projects/create">{es ? "Crear remitente Gmail privado" : "Create private Gmail sender"}</ExternalLink>
-                            <ExternalLink href="https://github.com/franyelmartinez618-cloud/EcoFusion-RentalCars2.0/blob/main/docs/GMAIL_APPS_SCRIPT_MAILER.md">{es ? "Guía paso a paso" : "Step-by-step guide"}</ExternalLink>
-                            <ExternalLink href="https://github.com/franyelmartinez618-cloud/EcoFusion-RentalCars2.0/tree/main/backend/scripts/google_apps_script_mailer">{es ? "Abrir código del remitente" : "Open mailer source"}</ExternalLink>
+                            <ExternalLink href="https://resend.com/domains">{es ? "Verificar dominio remitente" : "Verify sending domain"}</ExternalLink>
+                            <ExternalLink href="https://resend.com/api-keys">{es ? "Crear clave Sending access" : "Create a Sending access key"}</ExternalLink>
                             <ExternalLink href={RENDER_ENV_URL}>Render · Environment</ExternalLink>
+                            <ExternalLink href="https://github.com/franyelmartinez618-cloud/EcoFusion-RentalCars2.0/blob/main/docs/RESEND_EMAIL_SETUP.md">{es ? "Guía de configuración" : "Setup guide"}</ExternalLink>
                         </div>}
                         {!emailReady && <details>
-                            <summary>{es ? "Los dos datos que se agregan a Render" : "The two values to add in Render"}</summary>
-                            <pre>GOOGLE_APPS_SCRIPT_MAILER_URL
-GOOGLE_APPS_SCRIPT_MAILER_SECRET</pre>
-                            <p className="admin-integration-plain">{es ? "El secreto se genera dentro del proyecto Apps Script y se copia directamente a Render. No lo envíes por aquí ni lo subas a GitHub." : "Generate the secret inside the Apps Script project and copy it directly into Render. Do not send it here or commit it to GitHub."}</p>
+                            <summary>{es ? "Variables de Resend para Render" : "Resend variables for Render"}</summary>
+                            <pre>RESEND_API_KEY
+RESEND_FROM_EMAIL
+RESEND_FROM_NAME=Frankey RentalsCars</pre>
+                            <p className="admin-integration-plain">{es ? "Guarda RESEND_API_KEY como variable secreta en Render. No la pegues en este panel, en el chat ni en GitHub. El correo remitente debe pertenecer exactamente al dominio verificado en Resend." : "Save RESEND_API_KEY as a secret in Render. Do not paste it into this panel, chat, or GitHub. The sender email must belong to the exact domain verified in Resend."}</p>
                         </details>}
                     </article>
                 </div>
@@ -245,7 +244,7 @@ GOOGLE_APPS_SCRIPT_MAILER_SECRET</pre>
                 </div>
                 <div className="admin-security-status-list">
                     <div><span>{es ? "Correo de recuperación vinculado" : "Recovery email linked"}</span>{status(Boolean(settings?.recoveryEmail))}</div>
-                    <div><span>{es ? "Correo transaccional" : "Transactional email"}</span>{status(emailReady, emailProvider === "google_apps_script" ? "Gmail privado" : (es ? "Conectado" : "Connected"))}</div>
+                    <div><span>{es ? "Correo transaccional" : "Transactional email"}</span>{status(emailReady, "Resend", es ? "Pendiente" : "Pending")}</div>
                     <div><span>{es ? "Sesión administrativa" : "Administrator session"}</span>{status(Boolean(settings?.sessionTtlSeconds && settings.sessionTtlSeconds <= 900))}</div>
                     <div><span>{es ? "Pagos de prueba sin cobro" : "No-charge test payments"}</span>{status(demoMode, es ? "Activo" : "Active")}</div>
                     <div><span>{es ? "Square Sandbox externo" : "External Square Sandbox"}</span>{status(squareReady, es ? "Conectado" : "Connected", es ? "Opcional" : "Optional")}</div>
