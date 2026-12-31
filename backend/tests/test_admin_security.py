@@ -16,6 +16,7 @@ from main import (
     MaintenanceCreate,
     MaintenanceStatusPatch,
     ReservationStatusPatch,
+    LocationResolvePayload,
     app,
     validate_localized_site_copy,
     hash_admin_secret,
@@ -113,6 +114,15 @@ class AdminCredentialSecurityTests(unittest.TestCase):
                 pickup_place_id="google:ChIJ1234567890",
             )
 
+
+    def test_google_places_resolve_accepts_a_session_token_and_rejects_invalid_tokens(self):
+        token = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+        payload = LocationResolvePayload(place_id="ChIJ12345678901234567890", session_token=token)
+        self.assertEqual(payload.session_token, token)
+        without_token = LocationResolvePayload(place_id="ChIJ12345678901234567890")
+        self.assertIsNone(without_token.session_token)
+        with self.assertRaises(ValidationError):
+            LocationResolvePayload(place_id="ChIJ12345678901234567890", session_token="bad token")
 
     def test_square_checkout_idempotency_is_stable_per_attempt(self):
         first = square_checkout_idempotency_key("RS-ABC123", 1)
