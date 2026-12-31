@@ -114,11 +114,11 @@ export default function AdminSecuritySettings({ language = "es", flash }) {
                         <div className="admin-security-provider-warning" role="status">
                             <strong>{es ? "El correo todavía no está conectado" : "Email is not connected yet"}</strong>
                             <p>{es
-                                ? "FRANKEY envía los códigos mediante Resend. Render aloja el backend, pero no envía correos por sí mismo. Se necesita una clave de Resend y un remitente verificado."
-                                : "FRANKEY sends codes through Resend. Render hosts the backend but does not send email itself. A Resend API key and verified sender are required."}</p>
+                                ? "Conecta el Gmail que utilizará FRANKEY mediante su Apps Script privado. La autorización se realiza una sola vez en tu cuenta Google; Render solo recibe la URL y la clave privada del servicio. No necesitas SMTP, DNS ni comprar un dominio."
+                                : "Connect the Gmail account FRANKEY will use through its private Apps Script. Authorize it once in your Google account; Render only receives the service URL and private key. No SMTP, DNS, or purchased domain is needed."}</p>
                             <div className="admin-integration-links">
-                                <ExternalLink href="https://resend.com/api-keys">{es ? "Abrir Resend" : "Open Resend"}</ExternalLink>
-                                <ExternalLink href="https://resend.com/domains">{es ? "Verificar remitente" : "Verify sender"}</ExternalLink>
+                                <ExternalLink href="https://script.google.com/home/projects/create">{es ? "Crear remitente Gmail privado" : "Create private Gmail sender"}</ExternalLink>
+                                <ExternalLink href="https://github.com/franyelmartinez618-cloud/EcoFusion-RentalCars2.0/blob/main/docs/GMAIL_APPS_SCRIPT_MAILER.md">{es ? "Guía paso a paso" : "Step-by-step guide"}</ExternalLink>
                                 <ExternalLink href={RENDER_ENV_URL}>Render · Environment</ExternalLink>
                             </div>
                         </div>
