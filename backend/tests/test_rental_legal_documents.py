@@ -74,80 +74,30 @@ class SignedRentalPacketPdfTests(unittest.TestCase):
 
 
 class TransactionalEmailDeliveryTests(unittest.TestCase):
-    def test_private_gmail_relay_takes_priority_when_configured(self):
-        original = {
-            "GOOGLE_APPS_SCRIPT_MAILER_URL": main.GOOGLE_APPS_SCRIPT_MAILER_URL,
-            "GOOGLE_APPS_SCRIPT_MAILER_SECRET": main.GOOGLE_APPS_SCRIPT_MAILER_SECRET,
-            "RESEND_API_KEY": main.RESEND_API_KEY,
-            "RESEND_FROM_EMAIL": main.RESEND_FROM_EMAIL,
-        }
-        self.addCleanup(lambda: [setattr(main, key, value) for key, value in original.items()])
-        main.RESEND_API_KEY = "resend-test-key"
-        main.RESEND_FROM_EMAIL = "verified@example.test"
-        main.GOOGLE_APPS_SCRIPT_MAILER_URL = "https://script.google.com/macros/s/test/exec"
-        main.GOOGLE_APPS_SCRIPT_MAILER_SECRET = "private-test-secret"
-        self.assertEqual(main.email_delivery_provider(), "google_apps_script")
-
-    def test_email_provider_requires_resend_api_key_and_verified_sender(self):
+    def test_resend_requires_api_key_and_verified_sender(self):
         original = {
             "RESEND_API_KEY": main.RESEND_API_KEY,
             "RESEND_FROM_EMAIL": main.RESEND_FROM_EMAIL,
-            "GOOGLE_APPS_SCRIPT_MAILER_URL": main.GOOGLE_APPS_SCRIPT_MAILER_URL,
-            "GOOGLE_APPS_SCRIPT_MAILER_SECRET": main.GOOGLE_APPS_SCRIPT_MAILER_SECRET,
         }
         self.addCleanup(lambda: [setattr(main, key, value) for key, value in original.items()])
         main.RESEND_API_KEY = ""
-        main.RESEND_FROM_EMAIL = "verified@example.test"
-        main.GOOGLE_APPS_SCRIPT_MAILER_URL = ""
-        main.GOOGLE_APPS_SCRIPT_MAILER_SECRET = ""
+        main.RESEND_FROM_EMAIL = "reservations@example.test"
         self.assertEqual(main.email_delivery_provider(), "")
-        main.RESEND_API_KEY = "test-resend-key"
+        main.RESEND_API_KEY = "resend-test-key"
         self.assertEqual(main.email_delivery_provider(), "resend")
-
-    def test_google_apps_script_relay_sends_through_https_with_private_secret(self):
-        original = {
-            "GOOGLE_APPS_SCRIPT_MAILER_URL": main.GOOGLE_APPS_SCRIPT_MAILER_URL,
-            "GOOGLE_APPS_SCRIPT_MAILER_SECRET": main.GOOGLE_APPS_SCRIPT_MAILER_SECRET,
-            "RESEND_API_KEY": main.RESEND_API_KEY,
-            "RESEND_FROM_EMAIL": main.RESEND_FROM_EMAIL,
-        }
-        self.addCleanup(lambda: [setattr(main, key, value) for key, value in original.items()])
-        main.GOOGLE_APPS_SCRIPT_MAILER_URL = "https://script.google.com/macros/s/private-test/exec"
-        main.GOOGLE_APPS_SCRIPT_MAILER_SECRET = "private-test-secret"
-        main.RESEND_API_KEY = ""
         main.RESEND_FROM_EMAIL = ""
-        response = Mock()
-        response.json.return_value = {"ok": True, "accepted": True}
-        response.raise_for_status.return_value = None
+        self.assertEqual(main.email_delivery_provider(), "")
 
-        with patch("main.httpx.post", return_value=response) as post:
-            sent = main.send_transactional_email(
-                "customer@example.test",
-                "Frankey RentalsCars · Código de verificación",
-                "<p>Tu código es <strong>123456</strong>.</p>",
-                "Tu código es 123456.",
-            )
-
-        self.assertTrue(sent)
-        self.assertEqual(post.call_args.args[0], main.GOOGLE_APPS_SCRIPT_MAILER_URL)
-        self.assertTrue(post.call_args.kwargs["follow_redirects"])
-        self.assertEqual(post.call_args.kwargs["json"]["secret"], "private-test-secret")
-        self.assertEqual(post.call_args.kwargs["json"]["to"], "customer@example.test")
-
-    def test_resend_receives_base64_pdf_attachment(self):
+    def test_resend_sends_transactional_pdf_attachment(self):
         original = {
             "RESEND_API_KEY": main.RESEND_API_KEY,
             "RESEND_FROM_EMAIL": main.RESEND_FROM_EMAIL,
             "RESEND_FROM_NAME": main.RESEND_FROM_NAME,
-            "GOOGLE_APPS_SCRIPT_MAILER_URL": main.GOOGLE_APPS_SCRIPT_MAILER_URL,
-            "GOOGLE_APPS_SCRIPT_MAILER_SECRET": main.GOOGLE_APPS_SCRIPT_MAILER_SECRET,
         }
         self.addCleanup(lambda: [setattr(main, key, value) for key, value in original.items()])
         main.RESEND_API_KEY = "test-resend-key"
         main.RESEND_FROM_EMAIL = "contracts@example.test"
         main.RESEND_FROM_NAME = "Frankey RentalsCars"
-        main.GOOGLE_APPS_SCRIPT_MAILER_URL = ""
-        main.GOOGLE_APPS_SCRIPT_MAILER_SECRET = ""
 
         response = Mock()
         response.raise_for_status.return_value = None
