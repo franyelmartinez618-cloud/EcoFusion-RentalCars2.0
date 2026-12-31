@@ -17,6 +17,12 @@
     ]
   },
   "main": "./worker/index.js",
+  "r2_buckets": [
+    {
+      "binding": "VEHICLE_MEDIA",
+      "bucket_name": "frankey-rentalscars-media"
+    }
+  ],
   "ratelimits": [
     {
       "name": "API_RATE_LIMITER",
