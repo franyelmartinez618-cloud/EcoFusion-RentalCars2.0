@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from sqlalchemy import create_engine, inspect, text
 
@@ -88,14 +89,17 @@ class ProductionMigrationTests(unittest.TestCase):
 
     def test_census_address_tokens_round_trip_and_reject_bad_input(self):
         address = "123 Main Street, San Jose, CA 95112"
-        token = encode_census_address_token(address)
-        self.assertEqual(decode_census_address_token(token), address)
-        with self.assertRaises(ValueError):
-            decode_census_address_token("../../outside-california")
+        with patch("main.EDGE_GATE_SECRET", "test-edge-gate-secret-with-at-least-32-characters"):
+            token = encode_census_address_token(address)
+            self.assertNotIn("Main Street", token)
+            self.assertEqual(decode_census_address_token(token), address)
+            with self.assertRaises(ValueError):
+                decode_census_address_token("../../outside-california")
 
     def test_census_address_token_normalizes_whitespace(self):
-        token = encode_census_address_token("  123 Main Street,   San Jose, CA 95112 ")
-        self.assertEqual(decode_census_address_token(token), "123 Main Street, San Jose, CA 95112")
+        with patch("main.EDGE_GATE_SECRET", "test-edge-gate-secret-with-at-least-32-characters"):
+            token = encode_census_address_token("  123 Main Street,   San Jose, CA 95112 ")
+            self.assertEqual(decode_census_address_token(token), "123 Main Street, San Jose, CA 95112")
 
 
     def test_reservation_location_columns_are_added_idempotently(self):
