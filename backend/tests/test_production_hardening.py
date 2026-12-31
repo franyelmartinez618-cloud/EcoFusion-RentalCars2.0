@@ -11,6 +11,9 @@ from main import (
     normalize_california_search,
     persona_one_time_link,
     persona_inquiry_id_from_event,
+    encode_census_address_token,
+    decode_census_address_token,
+    vehicle_image_extension,
 )
 
 
@@ -82,6 +85,17 @@ class ProductionMigrationTests(unittest.TestCase):
         self.assertEqual(normalize_california_search("San José"), "san jose")
         self.assertEqual(normalize_california_search("LOS ÁNGELES"), "los angeles")
         self.assertEqual(normalize_california_search("SFO TERMINAL"), "sfo terminal")
+
+    def test_census_address_tokens_round_trip_and_reject_bad_input(self):
+        address = "123 Main Street, San Jose, CA 95112"
+        token = encode_census_address_token(address)
+        self.assertEqual(decode_census_address_token(token), address)
+        with self.assertRaises(ValueError):
+            decode_census_address_token("../../outside-california")
+
+    def test_census_address_token_normalizes_whitespace(self):
+        token = encode_census_address_token("  123 Main Street,   San Jose, CA 95112 ")
+        self.assertEqual(decode_census_address_token(token), "123 Main Street, San Jose, CA 95112")
 
 
     def test_reservation_location_columns_are_added_idempotently(self):
