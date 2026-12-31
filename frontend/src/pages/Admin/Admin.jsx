@@ -21,7 +21,7 @@ const moduleDefs = moduleGroups.flatMap(({ items }) => items);
 
 const collectionFields = {
     vehicles: ["id", "name", "slug", "category", "pricePerDay", "seats", "transmission", "fuel", "color", "year", "luggage", "description", "features", "gallery", "location", "status", "imageUrl", "offerEnabled", "offerTitle", "offerDiscountPercent"],
-    reservations: ["id", "customer", "vehicle", "pickupAt", "returnAt", "identityStatus", "agreementStatus", "status", "total", "currency"],
+    reservations: ["id", "customer", "vehicle", "pickupLocation", "returnLocation", "pickupAt", "returnAt", "identityStatus", "agreementStatus", "status", "total", "currency"],
     customers: ["id", "name", "email", "phone", "status", "contactVerified", "phoneVerified", "ageVerified", "identityStatus", "createdAt"],
     payments: ["id", "reservation", "customer", "amount", "status", "method", "date", "squareStatus"],
     reviews: ["id", "name", "email", "vehicle", "rating", "status", "quote", "createdAt"],
