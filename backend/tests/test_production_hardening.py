@@ -13,6 +13,7 @@ from main import (
     persona_inquiry_id_from_event,
     encode_census_address_token,
     decode_census_address_token,
+    vehicle_image_extension,
 )
 
 
@@ -95,6 +96,12 @@ class ProductionMigrationTests(unittest.TestCase):
     def test_census_address_token_normalizes_whitespace(self):
         token = encode_census_address_token("  123 Main Street,   San Jose, CA 95112 ")
         self.assertEqual(decode_census_address_token(token), "123 Main Street, San Jose, CA 95112")
+
+    def test_vehicle_image_upload_checks_file_signature(self):
+        self.assertEqual(vehicle_image_extension("image/png", b"\\x89PNG\\r\\n\\x1a\\nrest"), "png")
+        self.assertEqual(vehicle_image_extension("image/webp", b"RIFF0000WEBPrest"), "webp")
+        self.assertEqual(vehicle_image_extension("image/jpeg", b"not-a-jpeg"), "")
+        self.assertEqual(vehicle_image_extension("text/plain", b"hello world"), "")
 
 
     def test_reservation_location_columns_are_added_idempotently(self):
