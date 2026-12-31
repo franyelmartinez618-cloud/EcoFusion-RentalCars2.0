@@ -5005,6 +5005,28 @@ def delete_vehicle(
 # RESERVATIONS
 # ============================================================
 
+def reservation_location_label(s: DBSession, location_id: Optional[int], external_place_id: Optional[str], fallback: str) -> str:
+    """Return a verified pickup/return label without storing Google address content."""
+    if external_place_id:
+        external_ref = str(external_place_id).strip()
+        if external_ref.startswith("census_"):
+            try:
+                return decode_census_address_token(external_ref[7:])
+            except ValueError:
+                return fallback
+        if GOOGLE_PLACES_API_KEY:
+            try:
+                result = verify_california_google_place(external_ref)
+                return str(result.get("address") or result.get("name") or fallback)
+            except HTTPException:
+                return fallback
+    if location_id:
+        location = s.get(Location, location_id)
+        if location:
+            return str(location.name or fallback)
+    return fallback
+
+
 @app.get("/api/v1/account/reservations")
 def my_reservations(
     request: Request,
@@ -5051,6 +5073,8 @@ def my_reservations(
             "vehicle": v.name,
             "pickupAt": r.pickup_at.isoformat(),
             "returnAt": r.return_at.isoformat(),
+            "pickupLocation": reservation_location_label(s, r.pickup_location_id, r.pickup_place_id, "Lugar de recogida por confirmar"),
+            "returnLocation": reservation_location_label(s, r.return_location_id, r.return_place_id, "Lugar de devolución por confirmar"),
             "status": r.status,
             "total": float(r.total),
             "currency": r.currency,
@@ -5187,8 +5211,8 @@ def build_rental_agreement_payload(s: DBSession, reservation: Reservation, custo
             "vehicle": vehicle.name,
             "pickupAt": reservation.pickup_at.isoformat(),
             "returnAt": reservation.return_at.isoformat(),
-            "pickupLocation": pickup_location.name if pickup_location else "Según confirmación de recogida",
-            "returnLocation": return_location.name if return_location else "Según confirmación de devolución",
+            "pickupLocation": reservation_location_label(s, reservation.pickup_location_id, reservation.pickup_place_id, "Según confirmación de recogida"),
+            "returnLocation": reservation_location_label(s, reservation.return_location_id, reservation.return_place_id, "Según confirmación de devolución"),
             "days": days,
         },
         "renter": {"name": renter_name, "email": customer.email or user.email},
@@ -7143,6 +7167,8 @@ def admin_reservations(
             "agreementSignedAt": agreements[r.id].signed_at.isoformat() if r.id in agreements and agreements[r.id].signed_at else None,
             "pickupAt": r.pickup_at.isoformat(),
             "returnAt": r.return_at.isoformat(),
+            "pickupLocation": reservation_location_label(s, r.pickup_location_id, r.pickup_place_id, "Lugar de recogida por confirmar"),
+            "returnLocation": reservation_location_label(s, r.return_location_id, r.return_place_id, "Lugar de devolución por confirmar"),
             "total": float(r.total),
             "currency": r.currency,
         }
