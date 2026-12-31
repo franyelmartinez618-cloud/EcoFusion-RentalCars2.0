@@ -7,6 +7,7 @@ function normalize(value) {
 }
 
 function displayLocation(location) {
+    if (location.address) return location.address;
     return [location.city || location.name, location.region || "California", location.countryCode || "US"]
         .filter(Boolean)
         .join(" · ");
@@ -49,7 +50,6 @@ export default function LocationAutocomplete({
     const [query, setQuery] = useState("");
     const [open, setOpen] = useState(false);
     const [remote, setRemote] = useState([]);
-    const [googleConfigured, setGoogleConfigured] = useState(false);
     const [loading, setLoading] = useState(false);
     const [activeIndex, setActiveIndex] = useState(0);
     const [error, setError] = useState("");
@@ -101,7 +101,6 @@ export default function LocationAutocomplete({
                 const result = await apiClient.searchCaliforniaLocations(query.trim());
                 if (active) {
                     setRemote(Array.isArray(result?.suggestions) ? result.suggestions : []);
-                    setGoogleConfigured(Boolean(result?.configured));
                 }
             } catch (requestError) {
                 if (active) {
@@ -124,6 +123,26 @@ export default function LocationAutocomplete({
         setOpen(false);
         setActiveIndex(0);
         setError("");
+    };
+
+    const resolveTypedAddress = async () => {
+        setLoading(true);
+        setError("");
+        try {
+            const location = await apiClient.resolveCaliforniaAddress(query.trim());
+            onResolved?.(location);
+            onChange(String(location.id));
+            setQuery(displayLocation(location));
+            setOpen(false);
+            setRemote([]);
+            setActiveIndex(0);
+        } catch (requestError) {
+            setError(requestError.message || (es
+                ? "No pudimos validar esta dirección. Comprueba el número, la calle, la ciudad y el ZIP."
+                : "We could not validate this address. Check the street number, street, city and ZIP."));
+        } finally {
+            setLoading(false);
+        }
     };
 
     const chooseRemote = async (place) => {
@@ -245,12 +264,18 @@ export default function LocationAutocomplete({
                         {loading && <p className="location-autocomplete__status">{es ? "Buscando dirección…" : "Searching address…"}</p>}
                         {!loading && !groups.length && !visibleRemote.length && (
                             <p className="location-autocomplete__status">
-                                {googleConfigured
-                                    ? emptyMessage
-                                    : (es
-                                        ? "No encontramos coincidencias locales. La búsqueda de direcciones requiere Google Places; prueba con aeropuerto, ciudad o condado."
-                                        : "No local match found. Street address search requires Google Places; try an airport, city or county.")}
+                                {emptyMessage}
                             </p>
+                        )}
+                        {!groups.length && !visibleRemote.length && query.trim().length >= 12 && /\d/.test(query) && (
+                            <button
+                                className="location-autocomplete__address-action"
+                                type="button"
+                                disabled={loading}
+                                onClick={() => void resolveTypedAddress()}
+                            >
+                                {es ? "Validar dirección completa en California" : "Validate full California address"}
+                            </button>
                         )}
                         {error && <p className="location-autocomplete__error" role="alert">{error}</p>}
                         {visibleRemote.length > 0 && <div className="location-autocomplete__google">Powered by Google</div>}
@@ -258,9 +283,11 @@ export default function LocationAutocomplete({
                 )}
             </div>
             <small className="location-autocomplete__hint">
-                {selected?.placeId
-                    ? "Powered by Google"
-                    : (es ? "California, Estados Unidos · búsqueda local instantánea" : "California, United States · instant local search")}
+                {selected?.source === "census"
+                    ? (es ? "Dirección contrastada con el geocodificador del Censo de EE. UU." : "Address checked with the U.S. Census Geocoder")
+                    : selected?.placeId
+                        ? "Powered by Google"
+                        : (es ? "California, Estados Unidos · búsqueda local instantánea" : "California, United States · instant local search")}
             </small>
         </div>
     );
