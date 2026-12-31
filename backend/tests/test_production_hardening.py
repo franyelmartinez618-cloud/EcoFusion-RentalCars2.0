@@ -17,6 +17,7 @@ from main import (
     encode_census_address_token,
     decode_census_address_token,
     LocationResolvePayload,
+    reservation_location_label,
 )
 
 
@@ -83,6 +84,19 @@ class ProductionMigrationTests(unittest.TestCase):
         self.assertFalse(identity_documents_are_complete({"driver_license_front", "driver_license_back", "government_id_front"}))
         self.assertFalse(identity_documents_are_complete({"driver_license", "government_id_front", "government_id_back"}))
         self.assertFalse(identity_documents_are_complete({"driver_license_front", "driver_license_back", "government_id"}))
+
+    def test_census_reservation_location_label_decrypts_the_selected_address(self):
+        address = "123 Main Street, San Jose, CA 95112"
+        with patch("main.EDGE_GATE_SECRET", "test-edge-gate-secret-with-at-least-32-characters"):
+            token = "census_" + encode_census_address_token(address)
+            self.assertEqual(
+                reservation_location_label(None, None, token, "Pending"),
+                address,
+            )
+            self.assertEqual(
+                reservation_location_label(None, None, "census_invalid", "Pending"),
+                "Pending",
+            )
 
     def test_google_places_resolve_accepts_session_token_and_rejects_invalid_tokens(self):
         token = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
