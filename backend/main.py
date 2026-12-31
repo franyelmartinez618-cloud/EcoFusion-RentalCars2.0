@@ -2543,6 +2543,7 @@ class AdminRecoveryEmailCompletePayload(BaseModel):
 
 class LocationResolvePayload(BaseModel):
     place_id: str = Field(min_length=10, max_length=256)
+    session_token: Optional[str] = Field(default=None, min_length=16, max_length=256, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class ContactInquiryCreate(BaseModel):
@@ -4421,6 +4422,7 @@ def normalize_california_search(value: str) -> str:
 @app.get("/api/v1/locations/search")
 async def search_california_locations(
     query: str = Query(min_length=1, max_length=120),
+    session_token: Optional[str] = Query(default=None, min_length=16, max_length=256, pattern=r"^[A-Za-z0-9_-]+$"),
     s: DBSession = Depends(db),
 ):
     normalized_query = normalize_california_search(query).strip()
@@ -4475,7 +4477,7 @@ async def search_california_locations(
                 }
             },
             "languageCode": "en",
-            "sessionToken": secrets.token_urlsafe(18),
+            "sessionToken": session_token or secrets.token_urlsafe(18),
         }
         try:
             async with httpx.AsyncClient(timeout=4) as client:
@@ -4507,20 +4509,23 @@ async def search_california_locations(
         "suggestions": suggestions[:5],
     }
 
-def verify_california_google_place(place_id: str) -> dict:
+def verify_california_google_place(place_id: str, session_token: Optional[str] = None) -> dict:
     """Resolve a Place ID and verify it belongs to California; retain no Google content."""
     place_id = str(place_id or "").strip()
     if not GOOGLE_PLACES_API_KEY:
         raise HTTPException(503, "La búsqueda de direcciones de California aún no está configurada.")
     if not re.fullmatch(r"[A-Za-z0-9_-]{10,256}", place_id):
         raise HTTPException(422, "La ubicación seleccionada no es válida.")
+    if session_token and not re.fullmatch(r"[A-Za-z0-9_-]{16,256}", session_token):
+        raise HTTPException(422, "La sesión de búsqueda no es válida. Vuelve a seleccionar la dirección.")
 
     try:
         response = httpx.get(
             f"https://places.googleapis.com/v1/places/{quote(place_id, safe='')}",
+            params={"sessionToken": session_token} if session_token else None,
             headers={
                 "X-Goog-Api-Key": GOOGLE_PLACES_API_KEY,
-                "X-Goog-FieldMask": "id,displayName,formattedAddress,addressComponents,location",
+                "X-Goog-FieldMask": "id,formattedAddress,addressComponents,location",
             },
             timeout=8,
         )
@@ -4558,10 +4563,11 @@ def verify_california_google_place(place_id: str) -> dict:
 
     # Names, formatted addresses and components are returned only for this
     # short-lived selection UI. They are never persisted in the database.
+    formatted_address = str(details.get("formattedAddress") or "").strip()
     return {
         "id": f"google:{place_id}",
         "placeId": place_id,
-        "name": str((details.get("displayName") or {}).get("text") or "").strip(),
+        "name": formatted_address.split(",")[0].strip() if formatted_address else city,
         "city": city,
         "region": "California",
         "countryCode": "US",
@@ -4573,7 +4579,7 @@ def verify_california_google_place(place_id: str) -> dict:
 
 @app.post("/api/v1/locations/resolve")
 def resolve_california_location(payload: LocationResolvePayload):
-    return verify_california_google_place(payload.place_id)
+    return verify_california_google_place(payload.place_id, payload.session_token)
 
 
 
