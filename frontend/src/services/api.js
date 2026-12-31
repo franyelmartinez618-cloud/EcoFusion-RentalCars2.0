@@ -44,6 +44,7 @@ function errorFromResponse(response, data) {
   const providerMessage = {
     EMAIL_PROVIDER_NOT_CONFIGURED: "El correo de recuperación todavía no está conectado. No se ha enviado ningún código.",
     EMAIL_DELIVERY_FAILED: "El servicio de correo no aceptó el mensaje. No se ha enviado ningún código; revisa la conexión del correo remitente.",
+    MEDIA_STORAGE_NOT_CONFIGURED: "La carga directa de fotos todavía no está activada. El bucket R2 y sus credenciales deben configurarse primero.",
   }[code];
   const message = providerMessage
     || (response.status >= 500 || (detailMessage && internalDetail.test(detailMessage))
@@ -215,6 +216,11 @@ export const apiClient = {
   adminCustomers: () => api("/admin/customers"),
   adminInvoices: () => api("/admin/invoices"),
   adminCreateVehicle: (payload) => api("/admin/vehicles", { method: "POST", body: JSON.stringify(payload) }),
+  adminUploadVehicleImage: (file) => {
+    const form = new FormData();
+    form.append("file", file);
+    return api("/admin/media", { method: "POST", body: form });
+  },
   adminUpdateVehicle: (id, payload) => api(`/admin/vehicles/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(payload) }),
   adminUpdateVehicleStatus: (id, status) => api(`/admin/vehicles/${encodeURIComponent(id)}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
   adminDeleteVehicle: (id) => api(`/admin/vehicles/${encodeURIComponent(id)}`, { method: "DELETE" }),
