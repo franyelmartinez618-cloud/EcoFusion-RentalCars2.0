@@ -9,6 +9,7 @@ import secrets
 import time
 import uuid
 import threading
+import zlib
 import re
 import unicodedata
 from pathlib import Path
@@ -52,6 +53,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.mysql import BIGINT, MEDIUMBLOB
 from cryptography.fernet import Fernet, InvalidToken
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from legal_documents import render_signed_rental_packet_pdf
 
 from sqlalchemy.exc import IntegrityError
@@ -4584,11 +4586,23 @@ def resolve_california_location(payload: LocationResolvePayload):
     return verify_california_google_place(payload.place_id)
 
 
+def census_address_cipher() -> AESGCM:
+    """Derive a dedicated authenticated-encryption key from the stable edge secret."""
+    if len(EDGE_GATE_SECRET) < 32:
+        raise ValueError("Census address encryption is not configured.")
+    key = hashlib.sha256(b"frankey-census-address-v1:" + EDGE_GATE_SECRET.encode("utf-8")).digest()
+    return AESGCM(key)
+
+
 def encode_census_address_token(address: str) -> str:
+    """Encrypt an address into a compact token so reservation rows do not store it in clear text."""
     cleaned = " ".join(str(address or "").strip().split())
     if len(cleaned) < 12 or len(cleaned) > 170:
         raise ValueError("Address length is outside the supported range.")
-    token = base64.urlsafe_b64encode(cleaned.encode("utf-8")).decode("ascii").rstrip("=")
+    nonce = secrets.token_bytes(12)
+    compressed = zlib.compress(cleaned.encode("utf-8"), level=9)
+    encrypted = census_address_cipher().encrypt(nonce, compressed, b"frankey-census-location-v1")
+    token = base64.urlsafe_b64encode(nonce + encrypted).decode("ascii").rstrip("=")
     if len(token) > 240:
         raise ValueError("Address is too long to retain safely in a reservation.")
     return token
@@ -4596,11 +4610,16 @@ def encode_census_address_token(address: str) -> str:
 
 def decode_census_address_token(token: str) -> str:
     raw = str(token or "").strip()
-    if not re.fullmatch(r"[A-Za-z0-9_-]{8,240}", raw):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{24,240}", raw):
         raise ValueError("Invalid Census address token.")
     try:
         padding = "=" * (-len(raw) % 4)
-        address = base64.urlsafe_b64decode(raw + padding).decode("utf-8")
+        payload = base64.urlsafe_b64decode(raw + padding)
+        if len(payload) < 29:
+            raise ValueError("Invalid Census address token.")
+        nonce, encrypted = payload[:12], payload[12:]
+        compressed = census_address_cipher().decrypt(nonce, encrypted, b"frankey-census-location-v1")
+        address = zlib.decompress(compressed).decode("utf-8")
     except Exception as exc:
         raise ValueError("Invalid Census address token.") from exc
     if len(address) < 12 or len(address) > 170:
