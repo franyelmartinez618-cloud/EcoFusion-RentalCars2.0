@@ -10,10 +10,14 @@ import AdminVehicleEditor from "../../components/AdminVehicleEditor/AdminVehicle
 import NotificationInbox from "../../components/NotificationInbox/NotificationInbox";
 import "./Admin.css";
 
-const moduleDefs = [
-    ["overview", "📚"], ["vehicles", "🚗"], ["reservations", "🗓️"], ["customers", "👥"], ["identity", "🪪"], ["payments", "💳"],
-    ["reviews", "⭐"], ["content", "📖"], ["support", "🎧"], ["maintenance", "🛠️"], ["security", "🔐"], ["notifications", "🔔"],
+const moduleGroups = [
+    { key: "general", es: "GENERAL", en: "GENERAL", items: [["overview", "📊"]] },
+    { key: "operations", es: "OPERACIÓN", en: "OPERATIONS", items: [["vehicles", "🚗"], ["reservations", "🗓️"], ["customers", "👥"], ["payments", "💳"]] },
+    { key: "experience", es: "CLIENTES Y EXPERIENCIA", en: "CUSTOMER EXPERIENCE", items: [["identity", "🪪"], ["reviews", "⭐"], ["support", "🎧"]] },
+    { key: "management", es: "GESTIÓN DEL NEGOCIO", en: "BUSINESS MANAGEMENT", items: [["content", "📖"], ["maintenance", "🛠️"]] },
+    { key: "system", es: "SISTEMA", en: "SYSTEM", items: [["notifications", "🔔"], ["security", "🔐"]] },
 ];
+const moduleDefs = moduleGroups.flatMap(({ items }) => items);
 
 const collectionFields = {
     vehicles: ["id", "name", "slug", "category", "pricePerDay", "seats", "transmission", "fuel", "color", "year", "luggage", "description", "features", "gallery", "location", "status", "imageUrl", "offerEnabled", "offerTitle", "offerDiscountPercent"],
@@ -689,7 +693,16 @@ function Admin() {
     return <div className="admin-app">
         <aside className="admin-sidebar">
             <div className="admin-brand" aria-label="Frankey RentalsCars — Panel administrativo"><img className="admin-brand__mark-image" src="/frankey-logo-mark.webp" alt="" aria-hidden="true" /><span className="admin-brand__label">Panel administrativo</span></div>
-            <nav>{moduleDefs.map(([key, icon]) => <button key={key} className={active === key ? "is-active" : ""} type="button" onClick={() => setActive(key)}><span className="admin-nav-icon" aria-hidden="true">{icon}</span>{titles[key] || (key === "notifications" ? (language === "es" ? "Notificaciones" : "Notifications") : key)}{key === "notifications" && unreadNotificationCount > 0 && <span className="admin-nav-badge" aria-label={language === "es" ? `${unreadNotificationCount} sin leer` : `${unreadNotificationCount} unread`}>{unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}</span>}</button>)}</nav>
+            <nav aria-label={language === "es" ? "Navegación administrativa" : "Administrator navigation"}>
+                {moduleGroups.map((group) => <div className="admin-nav-group" key={group.key}>
+                    <span className="admin-nav-group__label">{language === "es" ? group.es : group.en}</span>
+                    {group.items.map(([key, icon]) => <button key={key} className={active === key ? "is-active" : ""} type="button" aria-current={active === key ? "page" : undefined} onClick={() => setActive(key)}>
+                        <span className="admin-nav-icon" aria-hidden="true">{icon}</span>
+                        {titles[key] || (key === "notifications" ? (language === "es" ? "Notificaciones" : "Notifications") : key)}
+                        {key === "notifications" && unreadNotificationCount > 0 && <span className="admin-nav-badge" aria-label={language === "es" ? (unreadNotificationCount + " sin leer") : (unreadNotificationCount + " unread")}>{unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}</span>}
+                    </button>)}
+                </div>)}
+            </nav>
         </aside>
         <main className="admin-main">
             <header className="admin-topbar">
