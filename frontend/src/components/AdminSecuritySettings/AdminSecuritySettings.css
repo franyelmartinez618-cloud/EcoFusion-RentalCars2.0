@@ -111,3 +111,15 @@ html[data-theme="dark"] .admin-integration-ready{border-color:#397d5d;background
   .admin-integrations--simple{padding:12px}
   .admin-integrations--simple .admin-integration-card{padding:13px}
 }
+
+
+/* Clear, operator-friendly service summary cards. */
+.admin-service-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:18px}
+.admin-service-card{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:12px;min-width:0;padding:16px;border:1px solid var(--color-border);border-radius:14px;background:var(--color-card)}
+.admin-service-card__icon{display:grid;place-items:center;width:40px;height:40px;border:1px solid var(--color-border);border-radius:12px;background:var(--color-surface);font-size:19px}
+.admin-service-card__content{min-width:0}
+.admin-service-card__content h3{margin:1px 0 5px;color:var(--color-text);font-size:13px;line-height:1.35}
+.admin-service-card__content p{margin:0;color:var(--color-text-secondary);font-size:11px;line-height:1.6}
+.admin-service-card>.security-status{grid-column:2;justify-self:start;margin-top:1px}
+@media(max-width:900px){.admin-service-grid{grid-template-columns:1fr 1fr}}
+@media(max-width:600px){.admin-service-grid{grid-template-columns:1fr;padding:13px}.admin-service-card{padding:14px}}
