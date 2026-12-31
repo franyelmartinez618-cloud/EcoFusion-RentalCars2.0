@@ -565,7 +565,12 @@ function Reservations({ t, reservations, payments = [], language = "es", payment
                 const canPay = status === "CONFIRMED" && agreementStatus === "SIGNED" && paymentAvailable && !paymentCompleted;
                 const dateRange = r.dates || [formatDate(r.pickupAt), formatDate(r.returnAt)].filter(Boolean).join(" – ");
                 return <article className="account-list-row account-reservation-row" key={r.id}>
-                    <div><strong>{r.vehicle}</strong><span>{r.id} · {dateRange}</span></div>
+                    <div><strong>{r.vehicle}</strong><span>{r.id} · {dateRange}</span>
+                        {(r.pickupLocation || r.returnLocation) && <small className="account-reservation-row__locations">
+                            {r.pickupLocation && <span>{es ? "Recogida" : "Pickup"}: {r.pickupLocation}</span>}
+                            {r.returnLocation && <span>{es ? "Devolución" : "Return"}: {r.returnLocation}</span>}
+                        </small>}
+                    </div>
                     <div className="account-reservation-row__total"><strong>{money(r.total, r.currency)}</strong><span className={statusClass(r.status)}>{status.replaceAll("_", " ")}</span>{paymentCompleted && <small>{paymentStatus === "DEMO_PAID" || payment?.provider === "demo"
                         ? (es ? "Pago de prueba completado · sin cobro real" : "Test payment completed · no real charge")
                         : (es ? "Pago confirmado por Square" : "Payment confirmed by Square")}</small>}</div>

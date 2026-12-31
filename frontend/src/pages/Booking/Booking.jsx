@@ -45,11 +45,12 @@ function Booking() {
 
     useEffect(() => {
         let active = true;
-        const placeIds = [...new Set([pickupLocationId, returnLocationId]
-            .filter((value) => String(value).startsWith("google:"))
-            .map((value) => String(value).slice(7)))];
-        if (!placeIds.length) return undefined;
-        Promise.all(placeIds.map((placeId) => apiClient.resolveCaliforniaLocation(placeId)))
+        const placeRefs = [...new Set([pickupLocationId, returnLocationId]
+            .filter((value) => String(value).startsWith("google:") || String(value).startsWith("census:")))];
+        if (!placeRefs.length) return undefined;
+        Promise.all(placeRefs.map((value) => String(value).startsWith("census:")
+            ? apiClient.resolveCaliforniaAddressToken(String(value).slice(7))
+            : apiClient.resolveCaliforniaLocation(String(value).slice(7))))
             .then((rows) => {
                 if (active) setResolvedLocations(rows);
             })
@@ -141,6 +142,10 @@ function Booking() {
         const returnAt = `${returnDate}T${returnTime}:00`;
         const pickupUsesGoogle = pickupLocationId.startsWith("google:");
         const returnUsesGoogle = returnLocationId.startsWith("google:");
+        const pickupUsesCensus = pickupLocationId.startsWith("census:");
+        const returnUsesCensus = returnLocationId.startsWith("census:");
+        const pickupUsesExternal = pickupUsesGoogle || pickupUsesCensus;
+        const returnUsesExternal = returnUsesGoogle || returnUsesCensus;
         const pickupLocation = activeLocations.find((item) => String(item.id) === pickupLocationId);
         const returnLocation = activeLocations.find((item) => String(item.id) === returnLocationId);
         setBusy(true);
@@ -155,11 +160,11 @@ function Booking() {
             if (!check?.available) {
                 throw new Error(language === "es" ? "Este vehículo no está disponible para esas fechas. Elige otras fechas o un vehículo diferente." : "This vehicle is not available for those dates. Choose other dates or another vehicle.");
             }
-            const needsCatalogRefresh = (!pickupUsesGoogle && !Number.isSafeInteger(Number(pickupLocationId)))
-                || (!returnUsesGoogle && !Number.isSafeInteger(Number(returnLocationId)));
+            const needsCatalogRefresh = (!pickupUsesExternal && !Number.isSafeInteger(Number(pickupLocationId)))
+                || (!returnUsesExternal && !Number.isSafeInteger(Number(returnLocationId)));
             const latestLocations = needsCatalogRefresh ? await apiClient.locations() : activeLocations;
             const resolveCatalogId = (value, selected) => {
-                if (value.startsWith("google:")) return null;
+                if (value.startsWith("google:") || value.startsWith("census:")) return null;
                 if (Number.isSafeInteger(Number(value))) return Number(value);
                 const code = selected?.code || value.replace(/^LOC-/, "");
                 const match = latestLocations.find((item) => item.code === code);
@@ -177,10 +182,14 @@ function Booking() {
                 vehicle_id: Number(vehicle.id),
                 pickup_at: pickupAt,
                 return_at: returnAt,
-                pickup_location_id: pickupUsesGoogle ? null : resolvedPickupId,
-                return_location_id: returnUsesGoogle ? null : resolvedReturnId,
-                pickup_place_id: pickupUsesGoogle ? (pickupLocation?.placeId || pickupLocationId.slice(7)) : null,
-                return_place_id: returnUsesGoogle ? (returnLocation?.placeId || returnLocationId.slice(7)) : null,
+                pickup_location_id: pickupUsesExternal ? null : resolvedPickupId,
+                return_location_id: returnUsesExternal ? null : resolvedReturnId,
+                pickup_place_id: pickupUsesGoogle
+                    ? (pickupLocation?.placeId || pickupLocationId.slice(7))
+                    : pickupUsesCensus ? `census_${pickupLocation?.placeId || pickupLocationId.slice(7)}` : null,
+                return_place_id: returnUsesGoogle
+                    ? (returnLocation?.placeId || returnLocationId.slice(7))
+                    : returnUsesCensus ? `census_${returnLocation?.placeId || returnLocationId.slice(7)}` : null,
                 currency: "USD",
                 notes: "",
             });

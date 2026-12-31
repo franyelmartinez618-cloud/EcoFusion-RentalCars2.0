@@ -563,3 +563,5 @@ html[data-theme="dark"] .identity-notice-at-collection p{
 .account-book-another:focus-visible{outline:3px solid color-mix(in srgb,var(--color-primary) 52%,transparent);outline-offset:3px}
 @media(max-width:850px){.account-hero .account-book-another{width:100%}}
 @media(prefers-reduced-motion:reduce){.account-book-another{transition:none}.account-book-another:hover{transform:none}}
+
+.account-reservation-row__locations{display:grid;gap:3px;margin-top:5px;color:var(--color-text-secondary);font-size:10px;line-height:1.4;overflow-wrap:anywhere}

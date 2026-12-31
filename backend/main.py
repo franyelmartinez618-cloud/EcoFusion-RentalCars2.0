@@ -9,6 +9,7 @@ import secrets
 import time
 import uuid
 import threading
+import zlib
 import re
 import unicodedata
 from pathlib import Path
@@ -52,6 +53,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.mysql import BIGINT, MEDIUMBLOB
 from cryptography.fernet import Fernet, InvalidToken
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from legal_documents import render_signed_rental_packet_pdf
 
 from sqlalchemy.exc import IntegrityError
@@ -2543,6 +2545,15 @@ class AdminRecoveryEmailCompletePayload(BaseModel):
 
 class LocationResolvePayload(BaseModel):
     place_id: str = Field(min_length=10, max_length=256)
+    session_token: Optional[str] = Field(default=None, min_length=16, max_length=256, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class LocationAddressResolvePayload(BaseModel):
+    address: str = Field(min_length=12, max_length=170)
+
+
+class LocationAddressTokenResolvePayload(BaseModel):
+    address_token: str = Field(min_length=8, max_length=240, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class ContactInquiryCreate(BaseModel):
@@ -4421,6 +4432,7 @@ def normalize_california_search(value: str) -> str:
 @app.get("/api/v1/locations/search")
 async def search_california_locations(
     query: str = Query(min_length=1, max_length=120),
+    session_token: Optional[str] = Query(default=None, min_length=16, max_length=256, pattern=r"^[A-Za-z0-9_-]+$"),
     s: DBSession = Depends(db),
 ):
     normalized_query = normalize_california_search(query).strip()
@@ -4475,7 +4487,7 @@ async def search_california_locations(
                 }
             },
             "languageCode": "en",
-            "sessionToken": secrets.token_urlsafe(18),
+            "sessionToken": session_token or secrets.token_urlsafe(18),
         }
         try:
             async with httpx.AsyncClient(timeout=4) as client:
@@ -4507,20 +4519,23 @@ async def search_california_locations(
         "suggestions": suggestions[:5],
     }
 
-def verify_california_google_place(place_id: str) -> dict:
+def verify_california_google_place(place_id: str, session_token: Optional[str] = None) -> dict:
     """Resolve a Place ID and verify it belongs to California; retain no Google content."""
     place_id = str(place_id or "").strip()
     if not GOOGLE_PLACES_API_KEY:
         raise HTTPException(503, "La búsqueda de direcciones de California aún no está configurada.")
     if not re.fullmatch(r"[A-Za-z0-9_-]{10,256}", place_id):
         raise HTTPException(422, "La ubicación seleccionada no es válida.")
+    if session_token and not re.fullmatch(r"[A-Za-z0-9_-]{16,256}", session_token):
+        raise HTTPException(422, "La sesión de búsqueda no es válida. Vuelve a seleccionar la dirección.")
 
     try:
         response = httpx.get(
             f"https://places.googleapis.com/v1/places/{quote(place_id, safe='')}",
+            params={"sessionToken": session_token} if session_token else None,
             headers={
                 "X-Goog-Api-Key": GOOGLE_PLACES_API_KEY,
-                "X-Goog-FieldMask": "id,displayName,formattedAddress,addressComponents,location",
+                "X-Goog-FieldMask": "id,formattedAddress,addressComponents,location",
             },
             timeout=8,
         )
@@ -4558,10 +4573,11 @@ def verify_california_google_place(place_id: str) -> dict:
 
     # Names, formatted addresses and components are returned only for this
     # short-lived selection UI. They are never persisted in the database.
+    formatted_address = str(details.get("formattedAddress") or "").strip()
     return {
         "id": f"google:{place_id}",
         "placeId": place_id,
-        "name": str((details.get("displayName") or {}).get("text") or "").strip(),
+        "name": formatted_address.split(",")[0].strip() if formatted_address else city,
         "city": city,
         "region": "California",
         "countryCode": "US",
@@ -4573,9 +4589,136 @@ def verify_california_google_place(place_id: str) -> dict:
 
 @app.post("/api/v1/locations/resolve")
 def resolve_california_location(payload: LocationResolvePayload):
-    return verify_california_google_place(payload.place_id)
+    return verify_california_google_place(payload.place_id, payload.session_token)
 
 
+def census_address_cipher() -> AESGCM:
+    """Derive a dedicated authenticated-encryption key from the stable edge secret."""
+    if len(EDGE_GATE_SECRET) < 32:
+        raise ValueError("Census address encryption is not configured.")
+    key = hashlib.sha256(b"frankey-census-address-v1:" + EDGE_GATE_SECRET.encode("utf-8")).digest()
+    return AESGCM(key)
+
+
+def encode_census_address_token(address: str) -> str:
+    """Encrypt an address into a compact token so reservation rows do not store it in clear text."""
+    cleaned = " ".join(str(address or "").strip().split())
+    if len(cleaned) < 12 or len(cleaned) > 170:
+        raise ValueError("Address length is outside the supported range.")
+    nonce = secrets.token_bytes(12)
+    compressed = zlib.compress(cleaned.encode("utf-8"), level=9)
+    encrypted = census_address_cipher().encrypt(nonce, compressed, b"frankey-census-location-v1")
+    token = base64.urlsafe_b64encode(nonce + encrypted).decode("ascii").rstrip("=")
+    if len(token) > 240:
+        raise ValueError("Address is too long to retain safely in a reservation.")
+    return token
+
+
+def decode_census_address_token(token: str) -> str:
+    raw = str(token or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{24,240}", raw):
+        raise ValueError("Invalid Census address token.")
+    try:
+        padding = "=" * (-len(raw) % 4)
+        payload = base64.urlsafe_b64decode(raw + padding)
+        if len(payload) < 29:
+            raise ValueError("Invalid Census address token.")
+        nonce, encrypted = payload[:12], payload[12:]
+        compressed = census_address_cipher().decrypt(nonce, encrypted, b"frankey-census-location-v1")
+        address = zlib.decompress(compressed).decode("utf-8")
+    except Exception as exc:
+        raise ValueError("Invalid Census address token.") from exc
+    if len(address) < 12 or len(address) > 170:
+        raise ValueError("Invalid Census address token.")
+    return address
+
+
+def verify_california_census_address(address: str) -> dict:
+    """Geocode a complete street address and reject matches outside California."""
+    cleaned = " ".join(str(address or "").strip().split())
+    if len(cleaned) < 12 or len(cleaned) > 170:
+        raise HTTPException(422, "Escribe una dirección completa con número, calle y ciudad.")
+
+    try:
+        response = httpx.get(
+            "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress",
+            params={
+                "address": cleaned,
+                "benchmark": "Public_AR_Current",
+                "format": "json",
+            },
+            timeout=8,
+        )
+        if response.status_code >= 300:
+            raise HTTPException(502, "El servicio de direcciones no respondió correctamente.")
+        matches = response.json().get("result", {}).get("addressMatches") or []
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("Census address lookup failed (%s)", type(exc).__name__)
+        raise HTTPException(502, "No pudimos validar la dirección. Inténtalo nuevamente.") from exc
+
+    selected = None
+    for candidate in matches[:5]:
+        components = candidate.get("addressComponents") or {}
+        coordinates = candidate.get("coordinates") or {}
+        try:
+            longitude = float(coordinates.get("x"))
+            latitude = float(coordinates.get("y"))
+        except (TypeError, ValueError):
+            continue
+        if (
+            str(components.get("state") or "").upper() == "CA"
+            and 32.50 <= latitude <= 42.02
+            and -124.50 <= longitude <= -114.10
+        ):
+            selected = candidate
+            break
+
+    if not selected:
+        raise HTTPException(
+            422,
+            "No encontramos una coincidencia verificable dentro de California. Revisa el número, la calle, la ciudad y el ZIP.",
+        )
+
+    try:
+        token = encode_census_address_token(cleaned)
+    except ValueError as exc:
+        raise HTTPException(422, "La dirección es demasiado larga. Simplifícala e inténtalo otra vez.") from exc
+
+    components = selected.get("addressComponents") or {}
+    matched_address = str(selected.get("matchedAddress") or cleaned).strip()
+    city = str(components.get("city") or "").strip().title()
+    return {
+        "id": f"census:{token}",
+        "placeId": token,
+        "name": matched_address,
+        "city": city,
+        "region": "California",
+        "countryCode": "US",
+        "address": matched_address,
+        "timezone": "America/Los_Angeles",
+        "active": True,
+        "source": "census",
+    }
+
+
+def verify_census_address_token(token: str) -> dict:
+    try:
+        address = decode_census_address_token(token)
+    except ValueError as exc:
+        raise HTTPException(422, "La dirección seleccionada ya no es válida. Selecciónala nuevamente.") from exc
+    return verify_california_census_address(address)
+
+
+@app.post("/api/v1/locations/resolve-address")
+def resolve_california_address(payload: LocationAddressResolvePayload):
+    return verify_california_census_address(payload.address)
+
+
+@app.post("/api/v1/locations/resolve-address-token")
+def resolve_california_address_token(payload: LocationAddressTokenResolvePayload):
+    return verify_census_address_token(payload.address_token)
 
 
 @app.get("/api/v1/admin/locations")
@@ -4862,6 +5005,28 @@ def delete_vehicle(
 # RESERVATIONS
 # ============================================================
 
+def reservation_location_label(s: DBSession, location_id: Optional[int], external_place_id: Optional[str], fallback: str) -> str:
+    """Return a verified pickup/return label without storing Google address content."""
+    if external_place_id:
+        external_ref = str(external_place_id).strip()
+        if external_ref.startswith("census_"):
+            try:
+                return decode_census_address_token(external_ref[7:])
+            except ValueError:
+                return fallback
+        if GOOGLE_PLACES_API_KEY:
+            try:
+                result = verify_california_google_place(external_ref)
+                return str(result.get("address") or result.get("name") or fallback)
+            except HTTPException:
+                return fallback
+    if location_id:
+        location = s.get(Location, location_id)
+        if location:
+            return str(location.name or fallback)
+    return fallback
+
+
 @app.get("/api/v1/account/reservations")
 def my_reservations(
     request: Request,
@@ -4908,6 +5073,8 @@ def my_reservations(
             "vehicle": v.name,
             "pickupAt": r.pickup_at.isoformat(),
             "returnAt": r.return_at.isoformat(),
+            "pickupLocation": reservation_location_label(s, r.pickup_location_id, r.pickup_place_id, "Lugar de recogida por confirmar"),
+            "returnLocation": reservation_location_label(s, r.return_location_id, r.return_place_id, "Lugar de devolución por confirmar"),
             "status": r.status,
             "total": float(r.total),
             "currency": r.currency,
@@ -5044,8 +5211,8 @@ def build_rental_agreement_payload(s: DBSession, reservation: Reservation, custo
             "vehicle": vehicle.name,
             "pickupAt": reservation.pickup_at.isoformat(),
             "returnAt": reservation.return_at.isoformat(),
-            "pickupLocation": pickup_location.name if pickup_location else "Según confirmación de recogida",
-            "returnLocation": return_location.name if return_location else "Según confirmación de devolución",
+            "pickupLocation": reservation_location_label(s, reservation.pickup_location_id, reservation.pickup_place_id, "Según confirmación de recogida"),
+            "returnLocation": reservation_location_label(s, reservation.return_location_id, reservation.return_place_id, "Según confirmación de devolución"),
             "days": days,
         },
         "renter": {"name": renter_name, "email": customer.email or user.email},
@@ -5621,12 +5788,17 @@ def create_reservation(
         if not return_location:
             raise HTTPException(422, "Return location is not available in California.")
 
-    # Revalidate Google Place IDs at booking time. Only the IDs are saved;
-    # names and formatted addresses returned by Google remain transient.
+    # Revalidate external address selections at booking time. Google Place IDs
+    # and encoded Census address tokens are the only external location values saved.
+    def verify_booking_location(value: str):
+        if str(value).startswith("census_"):
+            return verify_census_address_token(str(value)[7:])
+        return verify_california_google_place(value)
+
     if pickup_place_id:
-        verify_california_google_place(pickup_place_id)
+        verify_booking_location(pickup_place_id)
     if return_place_id:
-        verify_california_google_place(return_place_id)
+        verify_booking_location(return_place_id)
 
     # Lock the selected vehicle row until this booking transaction commits.
     # This serializes competing reservations for the same vehicle on MySQL/TiDB.
@@ -6995,6 +7167,8 @@ def admin_reservations(
             "agreementSignedAt": agreements[r.id].signed_at.isoformat() if r.id in agreements and agreements[r.id].signed_at else None,
             "pickupAt": r.pickup_at.isoformat(),
             "returnAt": r.return_at.isoformat(),
+            "pickupLocation": reservation_location_label(s, r.pickup_location_id, r.pickup_place_id, "Lugar de recogida por confirmar"),
+            "returnLocation": reservation_location_label(s, r.return_location_id, r.return_place_id, "Lugar de devolución por confirmar"),
             "total": float(r.total),
             "currency": r.currency,
         }

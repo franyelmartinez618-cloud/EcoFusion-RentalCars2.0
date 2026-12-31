@@ -150,8 +150,17 @@ export const apiClient = {
   health: () => api("/health"),
   vehicles: () => api("/vehicles"),
   locations: () => api("/locations"),
-  searchCaliforniaLocations: (query) => api("/locations/search?" + new URLSearchParams({ query }).toString()),
-  resolveCaliforniaLocation: (placeId) => api("/locations/resolve", { method: "POST", body: JSON.stringify({ place_id: placeId }) }),
+  searchCaliforniaLocations: (query, sessionToken) => {
+    const params = new URLSearchParams({ query });
+    if (sessionToken) params.set("session_token", sessionToken);
+    return api("/locations/search?" + params.toString());
+  },
+  resolveCaliforniaLocation: (placeId, sessionToken) => api("/locations/resolve", {
+    method: "POST",
+    body: JSON.stringify({ place_id: placeId, ...(sessionToken ? { session_token: sessionToken } : {}) }),
+  }),
+  resolveCaliforniaAddress: (address) => api("/locations/resolve-address", { method: "POST", body: JSON.stringify({ address }) }),
+  resolveCaliforniaAddressToken: (addressToken) => api("/locations/resolve-address-token", { method: "POST", body: JSON.stringify({ address_token: addressToken }) }),
   myReservations: () => api("/account/reservations"),
   myPayments: () => api("/account/payments"),
   paymentOptions: () => api("/account/payment-options"),
