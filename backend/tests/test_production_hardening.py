@@ -1,6 +1,8 @@
 import unittest
 from unittest.mock import patch
 
+from pydantic import ValidationError
+
 from sqlalchemy import create_engine, inspect, text
 
 from main import (
@@ -14,7 +16,7 @@ from main import (
     persona_inquiry_id_from_event,
     encode_census_address_token,
     decode_census_address_token,
-    vehicle_image_extension,
+    LocationResolvePayload,
 )
 
 
@@ -81,6 +83,15 @@ class ProductionMigrationTests(unittest.TestCase):
         self.assertFalse(identity_documents_are_complete({"driver_license_front", "driver_license_back", "government_id_front"}))
         self.assertFalse(identity_documents_are_complete({"driver_license", "government_id_front", "government_id_back"}))
         self.assertFalse(identity_documents_are_complete({"driver_license_front", "driver_license_back", "government_id"}))
+
+    def test_google_places_resolve_accepts_session_token_and_rejects_invalid_tokens(self):
+        token = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+        payload = LocationResolvePayload(place_id="ChIJ12345678901234567890", session_token=token)
+        self.assertEqual(payload.session_token, token)
+        without_token = LocationResolvePayload(place_id="ChIJ12345678901234567890")
+        self.assertIsNone(without_token.session_token)
+        with self.assertRaises(ValidationError):
+            LocationResolvePayload(place_id="ChIJ12345678901234567890", session_token="bad token")
 
     def test_california_search_normalizes_accents_and_case(self):
         self.assertEqual(normalize_california_search("San José"), "san jose")
