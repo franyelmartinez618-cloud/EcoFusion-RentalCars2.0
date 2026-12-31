@@ -96,6 +96,36 @@ jobs:
       - name: Verify the independent admin entry was emitted
         working-directory: frontend
         run: test -s dist-admin/admin.html
+      - name: Install browser runner for responsive smoke tests
+        working-directory: frontend
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+      - name: Start public and admin preview servers
+        working-directory: frontend
+        run: |
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > /tmp/frankey-public-preview.log 2>&1 &
+          npx vite preview --config vite.admin.config.js --host 127.0.0.1 --port 4174 --strictPort > /tmp/frankey-admin-preview.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null && curl -fsS http://127.0.0.1:4174/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/frankey-public-preview.log
+          cat /tmp/frankey-admin-preview.log
+          exit 1
+      - name: Check mobile, tablet and desktop layouts in Chromium
+        working-directory: frontend
+        env:
+          FRANKEY_PUBLIC_PREVIEW_URL: http://127.0.0.1:4173/
+          FRANKEY_ADMIN_PREVIEW_URL: http://127.0.0.1:4174/
+        run: node scripts/responsive-smoke.mjs
+      - name: Upload responsive screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frankey-responsive-smoke
+          path: frontend/test-results/responsive/
+          if-no-files-found: ignore
       - name: Verify admin notifications stay in-app without device prompts
         working-directory: frontend
         run: |
