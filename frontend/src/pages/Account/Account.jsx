@@ -575,7 +575,7 @@ function Reservations({ t, reservations, payments = [], language = "es", payment
                                 <RentalAgreementCard reservation={r} language={language} onSigned={(id) => setSignedIds((current) => current.includes(id) ? current : [...current, id])} />
                                 {agreementStatus === "SIGNED" && <span className="account-agreement-status">{es ? "Contrato firmado" : "Agreement signed"}</span>}
                                 {canPay && <button type="button" className="button button--primary account-pay-now" disabled={payingId === r.id} onClick={() => startCheckout(r)}>{payingId === r.id ? (es ? "Abriendo pago…" : "Opening payment…") : (es ? "Pagar ahora" : "Pay now")} →</button>}
-                                {!paymentAvailable && agreementStatus === "SIGNED" && <p className="account-checkout-message">{es ? "El contrato está firmado. El equipo habilitará el enlace de pago cuando Square esté conectado." : "The agreement is signed. Checkout becomes available once Square is connected."}</p>}
+                                {!paymentAvailable && agreementStatus === "SIGNED" && <p className="account-checkout-message">{es ? "El contrato está firmado. El pago estará disponible cuando la solicitud y el proveedor de pago estén habilitados." : "The agreement is signed. Checkout becomes available when the reservation and payment option are enabled."}</p>}
                                 {paymentAvailable && agreementStatus !== "SIGNED" && <p className="account-checkout-message">{es ? "Firma primero el contrato para habilitar el pago." : "Sign the rental agreement to unlock checkout."}</p>}
                             </>
                         )}
@@ -632,19 +632,32 @@ function Agreements({ reservations, language = "es" }) {
 function Payments({ t, payments, language = "es" }) {
     const es = language === "es";
     return <section className="account-panel">
-        <div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.paymentsKicker}</span><h2>{t.accountPage.paymentHistory}</h2><p>{es ? "Cada transacción queda ligada a su reserva y muestra el estado reportado por el proveedor activo." : "Every transaction is linked to its reservation and shows the status reported by the active provider."}</p></div></div>
+        <div className="account-panel__header"><div><span className="account-kicker">{t.accountPage.paymentsKicker}</span><h2>{t.accountPage.paymentHistory}</h2><p>{es ? "Cada transacción queda ligada a su reserva. Los pagos de prueba de FRANKEY se identifican y no representan un cobro real." : "Every transaction is linked to its reservation and shows the status reported by the active provider."}</p></div></div>
         <PaymentRows payments={payments} language={language} />
     </section>;
 }
 function PaymentRows({ payments, language = "es" }) {
     const es = language === "es";
-    const statusLabels = { PAID: es ? "Pagado" : "Paid", PENDING: es ? "Pendiente" : "Pending", FAILED: es ? "Fallido" : "Failed", CANCELED: es ? "Cancelado" : "Canceled" };
-    return <div className={"account-list" + (payments.length === 0 ? " account-list--empty" : "")}>{payments.length === 0 ? <p className="account-review-empty">{es ? "Todavía no hay transacciones." : "No transactions yet."}</p> : payments.map((p) => <article className="account-list-row" key={p.id}>
-        <div><strong>{p.id}</strong><span>{p.reservation} · {p.provider || "Square"}</span></div>
-        <div><strong>{new Intl.NumberFormat(es ? "es-CO" : "en-US", { style: "currency", currency: p.currency || "USD", maximumFractionDigits: 2 }).format(Number(p.amount || 0))}</strong><span className={statusClass(p.status)}>{statusLabels[String(p.status || "").toUpperCase()] || String(p.status || "—").replaceAll("_", " ")}</span>
-            {p.checkoutUrl && String(p.status).toUpperCase() === "PENDING" && <a className="account-pay-link" href={p.checkoutUrl} target="_blank" rel="noopener noreferrer">{es ? "Continuar pago" : "Continue payment"} →</a>}
-        </div>
-    </article>)}</div>;
+    const statusLabels = {
+        PAID: es ? "Pagado" : "Paid",
+        DEMO_PAID: es ? "Prueba completada · sin cobro" : "Test completed · no charge",
+        DEMO_DECLINED: es ? "Prueba no aprobada" : "Test declined",
+        PENDING: es ? "Pendiente" : "Pending",
+        FAILED: es ? "Fallido" : "Failed",
+        CANCELED: es ? "Cancelado" : "Canceled",
+    };
+    return <div className={"account-list" + (payments.length === 0 ? " account-list--empty" : "")}>{payments.length === 0 ? <p className="account-review-empty">{es ? "Todavía no hay transacciones." : "No transactions yet."}</p> : payments.map((p) => {
+        const providerLabel = p.provider === "demo"
+            ? (es ? "FRANKEY · prueba" : "FRANKEY · test")
+            : (p.provider || "Square");
+        const status = String(p.status || "").toUpperCase();
+        return <article className="account-list-row" key={p.id}>
+            <div><strong>{p.id}</strong><span>{p.reservation} · {providerLabel}</span></div>
+            <div><strong>{new Intl.NumberFormat(es ? "es-CO" : "en-US", { style: "currency", currency: p.currency || "USD", maximumFractionDigits: 2 }).format(Number(p.amount || 0))}</strong><span className={statusClass(status)}>{statusLabels[status] || String(p.status || "—").replaceAll("_", " ")}</span>
+                {p.checkoutUrl && status === "PENDING" && <a className="account-pay-link" href={p.checkoutUrl} target="_blank" rel="noopener noreferrer">{es ? "Continuar pago" : "Continue payment"} →</a>}
+            </div>
+        </article>;
+    })}</div>;
 }
 function californiaTodayParts() {
   const parts = new Intl.DateTimeFormat("en-US", {

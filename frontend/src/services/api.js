@@ -169,6 +169,8 @@ export const apiClient = {
   },
   createReservation: (payload) => api("/account/reservations", { method: "POST", body: JSON.stringify(payload) }),
   checkout: (reservationId) => api(`/account/reservations/${encodeURIComponent(reservationId)}/checkout`, { method: "POST" }),
+  getDemoCheckout: (token) => api(`/payments/demo/${encodeURIComponent(token)}`),
+  simulateDemoPayment: (token, decision, method) => api(`/payments/demo/${encodeURIComponent(token)}/simulate`, { method: "POST", body: JSON.stringify({ decision, method }) }),
   rentalPrivacyNotice: (reservationId, locale = "es") => api(`/account/reservations/${encodeURIComponent(reservationId)}/privacy-notice?${new URLSearchParams({ locale }).toString()}`),
   signRentalPrivacyNotice: (reservationId, payload) => api(`/account/reservations/${encodeURIComponent(reservationId)}/privacy-notice/sign`, { method: "POST", body: JSON.stringify(payload) }),
   rentalAgreement: (reservationId) => api(`/account/reservations/${encodeURIComponent(reservationId)}/agreement`),

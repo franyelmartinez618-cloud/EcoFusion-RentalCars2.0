@@ -43,6 +43,9 @@ jobs:
         working-directory: frontend
         run: npm run lint
         continue-on-error: true
+      - name: Verify FRANKEY demo checkout wiring
+        working-directory: frontend
+        run: node scripts/verify-demo-checkout-wiring.mjs
       - name: Lint updated runtime and presentation modules
         working-directory: frontend
         run: >-
