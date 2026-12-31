@@ -325,6 +325,8 @@ function PaymentsManager({ t, rows, language, reservations = [] }) {
     const money = (value, currency = "USD") => new Intl.NumberFormat(es ? "es-CO" : "en-US", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value || 0));
     const statusLabel = (status) => ({
         PAID: es ? "Pagado" : "Paid",
+        DEMO_PAID: es ? "Prueba completada · sin cobro" : "Test completed · no charge",
+        DEMO_DECLINED: es ? "Prueba no aprobada" : "Test declined",
         PENDING: es ? "Pendiente" : "Pending",
         FAILED: es ? "Fallido" : "Failed",
         CANCELED: es ? "Cancelado" : "Canceled",
@@ -339,7 +341,7 @@ function PaymentsManager({ t, rows, language, reservations = [] }) {
     };
     return <section className="admin-payments">
         <div className="admin-panel">
-            <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "COBROS Y TRANSACCIONES" : "PAYMENTS AND TRANSACTIONS"}</span><h2>{t.admin.modules.payments}</h2><p>{es ? "El historial solo muestra transacciones notificadas y confirmadas por Square." : "The ledger shows only transactions reported and confirmed by Square."}</p></div></div>
+            <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "COBROS Y TRANSACCIONES" : "PAYMENTS AND TRANSACTIONS"}</span><h2>{t.admin.modules.payments}</h2><p>{es ? "El historial reúne transacciones de Square cuando esté conectado y pruebas internas FRANKEY claramente identificadas como simulaciones sin cobro." : "The ledger includes Square transactions when connected and clearly identified FRANKEY test simulations with no charge."}</p></div></div>
             <div className="admin-payment-stats">
                 <article><span>{es ? "Importe confirmado" : "Confirmed amount"}</span><strong>{money(totalPaid)}</strong></article>
                 <article><span>{es ? "Pagos confirmados" : "Confirmed payments"}</span><strong>{paid.length}</strong></article>
@@ -369,14 +371,19 @@ function PaymentsManager({ t, rows, language, reservations = [] }) {
                 })}</div>}
         </div>
         <div className="admin-panel">
-            <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "HISTORIAL" : "HISTORY"}</span><h2>{es ? "Transacciones Square" : "Square transactions"}</h2></div><span className="admin-payment-count">{rows.length}</span></div>
-            {rows.length === 0 ? <div className="admin-empty-state"><strong>{es ? "Todavía no hay transacciones" : "No transactions yet"}</strong><p>{es ? "Aquí aparecerán los pagos cuando Square confirme una operación." : "Payments appear here after Square confirms a transaction."}</p></div> :
-                <div className="admin-payment-list">{rows.map((row) => <article className="admin-payment-row" key={row.id}>
-                    <div className="admin-payment-row__main"><strong>{row.reservation || row.id}</strong><span>{row.customer || (es ? "Cliente" : "Customer")} · Square</span><small>{row.customerEmail || ""}</small></div>
-                    <strong className="admin-payment-row__amount">{money(row.amount, row.currency)}</strong>
-                    <span className={"admin-payment-status admin-payment-status--" + String(row.status || "").toLowerCase()}>{statusLabel(row.status)}</span>
-                    {row.checkoutUrl && String(row.status).toUpperCase() === "PENDING" && <a className="admin-payment-link" href={row.checkoutUrl} target="_blank" rel="noopener noreferrer">{es ? "Ver enlace" : "View link"} ↗</a>}
-                </article>)}</div>}
+            <div className="admin-panel__header"><div><span className="admin-kicker">{es ? "HISTORIAL" : "HISTORY"}</span><h2>{es ? "Historial de transacciones" : "Transaction history"}</h2></div><span className="admin-payment-count">{rows.length}</span></div>
+            {rows.length === 0 ? <div className="admin-empty-state"><strong>{es ? "Todavía no hay transacciones" : "No transactions yet"}</strong><p>{es ? "Aquí aparecerán los pagos de Square y las pruebas internas FRANKEY." : "Square payments and internal FRANKEY test transactions will appear here."}</p></div> :
+                <div className="admin-payment-list">{rows.map((row) => {
+                    const providerLabel = row.provider === "demo"
+                        ? (es ? "FRANKEY · prueba sin cobro" : "FRANKEY · no-charge test")
+                        : "Square";
+                    return <article className="admin-payment-row" key={row.id}>
+                        <div className="admin-payment-row__main"><strong>{row.reservation || row.id}</strong><span>{row.customer || (es ? "Cliente" : "Customer")} · {providerLabel}</span><small>{row.customerEmail || ""}</small></div>
+                        <strong className="admin-payment-row__amount">{money(row.amount, row.currency)}</strong>
+                        <span className={"admin-payment-status admin-payment-status--" + String(row.status || "").toLowerCase()}>{statusLabel(row.status)}</span>
+                        {row.checkoutUrl && String(row.status).toUpperCase() === "PENDING" && <a className="admin-payment-link" href={row.checkoutUrl} target="_blank" rel="noopener noreferrer">{es ? "Ver enlace" : "View link"} ↗</a>}
+                    </article>;
+                })}</div>}
         </div>
     </section>;
 }
