@@ -154,8 +154,6 @@ MAX_ADMIN_ACCOUNTS = 5
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()
 RESEND_FROM_EMAIL = os.getenv("RESEND_FROM_EMAIL", "").strip()
 RESEND_FROM_NAME = os.getenv("RESEND_FROM_NAME", "Frankey RentalsCars").strip() or "Frankey RentalsCars"
-GOOGLE_APPS_SCRIPT_MAILER_URL = os.getenv("GOOGLE_APPS_SCRIPT_MAILER_URL", "").strip()
-GOOGLE_APPS_SCRIPT_MAILER_SECRET = os.getenv("GOOGLE_APPS_SCRIPT_MAILER_SECRET", "").strip()
 ADMIN_NOTIFICATION_EMAILS = [
     item.strip().lower()
     for item in os.getenv("ADMIN_NOTIFICATION_EMAILS", "").split(",")
@@ -2081,9 +2079,7 @@ def notify_admins(s, kind, title, message, link=""):
 
 
 def email_delivery_provider() -> str:
-    """Choose a private Gmail Apps Script relay first, then Resend over HTTPS."""
-    if GOOGLE_APPS_SCRIPT_MAILER_URL and GOOGLE_APPS_SCRIPT_MAILER_SECRET:
-        return "google_apps_script"
+    """Use Resend as FRANKEY's transactional email provider."""
     if RESEND_API_KEY and RESEND_FROM_EMAIL:
         return "resend"
     return ""
@@ -2098,7 +2094,7 @@ def send_transactional_email(
     required: bool = False,
     attachments: Optional[list[dict]] = None,
 ) -> bool:
-    """Send via a private Gmail Apps Script relay or Resend HTTPS API, never SMTP."""
+    """Send transactional email through the Resend HTTPS API."""
     provider = email_delivery_provider()
     if not provider:
         if required:
@@ -2106,46 +2102,12 @@ def send_transactional_email(
                 503,
                 {
                     "code": "EMAIL_PROVIDER_NOT_CONFIGURED",
-                    "message": "El correo aún no está conectado. Configura el remitente Gmail privado o Resend en Render.",
+                    "message": "El correo aún no está conectado. Configura RESEND_API_KEY y RESEND_FROM_EMAIL en Render.",
                 },
             )
         return False
 
     try:
-        if provider == "google_apps_script":
-            response = httpx.post(
-                GOOGLE_APPS_SCRIPT_MAILER_URL,
-                headers={
-                    "Accept": "application/json",
-                    "Content-Type": "application/json",
-                    "User-Agent": "Frankey-RentalsCars/1.0",
-                },
-                json={
-                    "secret": GOOGLE_APPS_SCRIPT_MAILER_SECRET,
-                    "to": to_email,
-                    "subject": subject[:180],
-                    "html": html,
-                    "text": text_body[:10000],
-                    "fromName": "Frankey RentalsCars",
-                    **({
-                        "attachments": [
-                            {
-                                "filename": str(item.get("filename") or item.get("name") or "document.pdf")[:180],
-                                "content": item.get("content", ""),
-                            }
-                            for item in attachments[:2]
-                        ]
-                    } if attachments else {}),
-                },
-                timeout=20.0,
-                follow_redirects=True,
-            )
-            response.raise_for_status()
-            payload = response.json()
-            if not isinstance(payload, dict) or payload.get("ok") is not True:
-                raise ValueError("Google Apps Script mail relay rejected the request")
-            return True
-
         response = httpx.post(
             "https://api.resend.com/emails",
             headers={
@@ -2194,7 +2156,7 @@ def send_transactional_email(
             provider_code or "n/a",
         )
         if required:
-            provider_label = "Gmail privado" if provider == "google_apps_script" else "Resend"
+            provider_label = "Resend"
             raise HTTPException(
                 502,
                 {
@@ -4366,7 +4328,7 @@ def admin_security(
         "recoveryEmail": recovery_binding.email if recovery_binding else "",
         "emailDeliveryConfigured": bool(email_provider),
         "emailDeliveryProvider": email_provider or "not_configured",
-        "emailSenderConfigured": bool(GOOGLE_APPS_SCRIPT_MAILER_URL or RESEND_FROM_EMAIL),
+        "emailSenderConfigured": bool(RESEND_FROM_EMAIL),
         "sessionTtlSeconds": ADMIN_SESSION_TTL,
         "csrf": True,
         "parameterizedSql": True,
@@ -5000,7 +4962,7 @@ def build_rental_privacy_notice_payload(s: DBSession, reservation: Reservation, 
             {"title": "2. Information collected", "body": "We may process your name, email, telephone number, account and profile details, date of birth where supplied, driver's licence and identity-document images/details, reservation dates and locations, vehicle and rental records, payment references and status, customer-service communications, IP address, browser or device information, and security or audit records. Where the California Consumer Privacy Act applies, driver's licence and state identification numbers are sensitive personal information."},
             {"title": "3. Identity and eligibility documents", "body": "A driver's licence, state or government identification, or passport data page may be requested to verify identity, driving eligibility and fraud prevention. Original files are encrypted at rest in the application database and can be opened only by authorized administrators reviewing the application. Do not email identity documents."},
             {"title": "4. Purposes of processing", "body": "Information is used to create and protect accounts, verify contact details, assess and manage reservations, confirm driver eligibility, prepare rental documents, process or reconcile payments, arrange pickup and return, provide customer support, prevent fraud and abuse, maintain records, and comply with legal obligations."},
-            {"title": "5. Service providers and disclosures", "body": "Technology providers may process information for their specific roles: Firebase for authentication; Google Maps Platform/Places for location search and validation of selected pickup/return places; Cloudflare for delivery and security; Render for application hosting and the rental database; Square for payments when enabled; Persona only if external identity verification is activated; and Brevo, Resend or Sender only when configured for transactional email. An email provider may process the recipient address and signed rental PDF, but identity-document image files are not attached to these emails. Providers may operate systems outside California or the United States."},
+            {"title": "5. Service providers and disclosures", "body": "Technology providers may process information for their specific roles: Firebase for authentication; Google Maps Platform/Places for location search and validation of selected pickup/return places; Cloudflare for delivery and security; Render for application hosting and the rental database; Square for payments when enabled; Persona only if external identity verification is activated; and Resend when configured for transactional email. An email provider may process the recipient address and signed rental PDF, but identity-document image files are not attached to these emails. Providers may operate systems outside California or the United States."},
             {"title": "6. Sale, sharing and advertising", "body": "This application workflow does not use identity-document images for advertising, and the frontend source reviewed contains no configured advertising-pixel integration. Google Maps Platform/Places receives location-search terms and selected Place IDs for pickup/return lookup. Whether any other provider disclosure constitutes a sale or sharing under the CCPA depends on actual vendor contracts and service settings; the operator must verify those arrangements and provide any required notice and opt-out before enabling a practice that triggers those duties."},
             {"title": "7. Retention and security", "body": "Account and contact details are retained while the account is active and for the time reasonably needed to close, protect or investigate its use. Original identity-document files are retained through identity review and linked rentals, and longer only where a documented incident, claim, insurance requirement or legal hold requires it; when those needs end, files should be securely deleted or de-identified. Reservation, agreement, payment, receipt and tax records are retained for applicable statutory, accounting, insurance and claims periods. Security logs are kept while needed to investigate incidents, resolve requests and preserve evidence. Access is restricted to authorized personnel. No Internet system can guarantee absolute security."},
             {"title": "8. Privacy rights", "body": "Where the California Consumer Privacy Act, as amended by the CPRA, applies to the business and consumer, rights may include access, correction or deletion, information about certain disclosures, opt-out of sale or sharing, and limits on certain uses of sensitive personal information. The law has thresholds, scope and exceptions. Submit a request through the website Contact form and include 'PRIVACY REQUEST' in the message. Do not include passwords or identity-document files."},
@@ -5015,7 +4977,7 @@ def build_rental_privacy_notice_payload(s: DBSession, reservation: Reservation, 
             {"title": "2. Información que se recopila", "body": "Podemos tratar tu nombre, correo electrónico, teléfono, datos de cuenta y perfil, fecha de nacimiento cuando se suministre, licencia de conducir y datos e imágenes de documentos de identidad, fechas y lugares de la reserva, datos del vehículo y del alquiler, referencias y estados de pago, comunicaciones de atención al cliente, dirección IP, información del navegador o dispositivo y registros de seguridad o auditoría. Cuando resulte aplicable la California Consumer Privacy Act, los números de licencia de conducir y de identificación estatal se consideran información personal sensible."},
             {"title": "3. Documentos de identidad y elegibilidad", "body": "Podemos solicitar licencia de conducir, identificación estatal u oficial, o la página de datos del pasaporte para verificar identidad, habilitación para conducir y prevenir fraude. Los archivos originales se cifran en la base de datos de la aplicación y solo pueden abrirlos administradores autorizados que revisan la solicitud. No envíes documentos de identidad por correo electrónico."},
             {"title": "4. Finalidades del tratamiento", "body": "La información se utiliza para crear y proteger cuentas, verificar datos de contacto, evaluar y gestionar reservas, comprobar requisitos del conductor, preparar documentos de alquiler, procesar o conciliar pagos, coordinar recogida y devolución, prestar atención al cliente, prevenir fraude y abuso, mantener registros y cumplir obligaciones legales."},
-            {"title": "5. Proveedores y comunicaciones", "body": "Los proveedores tecnológicos pueden tratar información según su función: Firebase para autenticación; Google Maps Platform/Places para buscar y validar ubicaciones seleccionadas de recogida y devolución; Cloudflare para distribución y seguridad; Render para alojamiento de la aplicación y base de datos; Square para pagos cuando se habilite; Persona solo si se activa la verificación externa; y Brevo, Resend o Sender únicamente cuando estén configurados para correos transaccionales. El proveedor de correo puede procesar el correo del destinatario y el PDF del contrato firmado, pero estos mensajes no adjuntan los archivos originales de identidad. Los proveedores pueden operar sistemas fuera de California o Estados Unidos."},
+            {"title": "5. Proveedores y comunicaciones", "body": "Los proveedores tecnológicos pueden tratar información según su función: Firebase para autenticación; Google Maps Platform/Places para buscar y validar ubicaciones seleccionadas de recogida y devolución; Cloudflare para distribución y seguridad; Render para alojamiento de la aplicación y base de datos; Square para pagos cuando se habilite; Persona solo si se activa la verificación externa; y Resend únicamente cuando esté configurado para correos transaccionales. El proveedor de correo puede procesar el correo del destinatario y el PDF del contrato firmado, pero estos mensajes no adjuntan los archivos originales de identidad. Los proveedores pueden operar sistemas fuera de California o Estados Unidos."},
             {"title": "6. Venta, intercambio y publicidad", "body": "Este flujo no utiliza imágenes de documentos de identidad para publicidad y el código frontend revisado no contiene una integración configurada de píxeles publicitarios. Google Maps Platform/Places recibe términos de búsqueda de ubicación y Place IDs seleccionados para localizar recogida/devolución. La calificación de otras divulgaciones a proveedores como venta o intercambio bajo la CCPA depende de los contratos y configuraciones reales; el operador debe verificarlos y ofrecer el aviso y la opción de exclusión que correspondan antes de habilitar una práctica que active esas obligaciones."},
             {"title": "7. Conservación y seguridad", "body": "Los datos de cuenta y contacto se conservan mientras la cuenta esté activa y durante el tiempo razonablemente necesario para cerrar, proteger o investigar su uso. Los archivos originales de identidad se conservan durante la verificación y los alquileres vinculados, y por más tiempo únicamente si existe un incidente, reclamación, requisito de seguro u obligación legal documentada; cuando esas necesidades terminan, deben eliminarse o desidentificarse de forma segura. Los registros de reservas, contratos, pagos, recibos e impuestos se conservan durante los plazos legales, contables, de seguro y reclamación aplicables. Los registros de seguridad y comunicaciones de soporte se conservan mientras sean necesarios para investigar incidentes, resolver solicitudes y preservar pruebas relevantes. El acceso se limita al personal autorizado. Ningún sistema conectado a Internet puede garantizar seguridad absoluta."},
             {"title": "8. Derechos de privacidad", "body": "Cuando la California Consumer Privacy Act, modificada por la CPRA, sea aplicable al negocio y al consumidor, los derechos pueden incluir solicitar acceso, corrección o eliminación, conocer determinadas divulgaciones, oponerse a la venta o intercambio y limitar ciertos usos de información personal sensible. La ley tiene umbrales, alcance y excepciones; este aviso no promete derechos que no resulten aplicables. Envía la solicitud mediante el formulario de Contacto e incluye «SOLICITUD DE PRIVACIDAD» en tu mensaje. No incluyas contraseñas ni archivos de identidad."},
