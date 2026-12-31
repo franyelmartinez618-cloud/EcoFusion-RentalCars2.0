@@ -18,6 +18,8 @@ from decimal import Decimal
 from typing import Literal, Optional
 from zoneinfo import ZoneInfo
 
+import boto3
+from botocore.config import Config as BotoConfig
 import httpx
 import jwt
 from dotenv import load_dotenv
@@ -154,6 +156,13 @@ MAX_ADMIN_ACCOUNTS = 5
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()
 RESEND_FROM_EMAIL = os.getenv("RESEND_FROM_EMAIL", "").strip()
 RESEND_FROM_NAME = os.getenv("RESEND_FROM_NAME", "Frankey RentalsCars").strip() or "Frankey RentalsCars"
+R2_ACCOUNT_ID = os.getenv("R2_ACCOUNT_ID", "").strip()
+R2_ACCESS_KEY_ID = os.getenv("R2_ACCESS_KEY_ID", "").strip()
+R2_SECRET_ACCESS_KEY = os.getenv("R2_SECRET_ACCESS_KEY", "").strip()
+R2_BUCKET_NAME = os.getenv("R2_BUCKET_NAME", "frankey-rentalscars-media").strip()
+R2_PUBLIC_BASE_URL = os.getenv("R2_PUBLIC_BASE_URL", "https://frankey-rentalscars.frankeyrcs.workers.dev/media").strip().rstrip("/")
+R2_MEDIA_CONFIGURED = bool(R2_ACCOUNT_ID and R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY and R2_BUCKET_NAME and R2_PUBLIC_BASE_URL)
+MAX_VEHICLE_IMAGE_BYTES = 8 * 1024 * 1024
 ADMIN_NOTIFICATION_EMAILS = [
     item.strip().lower()
     for item in os.getenv("ADMIN_NOTIFICATION_EMAILS", "").split(",")
@@ -4793,6 +4802,79 @@ def admin_list_vehicles(request: Request, s: DBSession = Depends(db)):
         "offerTitle": (v.metadata_json or {}).get("offer_title", ""),
         "offerDiscountPercent": int((v.metadata_json or {}).get("offer_discount_percent") or 0),
     } for v in rows]
+
+
+def vehicle_image_extension(content_type: str, data: bytes) -> str:
+    """Validate common image signatures instead of trusting the browser MIME type."""
+    mime = str(content_type or "").lower().split(";", 1)[0].strip()
+    if mime == "image/jpeg" and data.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if mime == "image/png" and data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if mime == "image/webp" and len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    if mime == "image/avif" and len(data) >= 12 and data[4:8] == b"ftyp" and (b"avif" in data[8:16] or b"avis" in data[8:16]):
+        return "avif"
+    return ""
+
+
+@app.post("/api/v1/admin/media")
+def upload_admin_vehicle_image(
+    request: Request,
+    file: UploadFile = File(...),
+    s: DBSession = Depends(db),
+):
+    session, admin_user = require_auth(request, s, "admin")
+    require_csrf(request, session)
+
+    if not R2_MEDIA_CONFIGURED:
+        raise HTTPException(
+            503,
+            detail={
+                "code": "MEDIA_STORAGE_NOT_CONFIGURED",
+                "message": "La carga de fotos requiere activar y configurar el almacenamiento R2.",
+            },
+        )
+
+    content_type = str(file.content_type or "").lower().split(";", 1)[0].strip()
+    data = file.file.read(MAX_VEHICLE_IMAGE_BYTES + 1)
+    if not data:
+        raise HTTPException(422, "Selecciona una imagen válida.")
+    if len(data) > MAX_VEHICLE_IMAGE_BYTES:
+        raise HTTPException(413, "Cada imagen debe pesar 8 MB o menos.")
+    extension = vehicle_image_extension(content_type, data)
+    if not extension:
+        raise HTTPException(415, "Formato no válido. Usa JPG, PNG, WebP o AVIF.")
+
+    key = f"vehicles/{uuid.uuid4().hex}.{extension}"
+    try:
+        client = boto3.client(
+            "s3",
+            endpoint_url=f"https://{R2_ACCOUNT_ID}.r2.cloudflarestorage.com",
+            region_name="auto",
+            aws_access_key_id=R2_ACCESS_KEY_ID,
+            aws_secret_access_key=R2_SECRET_ACCESS_KEY,
+            config=BotoConfig(signature_version="s3v4", s3={"addressing_style": "path"}),
+        )
+        client.put_object(
+            Bucket=R2_BUCKET_NAME,
+            Key=key,
+            Body=data,
+            ContentType=content_type,
+            CacheControl="public, max-age=31536000, immutable",
+        )
+    except Exception as exc:
+        logger.warning("Vehicle image upload failed (%s)", type(exc).__name__)
+        raise HTTPException(502, "No se pudo guardar la fotografía. Inténtalo nuevamente.") from exc
+
+    audit(s, request, admin_user.id, "create", "vehicle_media", key)
+    return {
+        "ok": True,
+        "key": key,
+        "url": f"{R2_PUBLIC_BASE_URL}/{quote(key, safe='/')}",
+        "size": len(data),
+        "contentType": content_type,
+    }
 
 
 @app.post("/api/v1/admin/vehicles")
